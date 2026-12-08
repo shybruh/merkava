@@ -1,0 +1,129 @@
+export type Page = "instances" | "modpacks" | "settings";
+
+export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
+
+/** A game install you play, or a dedicated server you host */
+export type InstanceKind = "client" | "server";
+
+export interface Account {
+  uuid: string;
+  username: string;
+  /** "microsoft" for real accounts, "offline" for local testing */
+  type: "microsoft" | "offline";
+}
+
+export type ModSource = "modrinth" | "curseforge";
+
+export interface InstalledMod {
+  /** Project id on its source (Modrinth project id), or `local:<file>` for jars that came with a pack */
+  id: string;
+  source: ModSource | "local";
+  title: string;
+  version: string;
+  /** Disabled mods are renamed to `<file>.disabled` on disk */
+  enabled: boolean;
+  /** Jar name in mods/ */
+  fileName?: string;
+  versionId?: string;
+}
+
+export interface JavaSettings {
+  /** Use the defaults from Settings → Game instead of the values below */
+  useDefaults: boolean;
+  minMemoryMb: number;
+  maxMemoryMb: number;
+  /** Extra JVM arguments, space separated (memory is set by the sliders, not here) */
+  jvmArgs: string;
+  /** "auto" picks the right Java for the Minecraft version; otherwise a Java home path */
+  javaHome: "auto" | string;
+}
+
+export interface ServerSettings {
+  port: number;
+  maxPlayers: number;
+  motd: string;
+  onlineMode: boolean;
+  pvp: boolean;
+  difficulty: "peaceful" | "easy" | "normal" | "hard";
+  /** The Minecraft EULA must be accepted before a server can start */
+  eulaAccepted: boolean;
+}
+
+export interface Backup {
+  id: string;
+  createdAt: string; // ISO date
+  sizeBytes: number;
+  /** Worlds only, or the whole instance folder */
+  scope: "worlds" | "full";
+  /** Made automatically before a launch */
+  automatic: boolean;
+}
+
+export interface BackupSettings {
+  beforeLaunch: boolean;
+  /** Oldest automatic backups are deleted beyond this */
+  keep: number;
+}
+
+export interface InstanceModpack {
+  source: ModSource;
+  id: string;
+  title: string;
+  version: string;
+}
+
+export interface InstallState {
+  progress: number; // 0-100
+  message: string;
+}
+
+export interface Instance {
+  id: string;
+  kind: InstanceKind;
+  name: string;
+  mcVersion: string;
+  loader: ModLoader;
+  loaderVersion?: string;
+  /** Game/server folder for this instance (mods/, config/, saves/ or world/ ... live here) */
+  path: string;
+  mods: InstalledMod[];
+  java: JavaSettings;
+  server?: ServerSettings;
+  backups: Backup[];
+  backupSettings: BackupSettings;
+  /** Set when the instance was created from a modpack */
+  modpack?: InstanceModpack;
+  /** Present while a modpack is still installing */
+  installing?: InstallState;
+  lastPlayed?: string; // ISO date
+}
+
+/** A mod or modpack from a Modrinth/CurseForge search */
+export interface Project {
+  id: string;
+  source: ModSource;
+  title: string;
+  author: string;
+  description: string;
+  downloads: number;
+  iconUrl?: string | null;
+  /** Loaders it has builds for */
+  loaders: ModLoader[];
+  /** Minecraft versions it has builds for */
+  gameVersions: string[];
+  /** Can run on a dedicated server */
+  serverSupport: boolean;
+}
+
+export type ModSearchResult = Project;
+export type Modpack = Project;
+
+/** One release of a mod or modpack */
+export interface ProjectVersion {
+  id: string;
+  name: string;
+  versionNumber: string;
+  gameVersions: string[];
+  loaders: string[];
+  datePublished: string;
+}

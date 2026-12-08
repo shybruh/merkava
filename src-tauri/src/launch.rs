@@ -1,0 +1,498 @@
+//! Starting and stopping instances.
+//!
+//! `instance_launch` resolves the version, makes sure Java and every game file is present, then
+//! starts the game (or server) and returns once the process is running. Progress goes out on
+//! `launch://progress`; when the process ends, `instance://exited` says how. Console
+//! output is sent line by line on `instance://log`.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::instances::{self, InstanceMeta, Kind};
+use crate::java::{self, JavaState};
+use crate::forge;
+use crate::minecraft::{self, ClientLaunch, Layout, Player};
+use crate::settings;
+
+pub const PROGRESS_EVENT: &str = "launch://progress";
+pub const EXITED_EVENT: &str = "instance://exited";
+pub const LOG_EVENT: &str = "instance://log";
+/// Lines of output kept for the console (and to explain a crash)
+const LOG_KEEP: usize = 2000;
+/// Lines sent with a crash
+const CRASH_LINES: usize = 60;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    id: String,
+    message: String,
+    /// 0-100, or null while there's nothing to measure
+    percent: Option<f64>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Exited {
+    id: String,
+    code: Option<i32>,
+    /// Stopped from Merkava, so a non-zero code isn't a crash
+    stopped: bool,
+    /// Last lines of output, when it didn't exit cleanly
+    log: Vec<String>,
+}
+
+#[derive(Serialize, Clone)]
+struct LogLine {
+    id: String,
+    line: String,
+}
+
+/// The account to play as. Mirrors `Account` in src/types.ts.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchAccount {
+    username: String,
+    uuid: String,
+}
+
+struct Running {
+    child: Arc<Mutex<Child>>,
+    stdin: Option<ChildStdin>,
+    kind: Kind,
+    stopped: Arc<Mutex<bool>>,
+}
+
+type LogBuffer = Arc<Mutex<VecDeque<String>>>;
+
+#[derive(Default)]
+pub struct LaunchState {
+    running: Mutex<HashMap<String, Running>>,
+    /// Output of each instance's latest run; kept after it exits so a crash can be read
+    logs: Mutex<HashMap<String, LogBuffer>>,
+    /// Instances between "Play" and the process starting
+    starting: Mutex<HashSet<String>>,
+}
+
+/// Clears the "starting" mark however the launch ends.
+struct StartingGuard<'a> {
+    set: &'a Mutex<HashSet<String>>,
+    id: String,
+}
+impl Drop for StartingGuard<'_> {
+    fn drop(&mut self) {
+        self.set.lock().unwrap().remove(&self.id);
+    }
+}
+
+/// The `java` settings an instance stores (see `JavaSettings` in src/types.ts).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JavaSettings {
+    use_defaults: bool,
+    min_memory_mb: u32,
+    max_memory_mb: u32,
+    #[serde(default)]
+    jvm_args: String,
+    #[serde(default)]
+    java_home: String,
+}
+
+fn text_field<'a>(meta: &'a InstanceMeta, key: &str) -> Option<&'a str> {
+    meta.rest.get(key).and_then(Value::as_str)
+}
+
+fn executable_in(home: &Path, console: bool) -> PathBuf {
+    let name = match (cfg!(windows), console) {
+        (true, true) => "java.exe",
+        (true, false) => "javaw.exe",
+        _ => "java",
+    };
+    home.join("bin").join(name)
+}
+
+fn emit_progress(app: &AppHandle, id: &str, message: impl Into<String>, percent: Option<f64>) {
+    let _ = app.emit(PROGRESS_EVENT, Progress { id: id.into(), message: message.into(), percent });
+}
+
+fn mb(bytes: u64) -> String {
+    format!("{:.0} MB", bytes as f64 / 1_000_000.0)
+}
+
+/// Mojang's client log config prints log4j XML to the console. Keep only the message text.
+fn readable_line(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if let Some(start) = t.find("<![CDATA[") {
+        let inner = &t[start + 9..];
+        return Some(inner.strip_suffix("]]></log4j:Message>").or_else(|| inner.strip_suffix("]]>")).unwrap_or(inner).to_string());
+    }
+    if t.starts_with("<log4j:") || t.starts_with("</log4j:") || t.is_empty() {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+/// Keep the last lines of a stream, and forward them as log events.
+fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: LogBuffer) {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut buf = Vec::new();
+        while reader.read_until(b'\n', &mut buf).map(|n| n > 0).unwrap_or(false) {
+            let raw = String::from_utf8_lossy(&buf).trim_end().to_string();
+            buf.clear();
+            let Some(line) = readable_line(&raw) else { continue };
+            let _ = app.emit(LOG_EVENT, LogLine { id: id.clone(), line: line.clone() });
+            let mut tail = tail.lock().unwrap();
+            if tail.len() == LOG_KEEP {
+                tail.pop_front();
+            }
+            tail.push_back(line);
+        }
+    });
+}
+
+fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], dir: &Path) -> Result<(), String> {
+    let mut cmd = Command::new(java);
+    cmd.args(args)
+        .current_dir(dir)
+        .stdin(if kind == Kind::Server { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start Java ({}): {e}", java.display()))?;
+
+    let tail: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
+    app.state::<LaunchState>().logs.lock().unwrap().insert(id.into(), tail.clone());
+    if let Some(out) = child.stdout.take() {
+        pump(app.clone(), id.into(), out, tail.clone());
+    }
+    if let Some(out) = child.stderr.take() {
+        pump(app.clone(), id.into(), out, tail.clone());
+    }
+    let stdin = child.stdin.take();
+    let child = Arc::new(Mutex::new(child));
+    let stopped = Arc::new(Mutex::new(false));
+
+    app.state::<LaunchState>().running.lock().unwrap().insert(
+        id.into(),
+        Running { child: child.clone(), stdin, kind, stopped: stopped.clone() },
+    );
+
+    // Watch for the process to end
+    let (app, id) = (app.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let status = loop {
+            match child.lock().unwrap().try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {}
+                Err(_) => break None,
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        // Let the output readers catch the last lines
+        std::thread::sleep(Duration::from_millis(200));
+        app.state::<LaunchState>().running.lock().unwrap().remove(&id);
+        let code = status.and_then(|s| s.code());
+        let stopped = *stopped.lock().unwrap();
+        let log = if code == Some(0) || stopped {
+            Vec::new()
+        } else {
+            let tail = tail.lock().unwrap();
+            tail.iter().skip(tail.len().saturating_sub(CRASH_LINES)).cloned().collect()
+        };
+        let _ = app.emit(EXITED_EVENT, Exited { id, code, stopped, log });
+    });
+    Ok(())
+}
+
+async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Option<LaunchAccount>) -> Result<(), String> {
+    let dir = instances::instance_path(app, id)?;
+    let meta = instances::read_meta(&dir)?;
+    let mc_version = text_field(&meta, "mcVersion").ok_or("This instance has no Minecraft version")?.to_string();
+    let loader_name = text_field(&meta, "loader").unwrap_or("vanilla").to_string();
+    let loader = match loader_name.as_str() {
+        "vanilla" => None,
+        other => Some(LoaderKind::parse(other).ok_or_else(|| format!("Merkava doesn't know the mod loader {other:?}"))?),
+    };
+    if meta.kind == Kind::Server && loader == Some(LoaderKind::Meta(minecraft::Loader::Quilt)) {
+        return Err("Quilt servers aren't supported yet. Fabric servers are.".into());
+    }
+    let player = match (meta.kind, account) {
+        (Kind::Client, None) => return Err("Add an account to play".into()),
+        (Kind::Client, Some(a)) => Some(Player {
+            name: a.username,
+            uuid: a.uuid.replace('-', ""),
+            // TODO: real Microsoft sign-in. Without a token, single player works but online servers refuse the login.
+            access_token: "0".into(),
+            user_type: "msa".into(),
+        }),
+        (Kind::Server, _) => None,
+    };
+    if meta.kind == Kind::Server && !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {
+        return Err("Accept the Minecraft EULA in the Server tab first".into());
+    }
+
+    let java: JavaSettings = meta
+        .rest
+        .get("java")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .ok_or("This instance's Java settings are missing")?;
+    let (min_mb, max_mb, jvm_args) = if java.use_defaults {
+        let d = settings::java_defaults(app)?;
+        (d.min_memory_mb, d.max_memory_mb, d.jvm_args)
+    } else {
+        (java.min_memory_mb, java.max_memory_mb, java.jvm_args.clone())
+    };
+
+    // 1. Version JSON
+    emit_progress(app, id, format!("Getting Minecraft {mc_version}…"), None);
+    let layout = Layout { root: settings::data_dir(app)? };
+    let client = &java_state.client;
+    let url = match java::manifest(java_state).await {
+        Ok(list) => list.iter().find(|v| v.id == mc_version).map(|v| v.url.clone()),
+        Err(_) => None, // offline: fine if we've launched this version before
+    };
+    let version = minecraft::load_version(client, &layout, &mc_version, url.as_deref()).await?;
+    // Mod loader on top, at the instance's loader version (or the newest stable one)
+    let loader = match loader {
+        Some(l) => {
+            let v = match text_field(&meta, "loaderVersion") {
+                Some(v) if !v.is_empty() => v.to_string(),
+                _ => match l {
+                    LoaderKind::Meta(m) => minecraft::latest_loader(client, m, &mc_version).await?,
+                    LoaderKind::Forge(f) => forge::latest(client, f, &mc_version).await?,
+                },
+            };
+            Some((l, v))
+        }
+        None => None,
+    };
+    let java_major = version.java_major();
+    let version = match &loader {
+        Some((LoaderKind::Meta(l), v)) if meta.kind == Kind::Client => {
+            emit_progress(app, id, format!("Getting {} {v}…", l.label()), None);
+            let profile = minecraft::load_loader_profile(client, &layout, *l, &mc_version, v).await?;
+            minecraft::apply_loader(version, profile)
+        }
+        _ => version, // Forge/NeoForge go on top once Java is ready: installing them runs Java
+    };
+
+    // 2. Java
+    let java_exe = if java.java_home.is_empty() || java.java_home == "auto" {
+        let major = java_major;
+        emit_progress(app, id, format!("Checking Java {major}…"), None);
+        let install = java::ensure_major(app, java_state, major, |stage, done, total| {
+            let percent = (total > 0).then(|| done as f64 / total as f64 * 100.0);
+            let message = match stage {
+                "downloading" => format!("Downloading Java {major} ({} of {})…", mb(done), mb(total)),
+                "verifying" => format!("Verifying Java {major}…"),
+                "extracting" => format!("Unpacking Java {major}…"),
+                _ => format!("Getting Java {major}…"),
+            };
+            emit_progress(app, id, message, percent);
+        })
+        .await?;
+        executable_in(Path::new(&install.home), meta.kind == Kind::Server)
+    } else {
+        let exe = executable_in(Path::new(&java.java_home), meta.kind == Kind::Server);
+        if !exe.is_file() {
+            return Err(format!("The Java picked for this instance is gone: {}", exe.display()));
+        }
+        exe
+    };
+    // Forge's install steps print to the console, so they get java.exe rather than javaw.exe
+    let console_java = Some(java_exe.with_file_name(if cfg!(windows) { "java.exe" } else { "java" }))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| java_exe.clone());
+    let forge_job = |flavor, loader_version, side, server_dir| forge::Install {
+        flavor,
+        mc: &mc_version,
+        version: loader_version,
+        side,
+        server_dir,
+        vanilla: &version,
+        java: &console_java,
+    };
+    let forge_progress = |message: String, percent: Option<f64>| emit_progress(app, id, message, percent);
+    let installed = match &loader {
+        Some((LoaderKind::Forge(f), v)) => {
+            // Some packs write Forge versions as "1.20.1-47.2.0"
+            let v = v.strip_prefix(&format!("{mc_version}-")).unwrap_or(v);
+            let (side, server_dir) = if meta.kind == Kind::Server { (forge::Side::Server, Some(dir.as_path())) } else { (forge::Side::Client, None) };
+            Some(forge::install(client, &layout, forge_job(*f, v, side, server_dir), forge_progress).await?)
+        }
+        _ => None,
+    };
+    let (version, forge_server) = match installed {
+        Some(forge::Installed::Client(profile)) => (minecraft::apply_loader(version, profile), None),
+        Some(forge::Installed::Server { launch }) => (version, Some(launch)),
+        None => (version, None),
+    };
+
+    // 3. Game files + command line
+    let args = match player {
+        Some(player) => {
+            let game_assets = minecraft::prepare_client(client, &layout, &version, &dir, |files, total_files, bytes, total_bytes| {
+                let percent = if total_bytes > 0 { bytes as f64 / total_bytes as f64 * 100.0 } else { 0.0 };
+                emit_progress(
+                    app,
+                    id,
+                    format!("Downloading game files ({files}/{total_files}, {} of {})…", mb(bytes), mb(total_bytes)),
+                    Some(percent),
+                );
+            })
+            .await?;
+            minecraft::client_args(&ClientLaunch {
+                layout: &layout,
+                version: &version,
+                game_dir: &dir,
+                game_assets: &game_assets,
+                player: &player,
+                min_memory_mb: min_mb,
+                max_memory_mb: max_mb,
+                extra_jvm_args: &jvm_args,
+            })
+        }
+        None => {
+            if let Some(launch) = forge_server {
+                // Installed above; Forge's own args file / jar does the rest
+                let mut args = vec![format!("-Xms{min_mb}M"), format!("-Xmx{max_mb}M")];
+                args.extend(minecraft::user_jvm_args(&jvm_args));
+                args.extend(launch);
+                args.push("nogui".into());
+                args
+            } else {
+                emit_progress(app, id, "Downloading the server…", None);
+                let jar = match &loader {
+                    Some((_, v)) => minecraft::prepare_fabric_server(client, &layout, &mc_version, v).await?,
+                    None => minecraft::prepare_server(client, &layout, &version).await?,
+                };
+                minecraft::server_args(&jar, min_mb, max_mb, &jvm_args)
+            }
+        }
+    };
+
+    // 4. Start
+    emit_progress(app, id, if meta.kind == Kind::Server { "Starting server…" } else { "Starting Minecraft…" }, Some(100.0));
+    spawn(app, id, meta.kind, &java_exe, &args, &dir)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LoaderKind {
+    /// Fabric, Quilt: a profile from their meta server
+    Meta(minecraft::Loader),
+    /// Forge, NeoForge: an installer that builds files on this PC
+    Forge(forge::Flavor),
+}
+
+impl LoaderKind {
+    fn parse(name: &str) -> Option<Self> {
+        minecraft::Loader::parse(name).map(Self::Meta).or_else(|| forge::Flavor::parse(name).map(Self::Forge))
+    }
+}
+
+// ---------- commands ----------
+
+/// Returns once the game/server process has started (or with a readable error).
+#[tauri::command]
+pub async fn instance_launch(
+    app: AppHandle,
+    java_state: State<'_, JavaState>,
+    launch_state: State<'_, LaunchState>,
+    id: String,
+    account: Option<LaunchAccount>,
+) -> Result<(), String> {
+    if launch_state.running.lock().unwrap().contains_key(&id) {
+        return Err("It's already running".into());
+    }
+    if !launch_state.starting.lock().unwrap().insert(id.clone()) {
+        return Err("It's already starting".into());
+    }
+    let _guard = StartingGuard { set: &launch_state.starting, id: id.clone() };
+    launch(&app, &java_state, &id, account).await
+}
+
+/// Servers are asked to save and stop (like typing `stop`); `force` or a game client is killed.
+#[tauri::command]
+pub fn instance_stop(state: State<'_, LaunchState>, id: String, force: bool) -> Result<(), String> {
+    let mut running = state.running.lock().unwrap();
+    let r = running.get_mut(&id).ok_or("It isn't running")?;
+    *r.stopped.lock().unwrap() = true;
+    if r.kind == Kind::Server && !force {
+        if let Some(stdin) = r.stdin.as_mut() {
+            if stdin.write_all(b"stop\n").and_then(|_| stdin.flush()).is_ok() {
+                return Ok(());
+            }
+        }
+    }
+    r.child.lock().unwrap().kill().map_err(err)
+}
+
+/// Send a console command to a running server.
+#[tauri::command]
+pub fn server_command(state: State<'_, LaunchState>, id: String, command: String) -> Result<(), String> {
+    let mut running = state.running.lock().unwrap();
+    let stdin = running.get_mut(&id).and_then(|r| r.stdin.as_mut()).ok_or("The server isn't running")?;
+    let line = command.trim().trim_start_matches('/');
+    stdin.write_all(format!("{line}\n").as_bytes()).and_then(|_| stdin.flush()).map_err(err)
+}
+
+/// Output of the instance's latest run (empty if it hasn't run since Merkava started).
+#[tauri::command]
+pub fn instance_log(state: State<'_, LaunchState>, id: String) -> Vec<String> {
+    let logs = state.logs.lock().unwrap();
+    logs.get(&id).map(|l| l.lock().unwrap().iter().cloned().collect()).unwrap_or_default()
+}
+
+/// Ids of instances whose process is running right now.
+#[tauri::command]
+pub fn instances_running(state: State<'_, LaunchState>) -> Vec<String> {
+    state.running.lock().unwrap().keys().cloned().collect()
+}
+
+/// Versions of a mod loader that support `mc_version`, newest first (empty if unsupported).
+#[tauri::command]
+pub async fn loader_versions(state: State<'_, JavaState>, loader: String, mc_version: String) -> Result<Vec<minecraft::LoaderVersion>, String> {
+    match LoaderKind::parse(&loader) {
+        Some(LoaderKind::Meta(l)) => minecraft::loader_versions(&state.client, l, &mc_version).await,
+        Some(LoaderKind::Forge(f)) => forge::versions(&state.client, f, &mc_version).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Every Minecraft version Mojang publishes, newest first.
+#[tauri::command]
+pub async fn minecraft_versions(state: State<'_, JavaState>) -> Result<Vec<java::ManifestVersion>, String> {
+    Ok(java::manifest(&state).await?.as_ref().clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log4j_xml_becomes_plain_text() {
+        assert_eq!(readable_line("    <log4j:Message><![CDATA[Setting user: Steve]]></log4j:Message>").unwrap(), "Setting user: Steve");
+        assert!(readable_line(r#"<log4j:Event logger="hes" level="INFO">"#).is_none());
+        assert!(readable_line("  </log4j:Event>").is_none());
+        assert_eq!(readable_line("[12:00:00] [Server thread/INFO]: Done (3.2s)!").unwrap(), "[12:00:00] [Server thread/INFO]: Done (3.2s)!");
+    }
+}

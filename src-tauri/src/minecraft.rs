@@ -1,0 +1,1091 @@
+//! Vanilla Minecraft files: version JSONs, libraries, assets, and the launch command line.
+//!
+//! Shared between instances, under the launcher data folder:
+//! `versions/<id>/<id>.json|.jar`, `libraries/…`, `assets/{indexes,objects,log_configs,virtual}`,
+//! `natives/<id>/`. Everything is checked against Mojang's SHA-1 when downloaded.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use futures_util::{stream, StreamExt};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use sha1::{Digest, Sha1};
+
+const RESOURCES_URL: &str = "https://resources.download.minecraft.net";
+const PARALLEL_DOWNLOADS: usize = 16;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+// ---------- version JSON ----------
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    pub main_class: String,
+    #[serde(default)]
+    pub arguments: Option<Arguments>,
+    /// Pre-1.13 versions use one space-separated string instead of `arguments`
+    #[serde(default)]
+    pub minecraft_arguments: Option<String>,
+    #[serde(default)]
+    pub libraries: Vec<Library>,
+    pub asset_index: AssetIndexRef,
+    pub downloads: VersionDownloads,
+    #[serde(default)]
+    pub java_version: Option<JavaVersion>,
+    #[serde(default)]
+    pub logging: Option<Logging>,
+}
+
+impl Version {
+    /// Very old versions have no javaVersion; they all run on Java 8.
+    pub fn java_major(&self) -> u32 {
+        self.java_version.as_ref().map_or(8, |j| j.major_version)
+    }
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct Arguments {
+    #[serde(default)]
+    pub game: Vec<Arg>,
+    #[serde(default)]
+    pub jvm: Vec<Arg>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(untagged)]
+pub enum Arg {
+    Plain(String),
+    Ruled { rules: Vec<Rule>, value: ArgValue },
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(untagged)]
+pub enum ArgValue {
+    One(String),
+    Many(Vec<String>),
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Rule {
+    pub action: String,
+    #[serde(default)]
+    pub os: Option<OsRule>,
+    #[serde(default)]
+    pub features: Option<HashMap<String, bool>>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct OsRule {
+    pub name: Option<String>,
+    pub arch: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Library {
+    pub name: String,
+    #[serde(default)]
+    pub downloads: Option<LibraryDownloads>,
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+    /// Old-style natives: os name -> classifier, e.g. `"windows": "natives-windows-${arch}"`
+    #[serde(default)]
+    pub natives: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub extract: Option<Extract>,
+    /// Maven repository base, for loader libraries that only give a name (Fabric, Quilt)
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+}
+
+impl Library {
+    /// `group:artifact` (plus classifier), to spot the same library in two version files
+    fn key(&self) -> String {
+        let parts: Vec<&str> = self.name.split(':').collect();
+        match parts.as_slice() {
+            [group, artifact, _version, classifier, ..] => format!("{group}:{artifact}:{classifier}"),
+            [group, artifact, ..] => format!("{group}:{artifact}"),
+            _ => self.name.clone(),
+        }
+    }
+}
+
+#[derive(Deserialize, Debug)]
+pub struct LibraryDownloads {
+    pub artifact: Option<Artifact>,
+    #[serde(default)]
+    pub classifiers: Option<HashMap<String, Artifact>>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct Artifact {
+    #[serde(default)]
+    pub path: Option<String>,
+    pub url: String,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct Extract {
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct AssetIndexRef {
+    pub id: String,
+    pub url: String,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct VersionDownloads {
+    pub client: Artifact,
+    #[serde(default)]
+    pub server: Option<Artifact>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaVersion {
+    pub major_version: u32,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Logging {
+    pub client: Option<LoggingClient>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct LoggingClient {
+    /// e.g. `-Dlog4j.configurationFile=${path}`
+    pub argument: String,
+    pub file: LoggingFile,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct LoggingFile {
+    pub id: String,
+    pub url: String,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct AssetIndex {
+    pub objects: HashMap<String, AssetObject>,
+    /// 1.6 – 1.7.2: assets are read from `assets/virtual/<index>/`
+    #[serde(default, rename = "virtual")]
+    pub is_virtual: bool,
+    /// Before 1.6: assets are read from `<game dir>/resources/`
+    #[serde(default)]
+    pub map_to_resources: bool,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct AssetObject {
+    pub hash: String,
+    pub size: u64,
+}
+
+// ---------- rules ----------
+
+fn current_os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "osx"
+    } else {
+        "linux"
+    }
+}
+
+fn current_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x86_64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    }
+}
+
+fn os_matches(os: &OsRule) -> bool {
+    if os.name.as_deref().is_some_and(|n| n != current_os()) {
+        return false;
+    }
+    if os.arch.as_deref().is_some_and(|a| a != current_arch()) {
+        return false;
+    }
+    // Only used as `^10\.` (Windows 10 workaround); Windows 10 and 11 both report 10.x
+    if let Some(pattern) = &os.version {
+        let prefix = pattern.trim_start_matches('^').replace("\\.", ".");
+        let ours = if cfg!(windows) { "10.0" } else { "" };
+        if !ours.starts_with(&prefix) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Mojang's rule semantics: no rules = allowed; otherwise the last matching rule decides.
+/// We never enable optional features (demo mode, custom resolution, quick play).
+pub fn rules_allow(rules: &[Rule]) -> bool {
+    if rules.is_empty() {
+        return true;
+    }
+    let mut allowed = false;
+    for rule in rules {
+        let os_ok = rule.os.as_ref().is_none_or(os_matches);
+        let features_ok = rule.features.as_ref().is_none_or(|f| f.values().all(|wanted| !wanted));
+        if os_ok && features_ok {
+            allowed = rule.action == "allow";
+        }
+    }
+    allowed
+}
+
+/// New-style natives come as several libraries, one per CPU (`…:natives-windows-arm64`).
+/// Keep only the one for this machine.
+fn native_arch_ok(name: &str) -> bool {
+    let Some(classifier) = name.split(':').nth(3) else { return true };
+    if !classifier.starts_with("natives-") {
+        return true;
+    }
+    let arch_suffix = ["-arm64", "-aarch_64", "-x86"].into_iter().find(|s| classifier.ends_with(s));
+    match (arch_suffix, current_arch()) {
+        (None, arch) => arch == "x86_64",
+        (Some("-arm64" | "-aarch_64"), "arm64") => true,
+        (Some("-x86"), "x86") => true,
+        _ => false,
+    }
+}
+
+/// `group:artifact:version[:classifier]` -> `group/path/artifact/version/artifact-version[-classifier].jar`
+const MOJANG_LIBRARIES: &str = "https://libraries.minecraft.net/";
+
+/// `group:artifact:version[:classifier][@extension]` -> relative path in a maven repository
+pub fn maven_path(name: &str) -> Option<String> {
+    let (name, ext) = name.split_once('@').unwrap_or((name, "jar"));
+    let parts: Vec<&str> = name.split(':').collect();
+    let (group, artifact, version) = (parts.first()?, parts.get(1)?, parts.get(2)?);
+    let classifier = parts.get(3).map(|c| format!("-{c}")).unwrap_or_default();
+    Some(format!("{}/{artifact}/{version}/{artifact}-{version}{classifier}.{ext}", group.replace('.', "/")))
+}
+
+// ---------- layout + planning ----------
+
+/// Where shared game files live.
+#[derive(Clone)]
+pub struct Layout {
+    pub root: PathBuf,
+}
+
+impl Layout {
+    pub fn libraries(&self) -> PathBuf {
+        self.root.join("libraries")
+    }
+    pub fn assets(&self) -> PathBuf {
+        self.root.join("assets")
+    }
+    pub fn version_dir(&self, id: &str) -> PathBuf {
+        self.root.join("versions").join(id)
+    }
+    pub fn client_jar(&self, id: &str) -> PathBuf {
+        self.version_dir(id).join(format!("{id}.jar"))
+    }
+    pub fn server_jar(&self, id: &str) -> PathBuf {
+        self.version_dir(id).join(format!("{id}-server.jar"))
+    }
+    pub fn natives(&self, id: &str) -> PathBuf {
+        self.root.join("natives").join(id)
+    }
+    fn asset_index(&self, id: &str) -> PathBuf {
+        self.assets().join("indexes").join(format!("{id}.json"))
+    }
+    fn log_config(&self, id: &str) -> PathBuf {
+        self.assets().join("log_configs").join(id)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Download {
+    pub url: String,
+    pub path: PathBuf,
+    pub sha1: Option<String>,
+    pub size: u64,
+}
+
+impl Download {
+    fn from_artifact(a: &Artifact, path: PathBuf) -> Self {
+        Self { url: a.url.clone(), path, sha1: a.sha1.clone(), size: a.size }
+    }
+}
+
+/// A library jar this launch needs, and whether it's an old-style natives jar to extract.
+struct LibraryFile {
+    path: PathBuf,
+    download: Option<Download>,
+    extract: Option<Vec<String>>,
+}
+
+fn library_files(layout: &Layout, version: &Version) -> Vec<LibraryFile> {
+    let mut out = Vec::new();
+    for lib in version.libraries.iter().filter(|l| rules_allow(&l.rules) && native_arch_ok(&l.name)) {
+        let downloads = lib.downloads.as_ref();
+        if let Some(artifact) = downloads.and_then(|d| d.artifact.as_ref()) {
+            if let Some(rel) = artifact.path.clone().or_else(|| maven_path(&lib.name)) {
+                let path = layout.libraries().join(rel);
+                // No URL: built on this PC by the Forge/NeoForge install (see forge.rs)
+                let download = (!artifact.url.is_empty()).then(|| Download::from_artifact(artifact, path.clone()));
+                out.push(LibraryFile { download, path, extract: None });
+            }
+        } else if let (Some(base), Some(rel)) = (lib.url.as_deref().or(downloads.is_none().then_some(MOJANG_LIBRARIES)), maven_path(&lib.name)) {
+            // Loader libraries: just a maven name + repository (old Forge: name only, from Mojang's)
+            let path = layout.libraries().join(&rel);
+            let url = format!("{}/{rel}", base.trim_end_matches('/'));
+            let download = Download { url, path: path.clone(), sha1: lib.sha1.clone(), size: lib.size.unwrap_or(0) };
+            out.push(LibraryFile { download: Some(download), path, extract: None });
+        }
+        // Old-style natives (≤ 1.18): a classifier jar that gets unzipped into the natives folder
+        let classifier = lib
+            .natives
+            .as_ref()
+            .and_then(|n| n.get(current_os()))
+            .map(|c| c.replace("${arch}", if cfg!(target_pointer_width = "64") { "64" } else { "32" }));
+        if let Some(classifier) = classifier {
+            if let Some(artifact) = downloads.and_then(|d| d.classifiers.as_ref()).and_then(|c| c.get(&classifier)) {
+                let rel = artifact.path.clone().or_else(|| maven_path(&format!("{}:{classifier}", lib.name)));
+                if let Some(rel) = rel {
+                    let path = layout.libraries().join(rel);
+                    let exclude = lib.extract.as_ref().map(|e| e.exclude.clone()).unwrap_or_default();
+                    out.push(LibraryFile { download: Some(Download::from_artifact(artifact, path.clone())), path, extract: Some(exclude) });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Everything a client launch needs, except the asset index itself (fetched first, see `prepare_client`).
+fn plan_client(layout: &Layout, version: &Version, index: &AssetIndex) -> Vec<Download> {
+    let mut plan = vec![Download::from_artifact(&version.downloads.client, layout.client_jar(&version.id))];
+    plan.extend(library_files(layout, version).into_iter().filter_map(|l| l.download));
+    if let Some(log) = version.logging.as_ref().and_then(|l| l.client.as_ref()) {
+        plan.push(Download {
+            url: log.file.url.clone(),
+            path: layout.log_config(&log.file.id),
+            sha1: log.file.sha1.clone(),
+            size: log.file.size,
+        });
+    }
+    let objects = layout.assets().join("objects");
+    let mut seen = std::collections::HashSet::new();
+    for object in index.objects.values() {
+        if object.hash.len() < 2 || !seen.insert(object.hash.as_str()) {
+            continue;
+        }
+        let prefix = &object.hash[..2];
+        plan.push(Download {
+            url: format!("{RESOURCES_URL}/{prefix}/{}", object.hash),
+            path: objects.join(prefix).join(&object.hash),
+            sha1: Some(object.hash.clone()),
+            size: object.size,
+        });
+    }
+    plan
+}
+
+// ---------- downloading ----------
+
+pub async fn get_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T, String> {
+    client
+        .get(url)
+        .send()
+        .await
+        .map_err(err)?
+        .error_for_status()
+        .map_err(err)?
+        .json()
+        .await
+        .map_err(err)
+}
+
+pub fn sha1_hex(bytes: &[u8]) -> String {
+    Sha1::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A file counts as present when it exists with the expected size. Hashing ~4000 asset files on
+/// every launch would be slow; files are hash-checked when downloaded instead.
+async fn is_present(d: &Download) -> bool {
+    match tokio::fs::metadata(&d.path).await {
+        Ok(m) => m.is_file() && (d.size == 0 || m.len() == d.size),
+        Err(_) => false,
+    }
+}
+
+pub async fn download_one(client: &reqwest::Client, d: &Download) -> Result<u64, String> {
+    let mut last_error = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+        }
+        let bytes = match client.get(&d.url).send().await.and_then(|r| r.error_for_status()) {
+            Ok(resp) => match resp.bytes().await {
+                Ok(b) => b,
+                Err(e) => {
+                    last_error = e.to_string();
+                    continue;
+                }
+            },
+            Err(e) => {
+                last_error = e.to_string();
+                continue;
+            }
+        };
+        if let Some(expected) = &d.sha1 {
+            if !sha1_hex(&bytes).eq_ignore_ascii_case(expected) {
+                last_error = "checksum mismatch".into();
+                continue;
+            }
+        }
+        if let Some(parent) = d.path.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(err)?;
+        }
+        let part = d.path.with_extension("part-merkava");
+        tokio::fs::write(&part, &bytes).await.map_err(err)?;
+        tokio::fs::rename(&part, &d.path).await.map_err(err)?;
+        return Ok(bytes.len() as u64);
+    }
+    let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Err(format!("Couldn't download {name}: {last_error}"))
+}
+
+/// Download whatever is missing. `progress(done_files, total_files, done_bytes, total_bytes)`.
+pub async fn download_missing(
+    client: &reqwest::Client,
+    plan: Vec<Download>,
+    progress: impl Fn(usize, usize, u64, u64),
+) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for d in plan {
+        if !is_present(&d).await {
+            missing.push(d);
+        }
+    }
+    let total_files = missing.len();
+    let total_bytes: u64 = missing.iter().map(|d| d.size).sum();
+    if total_files == 0 {
+        return Ok(());
+    }
+    progress(0, total_files, 0, total_bytes);
+
+    // Owned items + cloned client: borrowed closures here aren't `Send` enough for Tauri commands
+    let mut results = stream::iter(missing)
+        .map(|d| {
+            let client = client.clone();
+            async move { download_one(&client, &d).await }
+        })
+        .buffer_unordered(PARALLEL_DOWNLOADS);
+    let (mut done_files, mut done_bytes) = (0, 0);
+    let mut last_report = Instant::now();
+    while let Some(result) = results.next().await {
+        done_bytes += result?;
+        done_files += 1;
+        if last_report.elapsed() >= Duration::from_millis(150) || done_files == total_files {
+            last_report = Instant::now();
+            progress(done_files, total_files, done_bytes, total_bytes);
+        }
+    }
+    Ok(())
+}
+
+/// The version JSON, from `versions/<id>/<id>.json` if we already have it (works offline),
+/// otherwise from Mojang via `url`.
+pub async fn load_version(client: &reqwest::Client, layout: &Layout, id: &str, url: Option<&str>) -> Result<Version, String> {
+    let file = layout.version_dir(id).join(format!("{id}.json"));
+    if let Ok(text) = tokio::fs::read_to_string(&file).await {
+        if let Ok(v) = serde_json::from_str(&text) {
+            return Ok(v);
+        }
+    }
+    let url = url.ok_or_else(|| format!("Couldn't find Minecraft {id}. Are you online?"))?;
+    let text = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(err)?.text().await.map_err(err)?;
+    let version: Version = serde_json::from_str(&text).map_err(|e| format!("Mojang's file for {id} couldn't be read: {e}"))?;
+    tokio::fs::create_dir_all(file.parent().unwrap()).await.map_err(err)?;
+    tokio::fs::write(&file, text).await.map_err(err)?;
+    Ok(version)
+}
+
+async fn load_asset_index(client: &reqwest::Client, layout: &Layout, r: &AssetIndexRef) -> Result<AssetIndex, String> {
+    let d = Download { url: r.url.clone(), path: layout.asset_index(&r.id), sha1: r.sha1.clone(), size: r.size };
+    if !is_present(&d).await {
+        download_one(client, &d).await?;
+    }
+    let text = tokio::fs::read_to_string(&d.path).await.map_err(err)?;
+    serde_json::from_str(&text).map_err(|e| format!("Asset index {} is damaged: {e}", r.id))
+}
+
+/// Download everything the client needs and lay out natives / legacy assets.
+/// Returns where the game should look for assets (`${game_assets}`).
+pub async fn prepare_client(
+    client: &reqwest::Client,
+    layout: &Layout,
+    version: &Version,
+    game_dir: &Path,
+    progress: impl Fn(usize, usize, u64, u64),
+) -> Result<PathBuf, String> {
+    let index = load_asset_index(client, layout, &version.asset_index).await?;
+    download_missing(client, plan_client(layout, version, &index), progress).await?;
+
+    let (layout, version_id, libs) = (layout.clone(), version.id.clone(), library_files(layout, version));
+    let game_dir = game_dir.to_path_buf();
+    let index_id = version.asset_index.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        extract_natives(&layout.natives(&version_id), &libs)?;
+        place_legacy_assets(&layout, &index_id, &index, &game_dir)
+    })
+    .await
+    .map_err(err)?
+}
+
+fn extract_natives(dir: &Path, libs: &[LibraryFile]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(err)?;
+    for lib in libs {
+        let Some(exclude) = &lib.extract else { continue };
+        let file = std::fs::File::open(&lib.path).map_err(err)?;
+        let mut zip = zip::ZipArchive::new(file).map_err(err)?;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(err)?;
+            let Some(rel) = entry.enclosed_name() else { continue };
+            let name = rel.to_string_lossy().replace('\\', "/");
+            if entry.is_dir() || exclude.iter().any(|e| name.starts_with(e.as_str())) {
+                continue;
+            }
+            let out = dir.join(rel);
+            // Already there (and maybe loaded by a running game): leave it
+            if out.metadata().is_ok_and(|m| m.len() == entry.size()) {
+                continue;
+            }
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent).map_err(err)?;
+            }
+            let mut f = std::fs::File::create(&out).map_err(err)?;
+            std::io::copy(&mut entry, &mut f).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Very old versions read assets by name instead of by hash, so copy them into place.
+fn place_legacy_assets(layout: &Layout, index_id: &str, index: &AssetIndex, game_dir: &Path) -> Result<PathBuf, String> {
+    let target = if index.map_to_resources {
+        game_dir.join("resources")
+    } else if index.is_virtual {
+        layout.assets().join("virtual").join(index_id)
+    } else {
+        return Ok(layout.assets());
+    };
+    let objects = layout.assets().join("objects");
+    for (name, object) in &index.objects {
+        let dest = target.join(name);
+        if dest.metadata().is_ok_and(|m| m.len() == object.size) {
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(err)?;
+        }
+        std::fs::copy(objects.join(&object.hash[..2]).join(&object.hash), &dest).map_err(err)?;
+    }
+    Ok(target)
+}
+
+/// The dedicated server jar for `version`, downloaded if missing.
+pub async fn prepare_server(client: &reqwest::Client, layout: &Layout, version: &Version) -> Result<PathBuf, String> {
+    let server = version.downloads.server.as_ref().ok_or_else(|| format!("Minecraft {} has no official server", version.id))?;
+    let d = Download::from_artifact(server, layout.server_jar(&version.id));
+    if !is_present(&d).await {
+        download_one(client, &d).await?;
+    }
+    Ok(d.path)
+}
+
+// ---------- mod loaders ----------
+
+/// Fabric and Quilt publish a small "profile" that sits on top of the vanilla version.
+/// Forge and NeoForge installers contain one too (their version.json).
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LoaderProfile {
+    pub main_class: String,
+    #[serde(default)]
+    pub libraries: Vec<Library>,
+    #[serde(default)]
+    pub arguments: Option<Arguments>,
+    /// Old Forge (≤ 1.12.2) replaces the whole legacy argument string
+    #[serde(default)]
+    pub minecraft_arguments: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Loader {
+    Fabric,
+    Quilt,
+}
+
+impl Loader {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "fabric" => Some(Self::Fabric),
+            "quilt" => Some(Self::Quilt),
+            _ => None,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fabric => "Fabric",
+            Self::Quilt => "Quilt",
+        }
+    }
+    fn meta(self) -> &'static str {
+        match self {
+            Self::Fabric => "https://meta.fabricmc.net/v2",
+            Self::Quilt => "https://meta.quiltmc.org/v3",
+        }
+    }
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct LoaderVersion {
+    pub version: String,
+    pub stable: bool,
+    /// Forge's pick for this Minecraft version
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
+}
+
+/// Loader versions that support `mc_version`, newest first. Empty if the loader doesn't support it.
+pub async fn loader_versions(client: &reqwest::Client, loader: Loader, mc_version: &str) -> Result<Vec<LoaderVersion>, String> {
+    #[derive(Deserialize)]
+    struct Entry {
+        loader: Inner,
+    }
+    #[derive(Deserialize)]
+    struct Inner {
+        version: String,
+        #[serde(default)]
+        stable: Option<bool>,
+    }
+    let url = format!("{}/versions/loader/{mc_version}", loader.meta());
+    let resp = client.get(&url).send().await.map_err(err)?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND || resp.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(Vec::new());
+    }
+    let entries: Vec<Entry> = resp.error_for_status().map_err(err)?.json().await.map_err(err)?;
+    Ok(entries
+        .into_iter()
+        .map(|e| {
+            // Quilt has no stable flag; its pre-releases have a "-beta" style suffix
+            let stable = e.loader.stable.unwrap_or(!e.loader.version.contains('-'));
+            LoaderVersion { version: e.loader.version, stable, recommended: false }
+        })
+        .collect())
+}
+
+/// Newest stable loader version for `mc_version`.
+pub async fn latest_loader(client: &reqwest::Client, loader: Loader, mc_version: &str) -> Result<String, String> {
+    let versions = loader_versions(client, loader, mc_version).await?;
+    versions
+        .iter()
+        .find(|v| v.stable)
+        .or(versions.first())
+        .map(|v| v.version.clone())
+        .ok_or_else(|| format!("{} doesn't support Minecraft {mc_version} yet", loader.label()))
+}
+
+/// The loader profile, cached in `versions/` so launching works offline afterwards.
+pub async fn load_loader_profile(
+    client: &reqwest::Client,
+    layout: &Layout,
+    loader: Loader,
+    mc_version: &str,
+    loader_version: &str,
+) -> Result<LoaderProfile, String> {
+    let name = format!("{}-{loader_version}-{mc_version}", loader.label().to_lowercase());
+    let file = layout.root.join("versions").join(&name).join(format!("{name}.json"));
+    if let Ok(text) = tokio::fs::read_to_string(&file).await {
+        if let Ok(p) = serde_json::from_str(&text) {
+            return Ok(p);
+        }
+    }
+    let url = format!("{}/versions/loader/{mc_version}/{loader_version}/profile/json", loader.meta());
+    let resp = client.get(&url).send().await.map_err(err)?;
+    if !resp.status().is_success() {
+        return Err(format!("{} {loader_version} isn't available for Minecraft {mc_version}", loader.label()));
+    }
+    let text = resp.text().await.map_err(err)?;
+    let profile: LoaderProfile = serde_json::from_str(&text).map_err(|e| format!("{} profile couldn't be read: {e}", loader.label()))?;
+    tokio::fs::create_dir_all(file.parent().unwrap()).await.map_err(err)?;
+    tokio::fs::write(&file, text).await.map_err(err)?;
+    Ok(profile)
+}
+
+/// Put the loader on top of vanilla: its main class, its libraries (replacing vanilla's copy of
+/// the same library, e.g. ASM), and its extra arguments.
+pub fn apply_loader(mut version: Version, profile: LoaderProfile) -> Version {
+    let overridden: std::collections::HashSet<String> = profile.libraries.iter().map(Library::key).collect();
+    version.libraries.retain(|l| !overridden.contains(&l.key()));
+    let mut libraries = profile.libraries;
+    libraries.append(&mut version.libraries);
+    version.libraries = libraries;
+    version.main_class = profile.main_class;
+    if profile.minecraft_arguments.is_some() {
+        version.minecraft_arguments = profile.minecraft_arguments;
+    }
+    if let Some(extra) = profile.arguments {
+        let args = version.arguments.get_or_insert_with(Arguments::default);
+        args.jvm.extend(extra.jvm);
+        args.game.extend(extra.game);
+    }
+    version
+}
+
+/// Fabric's server launcher jar: downloads the vanilla server and Fabric itself on first start.
+pub async fn prepare_fabric_server(client: &reqwest::Client, layout: &Layout, mc_version: &str, loader_version: &str) -> Result<PathBuf, String> {
+    #[derive(Deserialize)]
+    struct Installer {
+        version: String,
+        stable: bool,
+    }
+    let path = layout.root.join("versions").join(format!("fabric-server-{loader_version}-{mc_version}.jar"));
+    if tokio::fs::metadata(&path).await.is_ok() {
+        return Ok(path);
+    }
+    let installers: Vec<Installer> = get_json(client, "https://meta.fabricmc.net/v2/versions/installer").await?;
+    let installer = installers.iter().find(|i| i.stable).or(installers.first()).ok_or("No Fabric installer found")?;
+    let url = format!(
+        "https://meta.fabricmc.net/v2/versions/loader/{mc_version}/{loader_version}/{}/server/jar",
+        installer.version
+    );
+    download_one(client, &Download { url, path: path.clone(), sha1: None, size: 0 }).await?;
+    Ok(path)
+}
+
+// ---------- command line ----------
+
+/// Replace `${name}` placeholders. Unknown ones are left as they are.
+fn substitute(text: &str, vars: &HashMap<&str, String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        match after.find('}') {
+            Some(end) => {
+                let key = &after[..end];
+                match vars.get(key) {
+                    Some(v) => out.push_str(v),
+                    None => out.push_str(&rest[start..start + 3 + end]),
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn expand(args: &[Arg], vars: &HashMap<&str, String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for arg in args {
+        match arg {
+            Arg::Plain(s) => out.push(substitute(s, vars)),
+            Arg::Ruled { rules, value } if rules_allow(rules) => match value {
+                ArgValue::One(s) => out.push(substitute(s, vars)),
+                ArgValue::Many(list) => out.extend(list.iter().map(|s| substitute(s, vars))),
+            },
+            Arg::Ruled { .. } => {}
+        }
+    }
+    out
+}
+
+pub struct Player {
+    pub name: String,
+    /// Without dashes
+    pub uuid: String,
+    pub access_token: String,
+    pub user_type: String,
+}
+
+pub struct ClientLaunch<'a> {
+    pub layout: &'a Layout,
+    pub version: &'a Version,
+    pub game_dir: &'a Path,
+    pub game_assets: &'a Path,
+    pub player: &'a Player,
+    pub min_memory_mb: u32,
+    pub max_memory_mb: u32,
+    /// The user's extra JVM arguments
+    pub extra_jvm_args: &'a str,
+}
+
+/// Memory flags in the user's arguments are dropped: memory comes from the sliders.
+pub fn user_jvm_args(args: &str) -> Vec<String> {
+    args.split_whitespace()
+        .filter(|a| !a.starts_with("-Xmx") && !a.starts_with("-Xms"))
+        .map(String::from)
+        .collect()
+}
+
+/// Arguments after the java executable.
+pub fn client_args(l: &ClientLaunch) -> Vec<String> {
+    let v = l.version;
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    let mut classpath: Vec<String> = library_files(l.layout, v)
+        .into_iter()
+        .filter(|f| f.extract.is_none())
+        .map(|f| f.path.to_string_lossy().into_owned())
+        .collect();
+    classpath.push(l.layout.client_jar(&v.id).to_string_lossy().into_owned());
+
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let vars: HashMap<&str, String> = HashMap::from([
+        ("auth_player_name", l.player.name.clone()),
+        ("auth_uuid", l.player.uuid.clone()),
+        ("auth_access_token", l.player.access_token.clone()),
+        ("auth_session", l.player.access_token.clone()),
+        ("auth_xuid", "0".into()),
+        ("clientid", "0".into()),
+        ("user_type", l.player.user_type.clone()),
+        ("user_properties", "{}".into()),
+        ("version_name", v.id.clone()),
+        ("version_type", if v.kind.is_empty() { "release".into() } else { v.kind.clone() }),
+        ("game_directory", path(l.game_dir)),
+        ("assets_root", path(&l.layout.assets())),
+        ("game_assets", path(l.game_assets)),
+        ("assets_index_name", v.asset_index.id.clone()),
+        ("natives_directory", path(&l.layout.natives(&v.id))),
+        ("library_directory", path(&l.layout.libraries())),
+        ("classpath_separator", sep.into()),
+        ("classpath", classpath.join(sep)),
+        ("launcher_name", "merkava".into()),
+        ("launcher_version", env!("CARGO_PKG_VERSION").into()),
+    ]);
+
+    let mut args = vec![format!("-Xms{}M", l.min_memory_mb), format!("-Xmx{}M", l.max_memory_mb)];
+    args.extend(user_jvm_args(l.extra_jvm_args));
+    match &v.arguments {
+        Some(a) if !a.jvm.is_empty() => args.extend(expand(&a.jvm, &vars)),
+        // Pre-1.13 JSONs don't list JVM arguments
+        _ => {
+            args.push(format!("-Djava.library.path={}", vars["natives_directory"]));
+            args.push("-cp".into());
+            args.push(vars["classpath"].clone());
+        }
+    }
+    if let Some(log) = v.logging.as_ref().and_then(|l| l.client.as_ref()) {
+        let file = l.layout.log_config(&log.file.id);
+        args.push(log.argument.replace("${path}", &file.to_string_lossy()));
+    }
+    args.push(v.main_class.clone());
+    match (&v.arguments, &v.minecraft_arguments) {
+        (Some(a), _) if !a.game.is_empty() => args.extend(expand(&a.game, &vars)),
+        (_, Some(legacy)) => args.extend(legacy.split_whitespace().map(|s| substitute(s, &vars))),
+        _ => {}
+    }
+    args
+}
+
+pub fn server_args(jar: &Path, min_memory_mb: u32, max_memory_mb: u32, extra_jvm_args: &str) -> Vec<String> {
+    let mut args = vec![format!("-Xms{min_memory_mb}M"), format!("-Xmx{max_memory_mb}M")];
+    args.extend(user_jvm_args(extra_jvm_args));
+    args.extend(["-jar".into(), jar.to_string_lossy().into_owned(), "nogui".into()]);
+    args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(json: &str) -> Vec<Rule> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn rules() {
+        assert!(rules_allow(&[]));
+        assert!(rules_allow(&rule(r#"[{"action":"allow","os":{"name":"windows"}}]"#)) == cfg!(windows));
+        assert!(rules_allow(&rule(r#"[{"action":"allow"},{"action":"disallow","os":{"name":"osx"}}]"#)) != cfg!(target_os = "macos"));
+        // Optional features are never on
+        assert!(!rules_allow(&rule(r#"[{"action":"allow","features":{"is_demo_user":true}}]"#)));
+        assert!(!rules_allow(&rule(r#"[{"action":"allow","os":{"arch":"x86"}}]"#)) || current_arch() == "x86");
+    }
+
+    #[test]
+    fn natives_for_this_cpu_only() {
+        if current_arch() == "x86_64" {
+            assert!(native_arch_ok("org.lwjgl:lwjgl:3.3.3:natives-windows"));
+            assert!(!native_arch_ok("org.lwjgl:lwjgl:3.3.3:natives-windows-arm64"));
+            assert!(!native_arch_ok("org.lwjgl:lwjgl:3.3.3:natives-windows-x86"));
+        }
+        assert!(native_arch_ok("org.lwjgl:lwjgl:3.3.3"));
+    }
+
+    #[test]
+    fn placeholders() {
+        let vars = HashMap::from([("a", "1".to_string()), ("b", "two".to_string())]);
+        assert_eq!(substitute("${a}-${b}", &vars), "1-two");
+        assert_eq!(substitute("x=${missing} ${a}", &vars), "x=${missing} 1");
+        assert_eq!(substitute("open ${a", &vars), "open ${a");
+    }
+
+    #[test]
+    fn maven_paths() {
+        assert_eq!(maven_path("com.mojang:brigadier:1.0.18").unwrap(), "com/mojang/brigadier/1.0.18/brigadier-1.0.18.jar");
+        assert_eq!(
+            maven_path("org.lwjgl:lwjgl:3.3.3:natives-windows").unwrap(),
+            "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"
+        );
+        assert_eq!(
+            maven_path("net.minecraft:client:1.20.1-20230612.114412:mappings@txt").unwrap(),
+            "net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-mappings.txt"
+        );
+    }
+
+    #[test]
+    fn memory_flags_come_from_sliders() {
+        assert_eq!(user_jvm_args(" -Xmx2G -XX:+UseG1GC  -Xms1G -Dfoo=bar "), ["-XX:+UseG1GC", "-Dfoo=bar"]);
+    }
+
+    /// Full real launch: download 1.21.4 into Merkava's shared folder, start it with
+    /// `MERKAVA_TEST_JAVA` (a Java 21 javaw), check it's still running after 25 s, then close it.
+    #[test]
+    #[ignore]
+    fn live_launch_1_21_4() {
+        let java = std::env::var("MERKAVA_TEST_JAVA").expect("set MERKAVA_TEST_JAVA");
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let args = rt.block_on(async {
+            let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();
+            let root = PathBuf::from(std::env::var("APPDATA").unwrap()).join("com.merkava.launcher");
+            let layout = Layout { root };
+            let game_dir = std::env::temp_dir().join("merkava-launch-test");
+            std::fs::create_dir_all(&game_dir).unwrap();
+            #[derive(Deserialize)]
+            struct M {
+                versions: Vec<V>,
+            }
+            #[derive(Deserialize)]
+            struct V {
+                id: String,
+                url: String,
+            }
+            let m: M = get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
+            let url = m.versions.iter().find(|v| v.id == "1.21.4").unwrap().url.clone();
+            let v = load_version(&client, &layout, "1.21.4", Some(&url)).await.unwrap();
+            let started = Instant::now();
+            let assets = prepare_client(&client, &layout, &v, &game_dir, |f, tf, b, tb| {
+                if f == tf || f % 500 == 0 {
+                    println!("  {f}/{tf} files, {} / {} MB", b / 1_000_000, tb / 1_000_000);
+                }
+            })
+            .await
+            .unwrap();
+            println!("files ready in {:.0?}", started.elapsed());
+            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+            (
+                client_args(&ClientLaunch {
+                    layout: &layout,
+                    version: &v,
+                    game_dir: &game_dir,
+                    game_assets: &assets,
+                    player: &player,
+                    min_memory_mb: 512,
+                    max_memory_mb: 2048,
+                    extra_jvm_args: "",
+                }),
+                game_dir,
+            )
+        });
+        let (args, game_dir) = args;
+        let mut child = std::process::Command::new(&java).args(&args).current_dir(&game_dir).spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(25));
+        let status = child.try_wait().unwrap();
+        let _ = child.kill();
+        let log = std::fs::read_to_string(game_dir.join("logs/latest.log")).unwrap_or_default();
+        println!("--- latest.log (last lines) ---");
+        for line in log.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev() {
+            println!("{line}");
+        }
+        assert!(status.is_none(), "game exited early: {status:?}");
+        assert!(log.contains("Setting user: MerkavaTest"), "game didn't get far enough");
+    }
+
+    /// Real Mojang data: resolve 1.21.4 and 1.12.2 and build their command lines. Downloads only JSONs.
+    #[test]
+    #[ignore]
+    fn live_version_json_to_command_line() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();
+            let root = std::env::temp_dir().join("merkava-mc-test");
+            let layout = Layout { root: root.clone() };
+            #[derive(Deserialize)]
+            struct M {
+                versions: Vec<V>,
+            }
+            #[derive(Deserialize)]
+            struct V {
+                id: String,
+                url: String,
+            }
+            let m: M = get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
+            for id in ["1.21.4", "1.12.2", "1.7.10"] {
+                let url = m.versions.iter().find(|v| v.id == id).unwrap().url.clone();
+                let v = load_version(&client, &layout, id, Some(&url)).await.unwrap();
+                let index = load_asset_index(&client, &layout, &v.asset_index).await.unwrap();
+                let plan = plan_client(&layout, &v, &index);
+                let player = Player { name: "Steve".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+                let args = client_args(&ClientLaunch {
+                    layout: &layout,
+                    version: &v,
+                    game_dir: Path::new("C:/game"),
+                    game_assets: &layout.assets(),
+                    player: &player,
+                    min_memory_mb: 512,
+                    max_memory_mb: 2048,
+                    extra_jvm_args: "",
+                });
+                let joined = args.join(" ");
+                println!("{id}: java {} · {} files · main {}", v.java_major(), plan.len(), v.main_class);
+                assert!(!joined.contains("${"), "{id} left placeholders: {joined}");
+                assert!(joined.contains("--username Steve"));
+                assert!(joined.contains(&v.main_class));
+                assert!(plan.iter().any(|d| d.path.ends_with(format!("{id}.jar"))));
+            }
+        });
+    }
+}

@@ -1,0 +1,74 @@
+mod accounts;
+mod backups;
+mod curseforge;
+mod forge;
+mod instances;
+mod java;
+mod launch;
+mod minecraft;
+mod modrinth;
+mod settings;
+
+use tauri::Manager;
+
+/// Root folder for launcher data (assets/, libraries/, versions/, runtimes/, settings.json).
+/// On Windows this is %APPDATA%\com.merkava.launcher
+#[tauri::command]
+fn get_data_dir(app: tauri::AppHandle) -> Result<String, String> {
+    app.path()
+        .app_data_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(java::JavaState::new())
+        .manage(instances::InstanceStore::default())
+        .manage(launch::LaunchState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_data_dir,
+            accounts::accounts_list,
+            accounts::account_add_offline,
+            accounts::account_remove,
+            accounts::account_set_active,
+            settings::settings_get,
+            settings::settings_set_instances_dir,
+            settings::settings_set_java_defaults,
+            settings::validate_folder,
+            java::java_list,
+            java::java_required,
+            java::java_install,
+            java::java_remove,
+            java::java_ensure,
+            instances::instances_list,
+            instances::instance_create,
+            instances::instance_update,
+            instances::instance_delete,
+            backups::backup_create,
+            backups::backup_restore,
+            backups::backup_delete,
+            launch::instance_launch,
+            launch::instance_stop,
+            launch::server_command,
+            launch::instance_log,
+            launch::instances_running,
+            launch::minecraft_versions,
+            launch::loader_versions,
+            modrinth::modrinth_search,
+            modrinth::modrinth_versions,
+            modrinth::mod_install,
+            modrinth::mod_set_enabled,
+            modrinth::mod_remove,
+            modrinth::modpack_install,
+            curseforge::curseforge_search,
+            curseforge::curseforge_versions,
+            curseforge::curseforge_mod_install,
+            curseforge::curseforge_modpack_install,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

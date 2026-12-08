@@ -1,0 +1,74 @@
+// Accounts from src-tauri/src/accounts.rs (stored in accounts.json).
+// The browser preview has no backend, so it keeps them in localStorage instead.
+import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Account } from "@/types";
+
+export interface AccountsState {
+  accounts: Account[];
+  /** uuid of the account games launch with */
+  active: string | null;
+}
+
+const EMPTY: AccountsState = { accounts: [], active: null };
+const PREVIEW_KEY = "merkava.preview.accounts";
+
+/** Minecraft's rule: 3–16 letters, numbers or underscores */
+export const validUsername = (name: string) => /^[A-Za-z0-9_]{3,16}$/.test(name);
+
+function previewLoad(): AccountsState {
+  try {
+    return { ...EMPTY, ...JSON.parse(localStorage.getItem(PREVIEW_KEY) ?? "{}") };
+  } catch {
+    return EMPTY;
+  }
+}
+
+function previewSave(state: AccountsState): AccountsState {
+  localStorage.setItem(PREVIEW_KEY, JSON.stringify(state));
+  return state;
+}
+
+/** The same changes accounts.rs makes, for the browser preview */
+function previewChange(command: string, arg: string): AccountsState {
+  const s = previewLoad();
+  switch (command) {
+    case "account_add_offline": {
+      if (!validUsername(arg)) throw "Use 3–16 letters, numbers or underscores";
+      if (s.accounts.some((a) => a.type === "offline" && a.username.toLowerCase() === arg.toLowerCase()))
+        throw `There's already an offline account called ${arg}`;
+      const uuid = crypto.randomUUID();
+      return previewSave({ accounts: [...s.accounts, { uuid, username: arg, type: "offline" }], active: uuid });
+    }
+    case "account_remove": {
+      const accounts = s.accounts.filter((a) => a.uuid !== arg);
+      return previewSave({ accounts, active: s.active === arg ? (accounts[0]?.uuid ?? null) : s.active });
+    }
+    default:
+      return previewSave({ ...s, active: arg });
+  }
+}
+
+async function change(command: string, args: Record<string, string>): Promise<AccountsState> {
+  const value = Object.values(args)[0];
+  return isTauri() ? invoke<AccountsState>(command, args) : previewChange(command, value);
+}
+
+export function useAccounts() {
+  const [state, setState] = useState<AccountsState>(EMPTY);
+
+  useEffect(() => {
+    if (!isTauri()) return setState(previewLoad());
+    invoke<AccountsState>("accounts_list").then(setState).catch(console.error);
+  }, []);
+
+  const apply = (p: Promise<AccountsState>) => p.then((s) => (setState(s), s));
+  return {
+    accounts: state.accounts,
+    activeAccount: state.accounts.find((a) => a.uuid === state.active) ?? null,
+    /** Rejects with a readable message */
+    addOffline: (username: string) => apply(change("account_add_offline", { username: username.trim() })),
+    remove: (uuid: string) => apply(change("account_remove", { uuid })),
+    setActive: (uuid: string) => apply(change("account_set_active", { uuid })),
+  };
+}

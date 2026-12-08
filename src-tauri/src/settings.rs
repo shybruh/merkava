@@ -1,0 +1,197 @@
+//! Persistent launcher settings stored in `<data>/settings.json`.
+//!
+//! Where instances are created, and the default Java memory/arguments for instances
+//! that use "launcher defaults".
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+/// Mojang launcher's default JVM flags
+const DEFAULT_JVM_ARGS: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JavaDefaults {
+    pub min_memory_mb: u32,
+    pub max_memory_mb: u32,
+    pub jvm_args: String,
+}
+
+impl Default for JavaDefaults {
+    fn default() -> Self {
+        Self { min_memory_mb: 512, max_memory_mb: 4096, jvm_args: DEFAULT_JVM_ARGS.into() }
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+struct StoredSettings {
+    /// Custom instances folder; `None` means the default `<data>/instances`
+    instances_dir: Option<PathBuf>,
+    java_defaults: JavaDefaults,
+}
+
+/// What the frontend sees: paths already resolved.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    pub instances_dir: String,
+    pub default_instances_dir: String,
+    pub is_default_instances_dir: bool,
+    pub java_defaults: JavaDefaults,
+}
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(err)
+}
+
+fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join("settings.json"))
+}
+
+fn load(app: &AppHandle) -> Result<StoredSettings, String> {
+    match std::fs::read_to_string(settings_file(app)?) {
+        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StoredSettings::default()),
+        Err(e) => Err(err(e)),
+    }
+}
+
+fn save(app: &AppHandle, settings: &StoredSettings) -> Result<(), String> {
+    let file = settings_file(app)?;
+    std::fs::create_dir_all(file.parent().unwrap()).map_err(err)?;
+    // Write to a temp file then rename so a crash never leaves a half-written settings.json
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(settings).map_err(err)?).map_err(err)?;
+    std::fs::rename(&tmp, &file).map_err(err)
+}
+
+/// Memory + JVM arguments for instances set to "use launcher defaults".
+pub fn java_defaults(app: &AppHandle) -> Result<JavaDefaults, String> {
+    Ok(load(app)?.java_defaults)
+}
+
+fn default_instances_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join("instances"))
+}
+
+/// Folder new instances are created in. Used by instance creation/launch code.
+#[allow(dead_code)] // wired up once instance creation moves to Rust
+pub fn instances_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    match load(app)?.instances_dir {
+        Some(dir) => Ok(dir),
+        None => default_instances_dir(app),
+    }
+}
+
+fn view(app: &AppHandle, stored: &StoredSettings) -> Result<SettingsView, String> {
+    let default = default_instances_dir(app)?;
+    let current = stored.instances_dir.clone().unwrap_or_else(|| default.clone());
+    Ok(SettingsView {
+        is_default_instances_dir: stored.instances_dir.is_none(),
+        instances_dir: current.to_string_lossy().into_owned(),
+        default_instances_dir: default.to_string_lossy().into_owned(),
+        java_defaults: stored.java_defaults.clone(),
+    })
+}
+
+/// Make sure we can actually create files in `dir` before accepting it.
+fn ensure_writable(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+    let probe = dir.join(".merkava-write-test");
+    std::fs::write(&probe, b"ok").map_err(|e| format!("Can't write to {}: {e}", dir.display()))?;
+    let _ = std::fs::remove_file(probe);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn settings_get(app: AppHandle) -> Result<SettingsView, String> {
+    view(&app, &load(&app)?)
+}
+
+/// Set the instances folder. `None` (or the default path) resets to `<data>/instances`.
+/// Existing instances stay where they are; only new instances use the new folder.
+#[tauri::command]
+pub fn settings_set_instances_dir(app: AppHandle, path: Option<String>) -> Result<SettingsView, String> {
+    let default = default_instances_dir(&app)?;
+    let new_dir = path.map(PathBuf::from).filter(|p| *p != default);
+    if let Some(dir) = &new_dir {
+        if !dir.is_absolute() {
+            return Err("Please choose an absolute folder path".into());
+        }
+        ensure_writable(dir)?;
+    }
+    let mut stored = load(&app)?;
+    stored.instances_dir = new_dir;
+    save(&app, &stored)?;
+    view(&app, &stored)
+}
+
+/// Default memory + JVM arguments for instances set to "use launcher defaults".
+#[tauri::command]
+pub fn settings_set_java_defaults(app: AppHandle, defaults: JavaDefaults) -> Result<SettingsView, String> {
+    validate_memory(defaults.min_memory_mb, defaults.max_memory_mb)?;
+    let mut stored = load(&app)?;
+    stored.java_defaults = defaults;
+    save(&app, &stored)?;
+    view(&app, &stored)
+}
+
+fn validate_memory(min_mb: u32, max_mb: u32) -> Result<(), String> {
+    if max_mb < 512 {
+        return Err("Maximum memory must be at least 512 MB".into());
+    }
+    if min_mb > max_mb {
+        return Err("Minimum memory can't be more than maximum memory".into());
+    }
+    Ok(())
+}
+
+/// Check a folder chosen for a single instance (create dialog "Change…").
+#[tauri::command]
+pub fn validate_folder(path: String) -> Result<(), String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_absolute() {
+        return Err("Please choose an absolute folder path".into());
+    }
+    ensure_writable(&dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writable_folder_is_created_and_probe_cleaned_up() {
+        let dir = std::env::temp_dir().join("merkava-settings-test").join("nested");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        ensure_writable(&dir).unwrap();
+        assert!(dir.is_dir());
+        assert!(!dir.join(".merkava-write-test").exists());
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn memory_bounds() {
+        assert!(validate_memory(512, 4096).is_ok());
+        assert!(validate_memory(8192, 4096).is_err());
+        assert!(validate_memory(0, 256).is_err());
+    }
+
+    #[test]
+    fn old_settings_file_gets_java_defaults() {
+        let s: StoredSettings = serde_json::from_str(r#"{"instancesDir":null}"#).unwrap();
+        assert_eq!(s.java_defaults.max_memory_mb, 4096);
+    }
+
+    #[test]
+    fn relative_folder_is_rejected() {
+        assert!(validate_folder("relative/path".into()).is_err());
+    }
+}
