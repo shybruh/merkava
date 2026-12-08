@@ -627,6 +627,17 @@ pub async fn java_ensure(
 mod tests {
     use super::*;
 
+    /// MERKAVA_TEST_JAVA_MAJOR=25: installs that Temurin into Merkava's runtimes folder, like a launch would.
+    #[test]
+    #[ignore = "network"]
+    fn live_install_runtime() {
+        let major: u32 = std::env::var("MERKAVA_TEST_JAVA_MAJOR").unwrap_or_else(|_| "25".into()).parse().unwrap();
+        let runtimes = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("com.merkava.launcher").join("runtimes");
+        let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();
+        let java = tauri::async_runtime::block_on(install_to(&client, &runtimes, major, |_, _, _| {})).unwrap();
+        println!("JAVA {}", java.home);
+    }
+
     #[test]
     fn parses_majors() {
         assert_eq!(parse_major("1.8.0_412"), Some(8));

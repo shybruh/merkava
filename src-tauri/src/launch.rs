@@ -217,6 +217,11 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
             let tail = tail.lock().unwrap();
             tail.iter().skip(tail.len().saturating_sub(CRASH_LINES)).cloned().collect()
         };
+        if kind == Kind::Server {
+            if let Err(e) = instances::sync_from_properties(&app, &id) {
+                eprintln!("[launch] couldn't read back server.properties for {id}: {e}");
+            }
+        }
         let _ = app.emit(EXITED_EVENT, Exited { id, code, stopped, log });
     });
     Ok(())
@@ -247,6 +252,11 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     };
     if meta.kind == Kind::Server && !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {
         return Err("Accept the Minecraft EULA in the Server tab first".into());
+    }
+    // The file can be older than the settings (or missing keys, like servers made before
+    // Merkava managed the whitelist), so write the managed keys before every start
+    if let Some(server) = &meta.server {
+        instances::write_server_files(&dir, server)?;
     }
 
     let java: JavaSettings = meta

@@ -3,7 +3,7 @@ import { FolderOpen, Package, RefreshCw, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
-import { AddModsDialog } from "@/components/instances/AddModsDialog";
+import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -136,7 +136,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               </Button>
             </>
           )}
-          {!locked && <AddModsDialog instance={instance} onInstall={installMod} />}
+          {!locked && <AddContentDialog kind="mod" instance={instance} installed={new Set(instance.mods.map((m) => m.id))} onInstall={installMod} />}
         </div>
       </div>
 

@@ -26,7 +26,7 @@ src/
   lib/instances.tsx        loads/saves instances + backups through the Rust commands
   lib/launcher-settings.tsx instances folder setting + folder picker helpers
   components/layout/       Sidebar, AccountMenu, LaunchBar, Backdrop
-  components/instances/    InstanceCard, CreateInstanceDialog, AddModsDialog
+  components/instances/    InstanceCard, CreateInstanceDialog, AddContentDialog (mods, resource packs, shaders)
   components/settings/     Appearance, Storage, JavaManager
   components/ui/           shadcn components
   pages/                   Instances (list), InstancePage (detail + mods), Settings
@@ -41,6 +41,7 @@ src-tauri/src/
   launch.rs                start/stop game + server processes, progress/exit/log events
   modrinth.rs              Modrinth search, mod install (+ required deps), enable/disable/remove, .mrpack install
   curseforge.rs            CurseForge search, mod install (+ required deps), modpack (manifest.json) install
+  packs.rs                 Resource packs + shaders: install from Modrinth/CurseForge, list/remove from the folders
   forge.rs                 Forge/NeoForge versions + install (runs the installer's processors itself), game and server
 ```
 

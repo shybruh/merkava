@@ -126,7 +126,7 @@ export function ServerProperties({ instance, running }: { instance: Instance; ru
         )}
 
         {dirty && (
-          <div className="sticky bottom-0 flex items-center gap-2 rounded-lg border bg-popover/90 p-2 pl-3 backdrop-blur">
+          <div className="sticky bottom-0 flex items-center gap-2 rounded-lg border bg-[oklch(0.22_0_0/0.96)] p-2 pl-3 shadow-lg">
             <span className="text-xs text-muted-foreground">
               {Object.keys(edits).length} unsaved {Object.keys(edits).length === 1 ? "change" : "changes"}
             </span>

@@ -19,6 +19,7 @@ export function defaultServer(port = 25565): ServerSettings {
     pvp: true,
     difficulty: "normal",
     eulaAccepted: false,
+    whitelist: false,
   };
 }
 

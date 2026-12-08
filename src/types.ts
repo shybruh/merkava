@@ -47,6 +47,8 @@ export interface ServerSettings {
   difficulty: "peaceful" | "easy" | "normal" | "hard";
   /** The Minecraft EULA must be accepted before a server can start */
   eulaAccepted: boolean;
+  /** Only players on whitelist.json can join (Minecraft 26.x defaults this on; Merkava writes it off) */
+  whitelist?: boolean;
 }
 
 export interface Backup {

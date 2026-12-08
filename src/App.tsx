@@ -40,14 +40,21 @@ export default function App() {
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [mcVersions, setMcVersions] = useState<string[]>(mockMcVersions);
   /** CurseForge pack files the user has to download by hand */
-  const [blocked, setBlocked] = useState<{ instanceId: string; files: BlockedFile[] } | null>(null);
+  const [blocked, setBlocked] = useState<{
+    instanceId: string;
+    files: BlockedFile[];
+  } | null>(null);
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
   instancesRef.current = instances;
+  const reloadRef = useRef(store.reload);
+  reloadRef.current = store.reload;
 
   useEffect(() => {
     if (!isTauri()) return;
-    runningInstances().then((ids) => setRunning(new Set(ids))).catch(console.error);
+    runningInstances()
+      .then((ids) => setRunning(new Set(ids)))
+      .catch(console.error);
     minecraftVersions()
       .then((list) => setMcVersions(list.filter((v) => v.type === "release").map((v) => v.id)))
       .catch(() => {}); // offline: keep the built-in list
@@ -57,14 +64,19 @@ export default function App() {
         next.delete(id);
         return next;
       });
-      const name = instancesRef.current.find((i) => i.id === id)?.name ?? "The instance";
+      const exited = instancesRef.current.find((i) => i.id === id);
+      const name = exited?.name ?? "The instance";
+      // A stopped server's console may have changed server.properties (e.g. /whitelist on)
+      if (exited?.kind === "server") reloadRef.current(id).catch(console.error);
       if (code === 0 || stopped) {
         toast(`${name} closed`);
       } else {
         toast.error(`${name} crashed${code !== null ? ` (exit code ${code})` : ""}`, {
           description: log.slice(-6).join("\n") || undefined,
           duration: 15000,
-          classNames: { description: "whitespace-pre-line break-all font-mono text-[11px]" },
+          classNames: {
+            description: "whitespace-pre-line break-all font-mono text-[11px]",
+          },
         });
       }
     });
@@ -123,7 +135,12 @@ export default function App() {
         path,
         server: kind === "server" ? { ...defaultServer(port), eulaAccepted } : undefined,
       }),
-      modpack: { source: pack.source, id: pack.id, title: pack.title, version: version.versionNumber },
+      modpack: {
+        source: pack.source,
+        id: pack.id,
+        title: pack.title,
+        version: version.versionNumber,
+      },
       installing: { progress: 0, message: "Getting the modpack…" },
     };
     try {
@@ -138,29 +155,57 @@ export default function App() {
     // Browser preview: pretend
     if (!isTauri()) {
       for (let p = 0; p <= 100; p += 10) {
-        store.patch(instance.id, (i) => ({ ...i, installing: { progress: p, message: p < 90 ? "Downloading mods…" : "Applying pack configs…" } }));
+        store.patch(instance.id, (i) => ({
+          ...i,
+          installing: {
+            progress: p,
+            message: p < 90 ? "Downloading mods…" : "Applying pack configs…",
+          },
+        }));
         await new Promise((r) => setTimeout(r, 150));
       }
       store.save(instance.id, (i) => ({ ...i, installing: undefined }));
-      toast.success(`${pack.title} is ready`, { description: `Installed as “${name}”` });
+      toast.success(`${pack.title} is ready`, {
+        description: `Installed as “${name}”`,
+      });
       return;
     }
 
     const unlisten = await onPackProgress((p) => {
-      if (p.id === instance.id) store.patch(instance.id, (i) => ({ ...i, installing: { progress: p.percent, message: p.message } }));
+      if (p.id === instance.id)
+        store.patch(instance.id, (i) => ({
+          ...i,
+          installing: { progress: p.percent, message: p.message },
+        }));
     });
     try {
       const { instance: installed, blocked: manual } = await installModpackFiles(instance.id, pack.source, version.id);
-      store.patch(instance.id, (i) => ({ ...installed, installing: undefined, lastPlayed: i.lastPlayed }));
+      store.patch(instance.id, (i) => ({
+        ...installed,
+        installing: undefined,
+        lastPlayed: i.lastPlayed,
+      }));
       // Big packs need more memory than the default 4 GB
       if (installed.mods.length > 150 && instance.java.useDefaults) {
-        store.save(instance.id, (i) => ({ ...i, java: { ...i.java, useDefaults: false, maxMemoryMb: 8192, minMemoryMb: 2048 } }));
+        store.save(instance.id, (i) => ({
+          ...i,
+          java: {
+            ...i.java,
+            useDefaults: false,
+            maxMemoryMb: 8192,
+            minMemoryMb: 2048,
+          },
+        }));
       }
       if (manual.length) {
         setBlocked({ instanceId: instance.id, files: manual });
-        toast.warning(`${pack.title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`);
+        toast.warning(
+          `${pack.title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`,
+        );
       } else {
-        toast.success(`${pack.title} is ready`, { description: `${installed.mods.length} mods installed as “${name}”` });
+        toast.success(`${pack.title} is ready`, {
+          description: `${installed.mods.length} mods installed as “${name}”`,
+        });
       }
     } catch (e) {
       store.patch(instance.id, (i) => ({ ...i, installing: undefined }));
@@ -196,7 +241,10 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 200));
       }
       setLaunch(IDLE_LAUNCH);
-      store.save(instance.id, (i) => ({ ...i, lastPlayed: new Date().toISOString() }));
+      store.save(instance.id, (i) => ({
+        ...i,
+        lastPlayed: new Date().toISOString(),
+      }));
       toast.success(isServer ? `Pretend-started ${instance.name}` : `Pretend-launched ${instance.name}`);
       return;
     }
@@ -204,15 +252,27 @@ export default function App() {
     // 1. Java, game files, start: all in Rust, reporting progress as it goes
     progress(0, "Preparing…");
     const unlisten = await onLaunchProgress((p) => {
-      if (p.id === instance.id) setLaunch((l) => ({ instanceId: instance.id, message: p.message, progress: p.percent ?? l.progress }));
+      if (p.id === instance.id)
+        setLaunch((l) => ({
+          instanceId: instance.id,
+          message: p.message,
+          progress: p.percent ?? l.progress,
+        }));
     });
     try {
       await launchInstanceCommand(instance.id, activeAccount);
       setRunning((r) => new Set(r).add(instance.id));
-      store.save(instance.id, (i) => ({ ...i, lastPlayed: new Date().toISOString() }));
-      toast.success(isServer ? `${instance.name} is starting on port ${instance.server?.port}` : `Minecraft ${instance.mcVersion} is starting`);
+      store.save(instance.id, (i) => ({
+        ...i,
+        lastPlayed: new Date().toISOString(),
+      }));
+      toast.success(
+        isServer ? `${instance.name} is starting on port ${instance.server?.port}` : `Minecraft ${instance.mcVersion} is starting`,
+      );
     } catch (e) {
-      toast.error(`Couldn't start ${instance.name}`, { description: String(e) });
+      toast.error(`Couldn't start ${instance.name}`, {
+        description: String(e),
+      });
     } finally {
       unlisten();
       setLaunch(IDLE_LAUNCH);
@@ -222,7 +282,10 @@ export default function App() {
   async function stopInstance(instance: Instance, force = false) {
     try {
       await stopInstanceCommand(instance.id, force);
-      if (instance.kind === "server" && !force) toast(`Stopping ${instance.name}…`, { description: "Saving the world first." });
+      if (instance.kind === "server" && !force)
+        toast(`Stopping ${instance.name}…`, {
+          description: "Saving the world first.",
+        });
     } catch (e) {
       toast.error(`Couldn't stop ${instance.name}`, { description: String(e) });
     }
@@ -252,45 +315,51 @@ export default function App() {
         }}
       />
 
-      <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
-        <main className="px-5 py-4">
-          {page === "instances" &&
-            (opened ? (
-              <InstancePage
-                key={opened.id}
-                instance={opened}
-                instances={instances}
-                account={activeAccount}
-                busy={busy}
-                running={running.has(opened.id)}
-                launch={launch.instanceId === opened.id ? launch : null}
-                onStop={(force) => stopInstance(opened, force)}
-                onBack={() => setOpenId(null)}
-                onPlay={() => launchInstance(opened)}
-                onChange={updateInstance}
-                onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
-              />
-            ) : (
-              <InstancesPage
-                instances={instances}
-                mcVersions={mcVersions}
-                canPlay={(i) => !busy && canLaunch(i)}
-                launch={launch}
-                running={running}
-                onStop={(id) => {
-                  const instance = instances.find((i) => i.id === id);
-                  if (instance) stopInstance(instance);
-                }}
-                onOpen={openInstance}
-                onPlay={launchById}
-                loaded={store.loaded}
-                onCreate={createInstance}
-              />
-            ))}
-          {page === "modpacks" && <ModpacksPage instances={instances} onInstall={installModpack} />}
-          {page === "settings" && <SettingsPage />}
+      {page === "modpacks" ? (
+        // Has its own scroll area below a fixed header, so nothing scrolls under the search bar
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
+          <ModpacksPage instances={instances} onInstall={installModpack} />
         </main>
-      </ScrollArea>
+      ) : (
+        <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
+          <main className="px-5 py-4">
+            {page === "instances" &&
+              (opened ? (
+                <InstancePage
+                  key={opened.id}
+                  instance={opened}
+                  instances={instances}
+                  account={activeAccount}
+                  busy={busy}
+                  running={running.has(opened.id)}
+                  launch={launch.instanceId === opened.id ? launch : null}
+                  onStop={(force) => stopInstance(opened, force)}
+                  onBack={() => setOpenId(null)}
+                  onPlay={() => launchInstance(opened)}
+                  onChange={updateInstance}
+                  onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
+                />
+              ) : (
+                <InstancesPage
+                  instances={instances}
+                  mcVersions={mcVersions}
+                  canPlay={(i) => !busy && canLaunch(i)}
+                  launch={launch}
+                  running={running}
+                  onStop={(id) => {
+                    const instance = instances.find((i) => i.id === id);
+                    if (instance) stopInstance(instance);
+                  }}
+                  onOpen={openInstance}
+                  onPlay={launchById}
+                  loaded={store.loaded}
+                  onCreate={createInstance}
+                />
+              ))}
+            {page === "settings" && <SettingsPage />}
+          </main>
+        </ScrollArea>
+      )}
       <BlockedFilesDialog
         instance={instances.find((i) => i.id === blocked?.instanceId) ?? null}
         files={blocked?.files ?? []}

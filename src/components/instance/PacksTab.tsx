@@ -1,0 +1,175 @@
+// Resource packs or shaders of an instance: whatever is in its resourcepacks/ or shaderpacks/ folder.
+import { useCallback, useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { AddContentDialog } from "@/components/instances/AddContentDialog";
+import { Skeleton } from "@/components/skeletons";
+import { Button } from "@/components/ui/button";
+import { formatBytes } from "@/lib/instance-defaults";
+import { useInstances } from "@/lib/instances";
+import { installMod, installPack, listPacks, removePack, type PackFileInfo } from "@/lib/projects";
+import { cn } from "@/lib/utils";
+import type { Instance, Project } from "@/types";
+
+type PackKind = "resourcepack" | "shader";
+
+const folderOf: Record<PackKind, string> = { resourcepack: "resourcepacks", shader: "shaderpacks" };
+
+/** Shaders need a shader loader mod; these are the usual ones */
+const SHADER_MODS = ["iris", "oculus", "optifine"];
+
+export function PacksTab({ instance, kind, locked }: { instance: Instance; kind: PackKind; locked?: boolean }) {
+  const store = useInstances();
+  const [files, setFiles] = useState<PackFileInfo[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  // Project ids installed while this tab is open (the folder only knows file names)
+  const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
+  const [addingIris, setAddingIris] = useState(false);
+  const many = kind === "shader" ? "shaders" : "resource packs";
+
+  const refresh = useCallback(
+    async (quiet = false) => {
+      setRefreshing(true);
+      try {
+        setFiles(await listPacks(instance.id, kind));
+      } catch (e) {
+        setFiles((f) => f ?? []);
+        if (!quiet) toast.error(`Couldn't read the ${folderOf[kind]} folder`, { description: String(e) });
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [instance.id, kind],
+  );
+
+  useEffect(() => {
+    setFiles(null);
+    refresh(true);
+  }, [refresh]);
+
+  async function install(project: Project) {
+    try {
+      const result = await installPack(instance.id, project, kind);
+      setFiles(result.files);
+      setInstalledIds((s) => new Set(s).add(project.id));
+      toast.success(`Added ${project.title}`, { description: result.warning ?? undefined });
+    } catch (e) {
+      toast.error(`Couldn't install ${project.title}`, { description: String(e) });
+    }
+  }
+
+  async function remove(file: PackFileInfo) {
+    try {
+      setFiles(await removePack(instance.id, kind, file.fileName));
+      toast(`Removed ${file.fileName}`);
+    } catch (e) {
+      toast.error(`Couldn't remove ${file.fileName}`, { description: String(e) });
+    }
+  }
+
+  async function addIris() {
+    setAddingIris(true);
+    try {
+      const iris = { id: "iris", source: "modrinth", title: "Iris" } as Project;
+      const result = await installMod(instance.id, iris);
+      store.patch(instance.id, (i) => ({ ...i, mods: result.mods }));
+      toast.success(`Added ${result.added.join(", ")}`);
+    } catch (e) {
+      toast.error("Couldn't install Iris", { description: String(e) });
+    } finally {
+      setAddingIris(false);
+    }
+  }
+
+  const hasShaderMod = instance.mods.some((m) => SHADER_MODS.some((s) => m.title.toLowerCase().includes(s)));
+  const irisLoader = instance.loader === "fabric" || instance.loader === "quilt";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <span className="text-sm text-muted-foreground">
+          {files === null ? " " : files.length > 0 ? `${files.length} installed` : `No ${many} installed`}
+        </span>
+        <div className="ml-auto flex items-center gap-1.5">
+          {isTauri() && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Open ${folderOf[kind]} folder`}
+                title={`Open ${folderOf[kind]} folder`}
+                onClick={() =>
+                  revealItemInDir(`${instance.path}\\${folderOf[kind]}`)
+                    .catch(() => revealItemInDir(instance.path))
+                    .catch((e) => toast.error(String(e)))
+                }
+              >
+                <FolderOpen className="size-4" />
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Refresh" title="Refresh" disabled={refreshing} onClick={() => refresh()}>
+                <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+              </Button>
+            </>
+          )}
+          <AddContentDialog kind={kind} instance={instance} installed={installedIds} onInstall={install} />
+        </div>
+      </div>
+
+      {kind === "shader" && !hasShaderMod && (
+        <div className="flex items-center gap-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-300">
+          <span className="flex-1">
+            {instance.loader === "vanilla"
+              ? "Shaders need a mod loader with Iris (Fabric) or Oculus (Forge). Add one in the Mods tab."
+              : irisLoader
+                ? "Shaders need Iris."
+                : "Shaders need Oculus (Forge) or Iris (NeoForge). Add it from Mods."}
+          </span>
+          {irisLoader && (
+            <Button size="xs" variant="outline" disabled={addingIris || locked} onClick={addIris}>
+              {addingIris && <Loader2 className="size-3.5 animate-spin" />}
+              Install Iris
+            </Button>
+          )}
+        </div>
+      )}
+      {locked && (
+        <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Running. New {many} show up in-game after a reload.</p>
+      )}
+
+      {files === null ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-12 w-full rounded-lg" />
+          ))}
+        </div>
+      ) : files.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No {many} yet.</div>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {files.map((f) => (
+            <li key={f.fileName} className="flex items-center gap-3 px-4 py-2.5">
+              {f.folder ? (
+                <Folder className="size-4 shrink-0 text-muted-foreground" />
+              ) : kind === "shader" ? (
+                <Sparkles className="size-4 shrink-0 text-muted-foreground" />
+              ) : (
+                <Image className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium" title={f.fileName}>
+                  {f.fileName.replace(/\.zip$/i, "")}
+                </div>
+                <div className="text-xs text-muted-foreground">{f.folder ? "Folder" : formatBytes(f.size)}</div>
+              </div>
+              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${f.fileName}`} onClick={() => remove(f)}>
+                <Trash2 className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

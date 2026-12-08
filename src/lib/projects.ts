@@ -7,9 +7,18 @@ import type { InstalledMod, Instance, ModLoader, ModSource, Project, ProjectVers
 
 export const sourceName: Record<ModSource, string> = { modrinth: "Modrinth", curseforge: "CurseForge" };
 
+/** What can be added to an instance from the Content tab */
+export type ContentKind = "mod" | "resourcepack" | "shader";
+
+export const contentLabel: Record<ContentKind, { one: string; many: string }> = {
+  mod: { one: "mod", many: "mods" },
+  resourcepack: { one: "resource pack", many: "resource packs" },
+  shader: { one: "shader", many: "shaders" },
+};
+
 export interface SearchOptions {
   source: ModSource;
-  kind: "mod" | "modpack";
+  kind: ContentKind | "modpack";
   query: string;
   /** Only mods for this loader (Quilt also gets Fabric mods) */
   loader?: ModLoader;
@@ -31,10 +40,11 @@ export async function searchProjects(o: SearchOptions): Promise<SearchPage> {
   if (!isTauri()) {
     await previewDelay();
     const q = o.query.trim().toLowerCase();
-    const hits = (o.kind === "mod" ? mockMods : mockModpacks)
+    const packs = o.kind === "resourcepack" || o.kind === "shader";
+    const hits = (o.kind === "modpack" ? mockModpacks : mockMods)
       .filter(
         (p) =>
-          (!o.loader || p.loaders.includes(o.loader) || (o.loader === "quilt" && p.loaders.includes("fabric"))) &&
+          (packs || !o.loader || p.loaders.includes(o.loader) || (o.loader === "quilt" && p.loaders.includes("fabric"))) &&
           `${p.title} ${p.description}`.toLowerCase().includes(q),
       )
       .map((p) => ({ ...p, source: o.source }));
@@ -127,3 +137,47 @@ export async function loaderVersions(loader: ModLoader, mcVersion: string): Prom
 /** Forge's recommended version, else the newest stable one, else the newest. */
 export const defaultLoaderVersion = (list: LoaderVersion[]) =>
   (list.find((v) => v.recommended) ?? list.find((v) => v.stable) ?? list[0])?.version ?? "";
+
+// ---------- resource packs and shaders (src-tauri/src/packs.rs) ----------
+
+/** A pack in the instance's resourcepacks/ or shaderpacks/ folder */
+export interface PackFileInfo {
+  fileName: string;
+  size: number;
+  /** An unzipped pack */
+  folder: boolean;
+}
+
+export interface PackFileInstallResult {
+  fileName: string;
+  /** Set when there was no build for the instance's Minecraft version */
+  warning: string | null;
+  files: PackFileInfo[];
+}
+
+const previewPacks: Record<string, PackFileInfo[]> = {};
+
+export async function listPacks(instanceId: string, kind: Exclude<ContentKind, "mod">): Promise<PackFileInfo[]> {
+  if (!isTauri()) return previewPacks[`${instanceId}:${kind}`] ?? [];
+  return invoke<PackFileInfo[]>("packs_list", { id: instanceId, kind });
+}
+
+export async function installPack(instanceId: string, project: Project, kind: Exclude<ContentKind, "mod">): Promise<PackFileInstallResult> {
+  if (!isTauri()) {
+    await previewDelay();
+    const key = `${instanceId}:${kind}`;
+    const fileName = `${project.title}.zip`;
+    previewPacks[key] = [...(previewPacks[key] ?? []).filter((f) => f.fileName !== fileName), { fileName, size: 4_200_000, folder: false }];
+    return { fileName, warning: null, files: previewPacks[key]! };
+  }
+  return invoke<PackFileInstallResult>("pack_install", { id: instanceId, source: project.source, projectId: project.id, kind });
+}
+
+export async function removePack(instanceId: string, kind: Exclude<ContentKind, "mod">, fileName: string): Promise<PackFileInfo[]> {
+  if (!isTauri()) {
+    const key = `${instanceId}:${kind}`;
+    previewPacks[key] = (previewPacks[key] ?? []).filter((f) => f.fileName !== fileName);
+    return previewPacks[key]!;
+  }
+  return invoke<PackFileInfo[]>("pack_remove", { id: instanceId, kind, fileName });
+}

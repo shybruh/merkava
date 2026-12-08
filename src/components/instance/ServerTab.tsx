@@ -82,6 +82,13 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
             onChange={(onlineMode) => update({ onlineMode })}
           />
           <ToggleRow id="pvp" label="PvP" description="Players can damage each other." checked={server.pvp} onChange={(pvp) => update({ pvp })} />
+          <ToggleRow
+            id="whitelist"
+            label="Whitelist"
+            description="Only listed players can join. Add them in the console: whitelist add <name>"
+            checked={server.whitelist ?? false}
+            onChange={(whitelist) => update({ whitelist })}
+          />
         </CardContent>
       </Card>
 

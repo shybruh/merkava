@@ -294,7 +294,14 @@ pub async fn curseforge_search(
     mc_version: Option<String>,
     offset: Option<u32>,
 ) -> Result<SearchPage, String> {
-    let class = if kind == "modpack" { CLASS_MODPACKS } else { CLASS_MODS };
+    let class = match kind.as_str() {
+        "modpack" => CLASS_MODPACKS,
+        "resourcepack" => CLASS_RESOURCE_PACKS,
+        "shader" => CLASS_SHADERS,
+        _ => CLASS_MODS,
+    };
+    // Resource packs and shaders don't depend on the mod loader
+    let loader = loader.filter(|_| class == CLASS_MODS || class == CLASS_MODPACKS);
     // sortField 2 = popularity
     let mut path = format!("/mods/search?gameId={MINECRAFT}&classId={class}&sortField=2&sortOrder=desc&pageSize=24&index={}", offset.unwrap_or(0));
     if !query.trim().is_empty() {
@@ -596,6 +603,31 @@ async fn install_pack(
     Ok((pack, blocked))
 }
 
+// ---------- resource packs and shaders ----------
+
+/// Newest downloadable file of a resource pack / shader for `mc` (or the newest overall).
+pub(crate) async fn pack_file(client: &reqwest::Client, project_id: &str, mc: &str) -> Result<crate::packs::PackFile, String> {
+    let mod_id = number(project_id)?;
+    let page: Wrapped<Vec<CfFile>> = get(client, &format!("/mods/{mod_id}/files?pageSize=50")).await?;
+    let mut files = page.data;
+    // Newest first, release builds before betas, and files for this version first of all
+    files.sort_by(|a, b| b.file_date.cmp(&a.file_date));
+    files.sort_by_key(|f| (!f.game_versions.iter().any(|v| v == mc), f.release_type != 1));
+    let file = files.into_iter().next().ok_or("This project has no files")?;
+    let Some(url) = file.download_url.clone() else {
+        let site = website(mods_by_id(client, &[mod_id]).await?.get(&mod_id));
+        return Err(format!("The author only allows downloads from the CurseForge website: {site}"));
+    };
+    Ok(crate::packs::PackFile {
+        url,
+        sha1: sha1_of(&file),
+        size: file.file_length,
+        exact: file.game_versions.iter().any(|v| v == mc),
+        game_versions: sorted_versions(file.game_versions.iter().filter(|v| is_mc_version(v))),
+        file_name: file.file_name,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,6 +654,25 @@ mod tests {
     }
 
     /// Live: search, then resolve JEI for Fabric 1.20.1.
+    #[test]
+    #[ignore = "network"]
+    fn live_shader_pack_file() {
+        tauri::async_runtime::block_on(async {
+            let client = client();
+            let resp: SearchResponse = get(&client, "/mods/search?gameId=432&classId=6552&sortField=2&sortOrder=desc&pageSize=10").await.unwrap();
+            let mut got = None;
+            for m in resp.data {
+                if let Ok(f) = pack_file(&client, &m.id.to_string(), "1.21.1").await {
+                    got = Some((m.name, f.file_name, f.exact));
+                    break;
+                }
+            }
+            let (name, file, exact) = got.expect("no downloadable shader in the top 10");
+            println!("{name}: {file} (exact {exact})");
+            assert!(file.to_lowercase().ends_with(".zip"));
+        });
+    }
+
     #[test]
     #[ignore]
     fn live_search_and_resolve() {

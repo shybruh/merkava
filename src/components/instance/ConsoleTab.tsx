@@ -95,7 +95,7 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
           }}
           className={cn(
             "overflow-x-hidden overflow-y-auto rounded-xl border bg-black/60 px-3 py-2 font-mono text-[11.5px] leading-relaxed select-text",
-            isServer ? "h-[max(18rem,calc(100vh-21rem))]" : "h-[max(18rem,calc(100vh-18.5rem))]",
+            isServer ? "h-[max(18rem,calc(100vh-16.75rem))]" : "h-[max(18rem,calc(100vh-14rem))]",
           )}
         >
           {lines.length === 0 ? (

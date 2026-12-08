@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { BackupsTab } from "@/components/instance/BackupsTab";
 import { ConsoleTab } from "@/components/instance/ConsoleTab";
 import { JavaTab } from "@/components/instance/JavaTab";
-import { ModsTab } from "@/components/instance/ModsTab";
+import { ContentTab } from "@/components/instance/ContentTab";
 import { ServerTab } from "@/components/instance/ServerTab";
 import { SettingsTab } from "@/components/instance/SettingsTab";
 import { Badge } from "@/components/ui/badge";
@@ -138,7 +138,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
-          <TabsTrigger value="mods">Mods</TabsTrigger>
+          <TabsTrigger value="mods">{isServer ? "Mods" : "Content"}</TabsTrigger>
           <TabsTrigger value="console">{isServer ? "Console" : "Log"}</TabsTrigger>
           <TabsTrigger value="java">Java</TabsTrigger>
           {isServer && <TabsTrigger value="server">Server</TabsTrigger>}
@@ -147,7 +147,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
         </TabsList>
         <div className="pt-3">
           <TabsContent value="mods">
-            <ModsTab instance={instance} onChange={onChange} locked={running} />
+            <ContentTab instance={instance} onChange={onChange} locked={running} />
           </TabsContent>
           <TabsContent value="console">
             <ConsoleTab instance={instance} running={running} />

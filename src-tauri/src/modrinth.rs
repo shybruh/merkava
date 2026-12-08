@@ -226,7 +226,7 @@ async fn project_titles(client: &reqwest::Client, ids: &[String]) -> HashMap<Str
 
 // ---------- search ----------
 
-/// Search Modrinth. `kind` is "mod" or "modpack". Mods are filtered to the instance's loader,
+/// Search Modrinth. `kind` is "mod", "modpack", "resourcepack" or "shader". Mods are filtered to the instance's loader,
 /// Minecraft version and (for servers) server-side support.
 #[tauri::command]
 pub async fn modrinth_search(
@@ -238,9 +238,14 @@ pub async fn modrinth_search(
     server: Option<bool>,
     offset: Option<u32>,
 ) -> Result<SearchPage, String> {
-    let project_type = if kind == "modpack" { "modpack" } else { "mod" };
+    let project_type = match kind.as_str() {
+        "modpack" | "resourcepack" | "shader" => kind.as_str(),
+        _ => "mod",
+    };
     let mut facets: Vec<Vec<String>> = vec![vec![format!("project_type:{project_type}")]];
-    if let Some(loader) = loader.filter(|l| l != "vanilla") {
+    // Resource packs and shaders don't depend on the mod loader
+    let loader = loader.filter(|l| l != "vanilla" && matches!(project_type, "mod" | "modpack"));
+    if let Some(loader) = loader {
         facets.push(compatible_loaders(&loader)?.iter().map(|l| format!("categories:{l}")).collect());
     }
     if let Some(mc) = mc_version {
@@ -719,6 +724,33 @@ async fn install_pack(
 pub(crate) fn local_mod(jar: &str) -> ModEntry {
     let title = jar.trim_end_matches(".jar").to_string();
     ModEntry { id: format!("local:{jar}"), source: "local".into(), title, version: "".into(), enabled: true, file_name: Some(jar.into()), version_id: None }
+}
+
+// ---------- resource packs and shaders ----------
+
+/// Newest file of a resource pack / shader for `mc`, or the newest overall when none lists `mc`
+/// (packs often keep working across versions). Shaders prefer the build for the loader's shader
+/// mod: Iris on Fabric/Quilt, OptiFine-format otherwise.
+pub(crate) async fn pack_file(client: &reqwest::Client, project: &str, mc: &str, kind: crate::packs::PackKind, loader: &str) -> Result<crate::packs::PackFile, String> {
+    let url = format!("{API}/project/{}/version", encode(project));
+    let versions: Vec<ApiVersion> = minecraft::get_json(client, &url).await.map_err(|e| format!("Modrinth: {e}"))?;
+    let preferred = match (kind, loader) {
+        (crate::packs::PackKind::Shader, "fabric" | "quilt") => "iris",
+        (crate::packs::PackKind::Shader, _) => "optifine",
+        _ => "minecraft",
+    };
+    let rank = |v: &ApiVersion| (!v.game_versions.iter().any(|g| g == mc), !v.loaders.iter().any(|l| l == preferred));
+    // Modrinth lists versions newest first; min_by_key keeps the first of equal rank
+    let version = versions.iter().min_by_key(|v| rank(v)).ok_or("This project has no files")?;
+    let file = primary_file(version).ok_or("That version has no files")?;
+    Ok(crate::packs::PackFile {
+        url: file.url.clone(),
+        file_name: file.filename.clone(),
+        sha1: file.hashes.get("sha1").cloned(),
+        size: file.size,
+        exact: version.game_versions.iter().any(|g| g == mc),
+        game_versions: version.game_versions.clone(),
+    })
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ mod java;
 mod launch;
 mod minecraft;
 mod modrinth;
+mod packs;
 mod settings;
 
 use tauri::Manager;
@@ -48,6 +49,7 @@ pub fn run() {
             instances::instance_create,
             instances::instance_update,
             instances::instance_delete,
+            instances::instance_get,
             instances::server_properties,
             instances::server_properties_save,
             backups::backup_create,
@@ -71,6 +73,9 @@ pub fn run() {
             curseforge::curseforge_versions,
             curseforge::curseforge_mod_install,
             curseforge::curseforge_modpack_install,
+            packs::packs_list,
+            packs::pack_install,
+            packs::pack_remove,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

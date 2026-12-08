@@ -15,6 +15,8 @@ interface InstancesContextValue {
   create: (instance: Instance) => Promise<Instance>;
   /** Change an instance and save it. Saving errors are shown as a toast. */
   save: (id: string, change: (instance: Instance) => Instance) => Promise<void>;
+  /** Re-read an instance from disk (its settings changed outside the app) */
+  reload: (id: string) => Promise<void>;
   /** Change UI-only state (install progress) without saving */
   patch: (id: string, change: (instance: Instance) => Instance) => void;
   /** Forget the instance; with `deleteFiles` also delete its folder and backups */
@@ -131,9 +133,18 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
     [onDisk, updateOne],
   );
 
+  const reload = useCallback(
+    async (id: string) => {
+      if (!onDisk) return;
+      const fresh = await invoke<Instance>("instance_get", { id });
+      updateOne(id, (i) => ({ ...fresh, installing: i.installing }));
+    },
+    [onDisk, updateOne],
+  );
+
   const value = useMemo(
-    () => ({ instances, loaded, create, save, patch: updateOne, remove, backup, restore, deleteBackup }),
-    [instances, loaded, create, save, updateOne, remove, backup, restore, deleteBackup],
+    () => ({ instances, loaded, create, save, reload, patch: updateOne, remove, backup, restore, deleteBackup }),
+    [instances, loaded, create, save, reload, updateOne, remove, backup, restore, deleteBackup],
   );
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>;
 }

@@ -46,6 +46,10 @@ pub struct ServerSettings {
     pub pvp: bool,
     pub difficulty: String,
     pub eula_accepted: bool,
+    /// Minecraft 26.x turns the whitelist on when server.properties doesn't mention it,
+    /// so Merkava always writes it (off unless turned on here or with `/whitelist on`)
+    #[serde(default)]
+    pub whitelist: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -182,6 +186,12 @@ pub fn modify_meta<T>(
     Ok((out, meta))
 }
 
+/// Re-read one instance from disk (after a server stops and its settings were read back).
+#[tauri::command]
+pub fn instance_get(app: AppHandle, id: String) -> Result<InstanceView, String> {
+    view_by_id(&app, &id)
+}
+
 /// Current view of one instance (settings + path + backups).
 pub fn view_by_id(app: &AppHandle, id: &str) -> Result<InstanceView, String> {
     let dir = instance_path(app, id)?;
@@ -193,7 +203,7 @@ fn write_meta(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
 }
 
 /// `eula.txt` and the Merkava-managed keys of `server.properties`. Other keys are kept as they are.
-fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), String> {
+pub fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), String> {
     let eula = format!(
         "#By changing the setting below to TRUE you are indicating your agreement to the EULA (https://aka.ms/MinecraftEULA).\n#Written by Merkava\neula={}\n",
         server.eula_accepted
@@ -209,6 +219,7 @@ fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), String>
         ("online-mode", server.online_mode.to_string()),
         ("pvp", server.pvp.to_string()),
         ("difficulty", server.difficulty.clone()),
+        ("white-list", server.whitelist.to_string()),
     ];
     std::fs::write(&file, merge_properties(&existing, &managed)).map_err(err)
 }
@@ -311,6 +322,7 @@ fn sync_server_settings(server: &mut ServerSettings, values: &[(String, String)]
             "motd" => server.motd = v.clone(),
             "online-mode" => server.online_mode = v == "true",
             "pvp" => server.pvp = v == "true",
+            "white-list" => server.whitelist = v == "true",
             "difficulty" if ["peaceful", "easy", "normal", "hard"].contains(&v.as_str()) => server.difficulty = v.clone(),
             _ => {}
         }
@@ -321,6 +333,18 @@ fn sync_server_settings(server: &mut ServerSettings, values: &[(String, String)]
 pub struct Property {
     key: String,
     value: String,
+}
+
+/// After a server stops: take over what its console changed in server.properties
+/// (`/whitelist on|off` rewrites the file), so the next start doesn't undo it.
+pub fn sync_from_properties(app: &AppHandle, id: &str) -> Result<(), String> {
+    modify_meta(app, id, |meta, dir| {
+        if let (Some(server), Ok(text)) = (meta.server.as_mut(), std::fs::read_to_string(dir.join("server.properties"))) {
+            sync_server_settings(server, &parse_properties(&text));
+        }
+        Ok(())
+    })
+    .map(|_| ())
 }
 
 /// Every key in the server's `server.properties`. Before the first start the file only has
@@ -527,6 +551,175 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
+
+    // ---- live: does a fresh Merkava server let an offline player in? ----
+
+    fn varint(mut v: i32, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v = ((v as u32) >> 7) as i32;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn read_varint(r: &mut impl std::io::Read) -> i32 {
+        let (mut v, mut shift) = (0i32, 0);
+        loop {
+            let mut b = [0u8];
+            r.read_exact(&mut b).unwrap();
+            v |= ((b[0] & 0x7f) as i32) << shift;
+            if b[0] & 0x80 == 0 {
+                return v;
+            }
+            shift += 7;
+        }
+    }
+
+    fn packet(id: i32, body: &[u8]) -> Vec<u8> {
+        let mut inner = Vec::new();
+        varint(id, &mut inner);
+        inner.extend_from_slice(body);
+        let mut out = Vec::new();
+        varint(inner.len() as i32, &mut out);
+        out.extend(inner);
+        out
+    }
+
+    fn mc_string(s: &str, out: &mut Vec<u8>) {
+        varint(s.len() as i32, out);
+        out.extend_from_slice(s.as_bytes());
+    }
+
+    /// The server's protocol number, from a server-list ping.
+    fn server_protocol(port: u16) -> i32 {
+        use std::io::Write;
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        let mut hs = Vec::new();
+        varint(-1, &mut hs);
+        mc_string("localhost", &mut hs);
+        hs.extend_from_slice(&port.to_be_bytes());
+        varint(1, &mut hs);
+        s.write_all(&packet(0, &hs)).unwrap();
+        s.write_all(&packet(0, &[])).unwrap();
+        let len = read_varint(&mut s);
+        let mut body = vec![0u8; len as usize];
+        std::io::Read::read_exact(&mut s, &mut body).unwrap();
+        let mut cur = std::io::Cursor::new(body);
+        read_varint(&mut cur); // packet id
+        read_varint(&mut cur); // string length
+        let json: Value = serde_json::from_slice(&cur.get_ref()[cur.position() as usize..]).unwrap();
+        println!("status: {}", json["version"]);
+        json["version"]["protocol"].as_i64().unwrap() as i32
+    }
+
+    /// Log in as an offline player; returns the first login packet id and its payload as text.
+    fn try_login(port: u16, protocol: i32, name: &str) -> (i32, String) {
+        use std::io::Write;
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        let mut hs = Vec::new();
+        varint(protocol, &mut hs);
+        mc_string("localhost", &mut hs);
+        hs.extend_from_slice(&port.to_be_bytes());
+        varint(2, &mut hs);
+        s.write_all(&packet(0, &hs)).unwrap();
+        let mut hello = Vec::new();
+        mc_string(name, &mut hello);
+        if protocol >= 764 {
+            hello.extend_from_slice(&[0u8; 16]); // uuid (1.20.2+)
+        } else if protocol >= 759 {
+            hello.push(0); // no uuid (1.19 - 1.20.1)
+        }
+        s.write_all(&packet(0, &hello)).unwrap();
+        let len = read_varint(&mut s);
+        let mut body = vec![0u8; len as usize];
+        std::io::Read::read_exact(&mut s, &mut body).unwrap();
+        let mut cur = std::io::Cursor::new(body);
+        let id = read_varint(&mut cur);
+        let rest = cur.get_ref()[cur.position() as usize..].to_vec();
+        (id, String::from_utf8_lossy(&rest).into_owned())
+    }
+
+    /// MERKAVA_TEST_MC="1.21.1 767" (version and its protocol number; 0 asks the server)
+    #[test]
+    #[ignore = "network + java"]
+    fn live_fresh_server_has_no_whitelist() {
+        use std::io::BufRead;
+        let java = PathBuf::from(std::env::var("MERKAVA_TEST_JAVA").expect("set MERKAVA_TEST_JAVA")).with_file_name("java.exe");
+        let spec = std::env::var("MERKAVA_TEST_MC").unwrap_or_else(|_| "1.21.1 767".into());
+        let (mc, protocol) = spec.split_once(' ').unwrap();
+        let protocol: i32 = protocol.parse().unwrap();
+        let dir = temp(&format!("whitelist-{mc}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let port = 25598;
+        let settings = ServerSettings { port, max_players: 5, motd: "test".into(), online_mode: false, pvp: true, difficulty: "normal".into(), eula_accepted: true, whitelist: false };
+        write_server_files(&dir, &settings).unwrap();
+        let jar = tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();
+            let layout = crate::minecraft::Layout { root: PathBuf::from(std::env::var("APPDATA").unwrap()).join("com.merkava.launcher") };
+            let manifest: Value = crate::minecraft::get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
+            let url = manifest["versions"].as_array().unwrap().iter().find(|v| v["id"] == mc).unwrap()["url"].as_str().unwrap().to_string();
+            let version = crate::minecraft::load_version(&client, &layout, mc, Some(&url)).await.unwrap();
+            crate::minecraft::prepare_server(&client, &layout, &version).await.unwrap()
+        });
+        let args = crate::minecraft::server_args(&jar, 1024, 2048, "");
+        let mut child = std::process::Command::new(&java).args(&args).current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in out.lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        });
+        let mut log = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        while let Ok(line) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+            let done = line.contains("Done (");
+            log.push(line);
+            if done {
+                break;
+            }
+        }
+        let result = std::panic::catch_unwind(|| {
+            let protocol = if protocol == 0 { server_protocol(port) } else { protocol };
+            try_login(port, protocol, "MerkavaTest")
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = writeln!(stdin, "stop");
+        }
+        // Never leave a server behind
+        let stop_by = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while child.try_wait().ok().flatten().is_none() {
+            if std::time::Instant::now() > stop_by {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        while let Ok(line) = rx.try_recv() {
+            log.push(line);
+        }
+        for line in log.iter().filter(|l| l.to_lowercase().contains("white") || l.contains("MerkavaTest") || l.contains("Done (")) {
+            println!("LOG {line}");
+        }
+        println!("PROPS {}", std::fs::read_to_string(dir.join("server.properties")).unwrap().lines().filter(|l| l.contains("white")).collect::<Vec<_>>().join(" | "));
+        let props = std::fs::read_to_string(dir.join("server.properties")).unwrap();
+        assert!(props.contains("white-list=false"), "server turned the whitelist on");
+        let (id, payload) = result.expect("couldn't talk to the server");
+        println!("first login packet: id {id:#x} {payload}");
+        assert!(!payload.to_lowercase().contains("white"), "kicked: {payload}");
+    }
+
 
     fn server_meta() -> InstanceMeta {
         serde_json::from_value(serde_json::json!({
