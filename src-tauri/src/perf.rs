@@ -1,4 +1,4 @@
-//! "Make it faster": a hand-picked set of well-known performance mods for the instance's loader,
+//! "Optimise": a hand-picked set of well-known performance mods for the instance's loader,
 //! Minecraft version and side, minus what's already there or would clash.
 
 use std::collections::HashSet;
@@ -86,7 +86,7 @@ fn urlencoding_light(s: &str) -> String {
         .collect()
 }
 
-/// What "Make it faster" would add to this instance.
+/// What "Optimise" would add to this instance.
 #[tauri::command]
 pub async fn perf_mods_plan(app: AppHandle, java: State<'_, JavaState>, id: String) -> Result<Vec<PerfMod>, String> {
     let dir = instances::instance_path(&app, &id)?;

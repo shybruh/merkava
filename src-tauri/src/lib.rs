@@ -2,6 +2,7 @@ mod accounts;
 mod backups;
 mod curseforge;
 mod drop;
+mod elyby;
 mod forge;
 mod imports;
 mod instances;
@@ -40,6 +41,7 @@ pub fn run() {
             get_data_dir,
             accounts::accounts_list,
             accounts::account_add_offline,
+            elyby::account_add_elyby,
             accounts::account_remove,
             accounts::account_set_active,
             settings::settings_get,

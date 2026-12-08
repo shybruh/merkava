@@ -28,7 +28,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/instance-mods.png" alt="An instance's mods, with Make it faster and update checks" width="100%" />
+  <img src="docs/screenshots/instance-mods.png" alt="An instance's mods, with Optimise and update checks" width="100%" />
 </p>
 
 <table>
@@ -63,7 +63,7 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 > The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
 
 > [!IMPORTANT]
-> Microsoft sign-in isn't available yet (it's waiting on Mojang's approval). For now only offline accounts work, which is fine for single-player and for servers with `online-mode=false`.
+> Microsoft sign-in isn't available yet (it's waiting on Mojang's approval). For now you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
 
 ## Features
 
@@ -78,19 +78,24 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 - Modpacks (`.mrpack` and CurseForge zips) from the browser or a local file
 - Resource packs, shaders, data packs and worlds (including CurseForge maps)
 - Updates for mods, packs and modpacks, with a backup first
-- **Make it faster:** one click adds the well-known performance mods that have a build for your version
+- **Optimise:** one click adds the well-known performance mods that have a build for your version
 - A mod check before launch catches duplicates, mods for the wrong loader and missing dependencies
 - Export any instance as a `.mrpack` to share it
 
 ### Servers
 - One-click Fabric, Quilt, Forge, NeoForge and vanilla servers
 - Live console, `server.properties` editor, EULA handling and automatic free ports
+- Optional Ely.by sign-in for players, so friends with Ely.by accounts can join with online mode on
 - Backups before launch, with retention
 
 ### Game options
 - Window size or fullscreen, join a server on launch, open a world straight from the launcher (1.20+)
 - Process priority, dedicated GPU preference, minimize or hide the launcher while playing
 - Java managed for you: the right version is downloaded automatically, or you can pick your own
+
+### Accounts
+- **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
+- Offline accounts for single player and LAN
 
 ### Looks
 - Dark, Glass (Windows Mica/Acrylic) and **Amethyst** themes
@@ -105,7 +110,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. It doesn't ph
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
 - Your settings, your instances and their files, backups, and the game files it downloads
-- Offline account names and their generated UUIDs (`accounts.json`). No passwords: there aren't any to store.
+- Account names and UUIDs (`accounts.json`). For Ely.by accounts, also the sign-in token Ely.by gives back. **Your password is never saved:** it's sent to Ely.by once, when you sign in.
 
 **Who it talks to, and only when you use the feature that needs it:**
 
@@ -117,6 +122,8 @@ Merkava has **no accounts system, no analytics and no telemetry**. It doesn't ph
 | Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
 | Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
+| Ely.by (`authserver.ely.by`) | Signing in, and checking or refreshing the sign-in before a game starts. In game, skins and server sign-in go to Ely.by too |
+| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by (only with an Ely.by account or server) |
 
 Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.
 
@@ -165,9 +172,10 @@ src-tauri/src/              Rust backend
   share.rs                  .mrpack export and the pre-launch mod check
   imports.rs                importing from other launchers and local modpack files
   drop.rs                   sorting dropped files into an instance
-  perf.rs                   "Make it faster"
+  perf.rs                   "Optimise"
   backups.rs                zip backups, restore and retention
   java.rs                   Java detection and Adoptium downloads
+  elyby.rs                  Ely.by sign-in and authlib-injector
   settings.rs               launcher settings
 ```
 
@@ -182,8 +190,9 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 - [x] Updates, backups, worlds and data packs
 - [x] Import from other launchers, `.mrpack` export, drag and drop
 - [x] Faster parallel downloads
+- [x] Ely.by accounts with skins
 - [ ] Microsoft sign-in (waiting on Mojang's approval)
-- [ ] Skins and capes (needs Microsoft sign-in)
+- [ ] Microsoft skins and capes (needs Microsoft sign-in)
 - [ ] Self-update
 - [ ] Code-signed builds
 

@@ -1,4 +1,4 @@
-// "Make it faster": add a hand-picked set of performance mods that suit this instance.
+// "Optimise": add a hand-picked set of performance mods that suit this instance.
 import { useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Check, Loader2, Zap } from "lucide-react";
@@ -58,7 +58,11 @@ export function PerformanceDialog({ instance, disabled, onMods }: PerformanceDia
     setInstalling(null);
     setOpen(false);
     if (added.length) toast.success(`Added ${added.join(", ")}`, { description: "Faster from the next start." });
-    if (failed.length) toast.error(`${failed.length} couldn't be added`, { description: failed.join("\n"), classNames: { description: "whitespace-pre-line" } });
+    if (failed.length)
+      toast.error(`${failed.length} couldn't be added`, {
+        description: failed.join("\n"),
+        classNames: { description: "whitespace-pre-line" },
+      });
   }
 
   const busy = installing !== null;
@@ -68,12 +72,12 @@ export function PerformanceDialog({ instance, disabled, onMods }: PerformanceDia
     <>
       <Button variant="ghost" size="sm" disabled={disabled} onClick={openDialog}>
         <Zap className="size-4" />
-        Make it faster
+        Optimise
       </Button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Make {instance.name} faster</DialogTitle>
+            <DialogTitle>Optimise {instance.name}</DialogTitle>
             <DialogDescription>
               Well-known performance mods that don't change how the game plays. Picked for {instance.loader} {instance.mcVersion}
               {instance.kind === "server" ? " servers" : ""}.

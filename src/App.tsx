@@ -466,6 +466,7 @@ export default function App() {
           activeAccount,
           onSelect: (a) => accountStore.setActive(a.uuid).catch((e) => toast.error(String(e))),
           onAddOffline: accountStore.addOffline,
+          onAddElyby: accountStore.addElyby,
           onRemove: (a) =>
             accountStore
               .remove(a.uuid)

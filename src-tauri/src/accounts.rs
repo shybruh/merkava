@@ -1,8 +1,12 @@
 //! Accounts, stored in `<data>/accounts.json`.
 //!
-//! Only offline accounts for now: a name, and the UUID Minecraft itself gives an offline player
-//! with that name. They work in single player and on servers with `online-mode=false`.
+//! Offline accounts are a name and the UUID Minecraft itself gives an offline player with that
+//! name; they work in single player and on servers with `online-mode=false`. Ely.by accounts
+//! (see elyby.rs) also keep an access token, which never leaves the backend.
 //! Microsoft accounts come once the app has an approved client ID.
+
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
@@ -15,6 +19,7 @@ use crate::settings;
 pub enum AccountType {
     Microsoft,
     Offline,
+    Elyby,
 }
 
 /// Mirrors `Account` in src/types.ts.
@@ -31,9 +36,36 @@ pub struct Account {
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Accounts {
-    accounts: Vec<Account>,
+    pub accounts: Vec<Account>,
     /// uuid of the account games launch with
-    active: Option<String>,
+    pub active: Option<String>,
+    /// Ely.by access tokens by account uuid. Stripped before accounts go to the frontend.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub tokens: HashMap<String, String>,
+    /// Identifies this install to Ely.by's auth server (made on first sign-in)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_token: Option<String>,
+}
+
+impl Accounts {
+    /// Without tokens, for the frontend
+    pub fn public(mut self) -> Self {
+        self.tokens.clear();
+        self.client_token = None;
+        self
+    }
+
+    /// This install's client token, made (and kept on the next save) if there isn't one yet
+    pub fn client_token(&mut self) -> String {
+        self.client_token.get_or_insert_with(random_hex).clone()
+    }
+}
+
+/// 32 random hex digits (std's hasher seeds come from the OS's random source)
+fn random_hex() -> String {
+    let a = RandomState::new().hash_one(std::time::SystemTime::now());
+    let b = RandomState::new().hash_one(std::process::id());
+    format!("{a:016x}{b:016x}")
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -44,7 +76,7 @@ fn file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(settings::data_dir(app)?.join("accounts.json"))
 }
 
-fn load(app: &AppHandle) -> Result<Accounts, String> {
+pub(crate) fn load(app: &AppHandle) -> Result<Accounts, String> {
     match std::fs::read_to_string(file(app)?) {
         Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
@@ -52,7 +84,7 @@ fn load(app: &AppHandle) -> Result<Accounts, String> {
     }
 }
 
-fn save(app: &AppHandle, accounts: &Accounts) -> Result<(), String> {
+pub(crate) fn save(app: &AppHandle, accounts: &Accounts) -> Result<(), String> {
     let path = file(app)?;
     std::fs::create_dir_all(path.parent().unwrap()).map_err(err)?;
     let tmp = path.with_extension("json.tmp");
@@ -77,7 +109,7 @@ pub fn offline_uuid(name: &str) -> String {
 
 #[tauri::command]
 pub fn accounts_list(app: AppHandle) -> Result<Accounts, String> {
-    load(&app)
+    Ok(load(&app)?.public())
 }
 
 /// Add an offline account and make it the active one.
@@ -95,7 +127,7 @@ pub fn account_add_offline(app: AppHandle, username: String) -> Result<Accounts,
     state.accounts.push(Account { uuid: uuid.clone(), username, kind: AccountType::Offline });
     state.active = Some(uuid);
     save(&app, &state)?;
-    Ok(state)
+    Ok(state.public())
 }
 
 #[tauri::command]
@@ -105,8 +137,12 @@ pub fn account_remove(app: AppHandle, uuid: String) -> Result<Accounts, String> 
     if state.active.as_deref() == Some(uuid.as_str()) {
         state.active = state.accounts.first().map(|a| a.uuid.clone());
     }
+    if let Some(token) = state.tokens.remove(&uuid) {
+        let client_token = state.client_token();
+        crate::elyby::invalidate(token, client_token);
+    }
     save(&app, &state)?;
-    Ok(state)
+    Ok(state.public())
 }
 
 #[tauri::command]
@@ -117,7 +153,7 @@ pub fn account_set_active(app: AppHandle, uuid: String) -> Result<Accounts, Stri
     }
     state.active = Some(uuid);
     save(&app, &state)?;
-    Ok(state)
+    Ok(state.public())
 }
 
 #[cfg(test)]

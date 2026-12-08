@@ -50,6 +50,9 @@ pub struct ServerSettings {
     /// so Merkava always writes it (off unless turned on here or with `/whitelist on`)
     #[serde(default)]
     pub whitelist: bool,
+    /// Run with authlib-injector so Ely.by accounts can join (with online mode on)
+    #[serde(default)]
+    pub ely_by: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -879,7 +882,7 @@ mod tests {
         let dir = temp(&format!("whitelist-{mc}"));
         std::fs::create_dir_all(&dir).unwrap();
         let port = 25598;
-        let settings = ServerSettings { port, max_players: 5, motd: "test".into(), online_mode: false, pvp: true, difficulty: "normal".into(), eula_accepted: true, whitelist: false };
+        let settings = ServerSettings { port, max_players: 5, motd: "test".into(), online_mode: false, pvp: true, difficulty: "normal".into(), eula_accepted: true, whitelist: false, ely_by: false };
         write_server_files(&dir, &settings).unwrap();
         let jar = tauri::async_runtime::block_on(async {
             let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();

@@ -54,6 +54,9 @@ async function change(command: string, args: Record<string, string>): Promise<Ac
   return isTauri() ? invoke<AccountsState>(command, args) : previewChange(command, value);
 }
 
+/** What the backend answers when Ely.by wants the two-factor code (elyby.rs NEEDS_2FA) */
+export const ELYBY_NEEDS_2FA = "ELYBY_2FA";
+
 export function useAccounts() {
   const [state, setState] = useState<AccountsState>(EMPTY);
 
@@ -68,6 +71,13 @@ export function useAccounts() {
     activeAccount: state.accounts.find((a) => a.uuid === state.active) ?? null,
     /** Rejects with a readable message */
     addOffline: (username: string) => apply(change("account_add_offline", { username: username.trim() })),
+    /** Rejects with a readable message, or ELYBY_NEEDS_2FA when a code is needed */
+    addElyby: (login: string, password: string, code?: string) =>
+      apply(
+        isTauri()
+          ? invoke<AccountsState>("account_add_elyby", { login: login.trim(), password, code: code?.trim() || null })
+          : Promise.reject("Ely.by sign-in works in the desktop app"),
+      ),
     remove: (uuid: string) => apply(change("account_remove", { uuid })),
     setActive: (uuid: string) => apply(change("account_set_active", { uuid })),
   };

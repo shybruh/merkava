@@ -8,8 +8,8 @@ export type InstanceKind = "client" | "server";
 export interface Account {
   uuid: string;
   username: string;
-  /** "microsoft" for real accounts, "offline" for local testing */
-  type: "microsoft" | "offline";
+  /** "microsoft" and "elyby" sign in; "offline" is just a name */
+  type: "microsoft" | "offline" | "elyby";
 }
 
 export type ModSource = "modrinth" | "curseforge";
@@ -51,6 +51,8 @@ export interface ServerSettings {
   eulaAccepted: boolean;
   /** Only players on whitelist.json can join (Minecraft 26.x defaults this on; Merkava writes it off) */
   whitelist?: boolean;
+  /** Runs with authlib-injector so Ely.by accounts can join (with online mode on) */
+  elyBy?: boolean;
 }
 
 export interface Backup {

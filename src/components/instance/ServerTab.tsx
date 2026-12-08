@@ -81,9 +81,20 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
           <ToggleRow
             id="online-mode"
             label="Online mode"
-            description="Only Microsoft accounts can join. Offline accounts need this off."
+            description={
+              server.elyBy
+                ? "Only signed-in Ely.by accounts can join. Offline accounts need this off."
+                : "Only Microsoft accounts can join. Offline accounts need this off."
+            }
             checked={server.onlineMode}
             onChange={(onlineMode) => update({ onlineMode })}
+          />
+          <ToggleRow
+            id="ely-by"
+            label="Ely.by accounts"
+            description="Players sign in with Ely.by instead of Microsoft, skins included. Turn online mode on too."
+            checked={server.elyBy ?? false}
+            onChange={(elyBy) => update({ elyBy })}
           />
           <ToggleRow
             id="pvp"

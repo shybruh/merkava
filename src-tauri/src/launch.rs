@@ -66,6 +66,8 @@ struct LogLine {
 pub struct LaunchAccount {
     username: String,
     uuid: String,
+    #[serde(rename = "type", default)]
+    kind: String,
 }
 
 struct Running {
@@ -349,8 +351,15 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         "vanilla" => None,
         other => Some(LoaderKind::parse(other).ok_or_else(|| format!("Merkava doesn't know the mod loader {other:?}"))?),
     };
+    let elyby_client = account.as_ref().is_some_and(|a| a.kind == "elyby") && meta.kind == Kind::Client;
+    let elyby_server = meta.kind == Kind::Server && meta.server.as_ref().is_some_and(|s| s.ely_by);
     let player = match (meta.kind, account) {
         (Kind::Client, None) => return Err("Add an account to play".into()),
+        (Kind::Client, Some(a)) if a.kind == "elyby" => {
+            emit_progress(app, id, "Signing in to Ely.by…", None);
+            let s = crate::elyby::session(app, &java_state.client, &a.uuid).await?;
+            Some(Player { name: s.name, uuid: s.uuid, access_token: s.access_token, user_type: "mojang".into() })
+        }
         (Kind::Client, Some(a)) => Some(Player {
             name: a.username,
             uuid: a.uuid.replace('-', ""),
@@ -525,6 +534,15 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
             }
         }
     };
+
+    // Ely.by: authlib-injector sends skins and server sign-in to Ely.by instead of Mojang.
+    // A JVM argument, so it goes first (before the main class or -jar).
+    let mut args = args;
+    if elyby_client || elyby_server {
+        emit_progress(app, id, "Getting authlib-injector for Ely.by…", None);
+        let jar = crate::elyby::authlib_injector(app, client).await?;
+        args.insert(0, crate::elyby::javaagent(&jar));
+    }
 
     // 4. Start
     emit_progress(app, id, if meta.kind == Kind::Server { "Starting server…" } else { "Starting Minecraft…" }, Some(100.0));

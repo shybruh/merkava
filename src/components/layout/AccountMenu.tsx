@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronsUpDown, LogIn, Trash2, UserRound, UserRoundPlus } from "lucide-react";
+import { Check, ChevronsUpDown, KeyRound, LogIn, Trash2, UserRound, UserRoundPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { validUsername } from "@/lib/accounts";
+import { openExternal } from "@/components/instances/fields";
+import { ELYBY_NEEDS_2FA, validUsername } from "@/lib/accounts";
 import type { Account } from "@/types";
 
 export interface AccountMenuProps {
@@ -24,13 +25,16 @@ export interface AccountMenuProps {
   onSelect: (account: Account) => void;
   /** Rejects with a readable message */
   onAddOffline: (username: string) => Promise<unknown>;
+  /** Rejects with a readable message, or ELYBY_NEEDS_2FA when a code is needed */
+  onAddElyby: (login: string, password: string, code?: string) => Promise<unknown>;
   onRemove: (account: Account) => void;
 }
 
-const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : "Offline");
+const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : a.type === "elyby" ? "Ely.by" : "Offline");
 
-export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, onRemove }: AccountMenuProps) {
+export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, onAddElyby, onRemove }: AccountMenuProps) {
   const [adding, setAdding] = useState(false);
+  const [addingEly, setAddingEly] = useState(false);
 
   return (
     <>
@@ -66,6 +70,10 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
             <UserRoundPlus className="size-4" />
             Add offline account
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAddingEly(true)}>
+            <KeyRound className="size-4" />
+            Add Ely.by account
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => toast.info("Microsoft sign-in isn't available yet")}>
             <LogIn className="size-4" />
             Add Microsoft account
@@ -80,11 +88,20 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
       </DropdownMenu>
 
       <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
+      <AddElybyDialog open={addingEly} onOpenChange={setAddingEly} onAdd={onAddElyby} />
     </>
   );
 }
 
-function AddOfflineDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; onAdd: (username: string) => Promise<unknown> }) {
+function AddOfflineDialog({
+  open,
+  onOpenChange,
+  onAdd,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdd: (username: string) => Promise<unknown>;
+}) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -120,9 +137,7 @@ function AddOfflineDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpen
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add offline account</DialogTitle>
-            <DialogDescription>
-              For single player and servers with online mode off.
-            </DialogDescription>
+            <DialogDescription>For single player and servers with online mode off.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="offline-name">Username</Label>
@@ -152,6 +167,126 @@ function AddOfflineDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpen
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
             <Button type="submit" disabled={!valid || saving}>
               Add account
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddElybyDialog({
+  open,
+  onOpenChange,
+  onAdd,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdd: (login: string, password: string, code?: string) => Promise<unknown>;
+}) {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const ready = login.trim() !== "" && password !== "" && (!needsCode || /^\d{6}$/.test(code.trim()));
+
+  function close(next: boolean) {
+    if (saving) return;
+    onOpenChange(next);
+    if (!next) {
+      setLogin("");
+      setPassword("");
+      setCode("");
+      setNeedsCode(false);
+      setError(null);
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ready) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onAdd(login, password, needsCode ? code : undefined);
+      setSaving(false);
+      toast.success("Signed in with Ely.by");
+      onOpenChange(false);
+      setLogin("");
+      setPassword("");
+      setCode("");
+      setNeedsCode(false);
+    } catch (err) {
+      setSaving(false);
+      if (String(err) === ELYBY_NEEDS_2FA) setNeedsCode(true);
+      else setError(String(err));
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="sm:max-w-sm">
+        <form onSubmit={submit} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle>Add Ely.by account</DialogTitle>
+            <DialogDescription>
+              Skins and servers that use Ely.by. Your password goes to Ely.by only and isn't saved.{" "}
+              <button
+                type="button"
+                className="text-foreground underline underline-offset-2"
+                onClick={() => openExternal("https://account.ely.by/register")}
+              >
+                Make an account
+              </button>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="ely-login">Email or username</Label>
+            <Input
+              id="ely-login"
+              autoFocus
+              autoComplete="username"
+              spellCheck={false}
+              value={login}
+              disabled={saving || needsCode}
+              onChange={(e) => (setLogin(e.target.value), setError(null))}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="ely-password">Password</Label>
+            <Input
+              id="ely-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              disabled={saving || needsCode}
+              onChange={(e) => (setPassword(e.target.value), setError(null))}
+            />
+          </div>
+          {needsCode && (
+            <div className="grid gap-2">
+              <Label htmlFor="ely-code">Two-factor code</Label>
+              <Input
+                id="ely-code"
+                autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="123456"
+                value={code}
+                disabled={saving}
+                onChange={(e) => (setCode(e.target.value.replace(/\D/g, "")), setError(null))}
+              />
+              <p className="text-xs text-muted-foreground">From your authenticator app.</p>
+            </div>
+          )}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" disabled={saving} />}>Cancel</DialogClose>
+            <Button type="submit" disabled={!ready || saving}>
+              {saving ? "Signing in…" : "Sign in"}
             </Button>
           </DialogFooter>
         </form>
