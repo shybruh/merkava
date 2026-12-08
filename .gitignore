@@ -36,3 +36,6 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Logo drafts (kept locally, not published)
+branding/concepts/

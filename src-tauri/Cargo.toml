@@ -1,6 +1,7 @@
 [package]
 name = "merkava"
 version = "0.1.0"
+license = "GPL-3.0-or-later"
 description = "Merkava - a lightweight Minecraft launcher"
 authors = ["you"]
 edition = "2024"

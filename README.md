@@ -11,6 +11,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5)
 ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4)
 ![Installer size](https://img.shields.io/badge/installer-~3%20MB-EB76C5)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
 [Download](#download) · [Features](#features) · [Privacy](#privacy) · [Building](#building-from-source) · [Roadmap](#roadmap)
 
@@ -23,6 +24,31 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 - **Small and quick.** A ~3 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
 - **One place for everything.** Play modded instances and host servers for your friends from the same window.
 - **Doesn't break your stuff.** Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/instance-mods.png" alt="An instance's mods, with Make it faster and update checks" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/add-mods.png" alt="Adding mods from Modrinth" /></td>
+    <td width="50%"><img src="docs/screenshots/modpacks.png" alt="Browsing modpacks" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Modrinth and CurseForge search, dependencies included</sub></td>
+    <td align="center"><sub>Modpacks as a game or a server</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/instances.png" alt="Instances page" /></td>
+    <td width="50%"><img src="docs/screenshots/settings-appearance.png" alt="Appearance settings" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Games and servers in one list</sub></td>
+    <td align="center"><sub>Dark, Glass and Amethyst themes</sub></td>
+  </tr>
+</table>
 
 ## Download
 
@@ -161,6 +187,10 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 - [ ] Self-update
 - [ ] Code-signed builds
 
+## License
+
+Merkava is free software under the [GNU General Public License v3.0](LICENSE) or later. You can use, change and share it; if you distribute a modified version, its source must be available under the same license.
+
 ## Disclaimer
 
 Merkava is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
@@ -169,6 +199,6 @@ Merkava is not an official Minecraft product and is not approved by or associate
 
 <div align="center">
 <sub>
-<b>AI-assisted development.</b> Parts of Merkava were written with the help of AI coding assistants, <b>Claude</b> (Anthropic) and <b>Qwen 3.5</b> (Alibaba), and reviewed, tested and shipped by a human.
+<b>AI disclosure:</b> Merkava was built with help from AI models, Claude Opus 5.5 (Anthropic) and Qwen 3.8 (Alibaba), used for writing code and documentation.
 </sub>
 </div>
