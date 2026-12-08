@@ -72,7 +72,6 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
   const path = uniquePath(customParent ?? settings.instancesDir, folderName(finalName), existing);
   const port = nextServerPort(existing);
   const canInstall = !!version && (kind === "client" || eula);
-  const cantLaunchYet = kind === "server" && loader === "quilt";
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -130,12 +129,6 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
             <p className="-mt-2 text-xs text-muted-foreground">
               Minecraft {version.gameVersions[0]} with {loaderLabel[loader]}
               {kind === "server" && ` · server on port ${port}`}
-            </p>
-          )}
-          {cantLaunchYet && (
-            <p className="flex items-start gap-1.5 text-xs text-amber-400">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-              Quilt servers can be installed but not started yet.
             </p>
           )}
 

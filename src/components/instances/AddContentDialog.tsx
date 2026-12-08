@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { Check, Download, Loader2, Plus, Search } from "lucide-react";
+import { useState } from "react";
+import { Check, Download, ExternalLink, Loader2, Plus, Search } from "lucide-react";
+import { LoadMore } from "@/components/LoadMore";
 import { ProjectIcon } from "@/components/ProjectIcon";
+import { SearchFilters } from "@/components/SearchFilters";
 import { ProjectCardSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,8 +11,10 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
-import { contentLabel, searchProjects, sourceName, type ContentKind } from "@/lib/projects";
+import { openExternal } from "@/components/instances/fields";
+import { contentLabel, projectUrl, sourceName, type ContentKind, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
+import { useProjectSearch } from "@/lib/use-project-search";
 import { cn } from "@/lib/utils";
 import type { Instance, ModSource, Project } from "@/types";
 
@@ -28,38 +32,34 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<ModSource>("modrinth");
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("relevance");
+  const [category, setCategory] = useState("");
   const debounced = useDebounced(query.trim());
-  const [results, setResults] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
   const isServer = instance.kind === "server";
   const isMod = kind === "mod";
   const label = contentLabel[kind];
 
-  // A different site's results shouldn't linger while the new ones load
-  useEffect(() => setResults([]), [source, kind]);
+  const search = useProjectSearch(
+    open
+      ? {
+          source,
+          kind,
+          query: debounced,
+          loader: isMod ? instance.loader : undefined,
+          mcVersion: instance.mcVersion,
+          server: isMod && isServer,
+          sort,
+          category: category || undefined,
+        }
+      : null,
+  );
+  const { results, loading, loadingMore, error } = search;
 
-  useEffect(() => {
-    if (!open) return;
-    let stale = false;
-    setLoading(true);
-    setError(null);
-    searchProjects({
-      source,
-      kind,
-      query: debounced,
-      loader: isMod ? instance.loader : undefined,
-      mcVersion: instance.mcVersion,
-      server: isMod && isServer,
-    })
-      .then((page) => !stale && setResults(page.hits))
-      .catch((e) => !stale && setError(String(e)))
-      .finally(() => !stale && setLoading(false));
-    return () => {
-      stale = true;
-    };
-  }, [open, source, kind, debounced, isMod, instance.loader, instance.mcVersion, isServer]);
+  function changeSource(next: ModSource) {
+    setSource(next);
+    setCategory(""); // category ids differ between sites
+  }
 
   async function install(project: Project) {
     setInstallingIds((s) => new Set(s).add(project.id));
@@ -106,7 +106,15 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
             />
             {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
           </div>
-          <Tabs value={source} onValueChange={(v) => setSource(v as ModSource)}>
+          <SearchFilters
+            source={source}
+            kind={kind}
+            sort={sort}
+            onSortChange={setSort}
+            category={category}
+            onCategoryChange={setCategory}
+          />
+          <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)}>
             <TabsList>
               <TabsTrigger value="modrinth">Modrinth</TabsTrigger>
               <TabsTrigger value="curseforge">CurseForge</TabsTrigger>
@@ -121,7 +129,8 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
             ) : !loading && results.length === 0 ? (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 No {label.many} for {target}
-                {debounced && ` matching “${debounced}”`}.
+                {debounced && ` matching “${debounced}”`}
+                {category && " in this category"}.
               </p>
             ) : (
               <div
@@ -154,13 +163,29 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                             {formatDownloads(p.downloads)}
                           </span>
                           <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            className="ml-auto"
+                            aria-label={`Open ${p.title} on ${sourceName[p.source]}`}
+                            title={`Open on ${sourceName[p.source]}`}
+                            onClick={() => openExternal(projectUrl(p, kind))}
+                          >
+                            <ExternalLink className="size-4" />
+                          </Button>
+                          <Button
                             size="sm"
                             variant={isInstalled ? "ghost" : "outline"}
                             disabled={isInstalled || busy}
                             onClick={() => install(p)}
-                            className="ml-auto w-28"
+                            className="w-28"
                           >
-                            {busy ? <Loader2 className="size-4 animate-spin" /> : isInstalled ? <Check className="size-4" /> : <Download className="size-4" />}
+                            {busy ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : isInstalled ? (
+                              <Check className="size-4" />
+                            ) : (
+                              <Download className="size-4" />
+                            )}
                             {busy ? "Installing" : isInstalled ? "Installed" : "Install"}
                           </Button>
                         </div>
@@ -168,8 +193,10 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                     </Card>
                   );
                 })}
+                {loadingMore && Array.from({ length: 3 }, (_, i) => <ProjectCardSkeleton key={`more-${i}`} index={i} />)}
               </div>
             )}
+            {!error && <LoadMore search={search} noun={label.many} />}
           </div>
         </ScrollArea>
       </DialogContent>

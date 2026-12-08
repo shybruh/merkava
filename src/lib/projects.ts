@@ -26,11 +26,57 @@ export interface SearchOptions {
   /** Only mods that can run on a dedicated server (Modrinth only: CurseForge doesn't say) */
   server?: boolean;
   offset?: number;
+  sort?: SortKey;
+  /** A category id from listCategories */
+  category?: string;
+}
+
+export type SortKey = "relevance" | "popularity" | "downloads" | "updated" | "newest";
+
+export const sortLabels: Record<SortKey, string> = {
+  relevance: "Relevance",
+  popularity: "Popularity",
+  downloads: "Total downloads",
+  updated: "Last updated",
+  newest: "Newest",
+};
+
+export interface Category {
+  id: string;
+  name: string;
+  /** "" for plain categories, e.g. "Resolution" for resource pack sizes */
+  group: string;
+}
+
+const categoryCache = new Map<string, Promise<Category[]>>();
+
+/** The site's categories for this kind of project (cached for the session) */
+export function listCategories(source: ModSource, kind: ContentKind | "modpack"): Promise<Category[]> {
+  const key = `${source}:${kind}`;
+  let list = categoryCache.get(key);
+  if (!list) {
+    list = isTauri()
+      ? invoke<Category[]>(source === "curseforge" ? "curseforge_categories" : "modrinth_categories", { kind })
+      : Promise.resolve(
+          ["Adventure", "Magic", "Optimization", "Storage", "Technology"].map((n) => ({ id: n.toLowerCase(), name: n, group: "" })),
+        );
+    list.catch(() => categoryCache.delete(key));
+    categoryCache.set(key, list);
+  }
+  return list;
 }
 
 export interface SearchPage {
   hits: Project[];
   total: number;
+}
+
+/** The project's page on its site */
+export function projectUrl(p: Project, kind: ContentKind | "modpack"): string {
+  if (p.url) return p.url;
+  return p.source === "curseforge"
+    ? `https://www.curseforge.com/minecraft/search?search=${encodeURIComponent(p.title)}`
+    : `https://modrinth.com/${kind}/${p.id}`;
 }
 
 /** The browser preview answers instantly; wait like a real network call so loading states show */
@@ -50,7 +96,15 @@ export async function searchProjects(o: SearchOptions): Promise<SearchPage> {
       .map((p) => ({ ...p, source: o.source }));
     return { hits, total: hits.length };
   }
-  const args = { query: o.query, kind: o.kind, loader: o.loader ?? null, mcVersion: o.mcVersion ?? null, offset: o.offset ?? 0 };
+  const args = {
+    query: o.query,
+    kind: o.kind,
+    loader: o.loader ?? null,
+    mcVersion: o.mcVersion ?? null,
+    offset: o.offset ?? 0,
+    sort: o.sort ?? null,
+    category: o.category ?? null,
+  };
   return o.source === "curseforge"
     ? invoke<SearchPage>("curseforge_search", args)
     : invoke<SearchPage>("modrinth_search", { ...args, server: o.server ?? null });
@@ -73,7 +127,10 @@ export interface ModInstallResult {
 
 /** Downloads the mod and its required dependencies into the instance's mods/ folder. */
 export const installMod = (instanceId: string, project: Project) =>
-  invoke<ModInstallResult>(project.source === "curseforge" ? "curseforge_mod_install" : "mod_install", { id: instanceId, projectId: project.id });
+  invoke<ModInstallResult>(project.source === "curseforge" ? "curseforge_mod_install" : "mod_install", {
+    id: instanceId,
+    projectId: project.id,
+  });
 
 export const setModEnabled = (instanceId: string, modId: string, enabled: boolean) =>
   invoke<InstalledMod[]>("mod_set_enabled", { id: instanceId, modId, enabled });
@@ -124,8 +181,14 @@ export interface LoaderVersion {
 const mockLoaderVersions: Partial<Record<ModLoader, LoaderVersion[]>> = {
   fabric: [{ version: "0.16.10", stable: true }],
   quilt: [{ version: "0.28.1", stable: true }],
-  forge: [{ version: "47.4.29", stable: true }, { version: "47.4.28", stable: true, recommended: true }],
-  neoforge: [{ version: "21.1.268", stable: true }, { version: "21.1.267-beta", stable: false }],
+  forge: [
+    { version: "47.4.29", stable: true },
+    { version: "47.4.28", stable: true, recommended: true },
+  ],
+  neoforge: [
+    { version: "21.1.268", stable: true },
+    { version: "21.1.267-beta", stable: false },
+  ],
 };
 
 /** Versions of `loader` that support `mcVersion`, newest first. Empty if it doesn't support it. */
@@ -181,3 +244,58 @@ export async function removePack(instanceId: string, kind: Exclude<ContentKind, 
   }
   return invoke<PackFileInfo[]>("pack_remove", { id: instanceId, kind, fileName });
 }
+
+// ---------- updates (src-tauri/src/updates.rs) ----------
+
+export interface UpdateCheck<T> {
+  updates: T[];
+  /** Set when one site couldn't be asked */
+  warning: string | null;
+}
+
+export interface ModUpdate {
+  modId: string;
+  title: string;
+  current: string;
+  latest: string;
+}
+
+export interface PackUpdate {
+  fileName: string;
+  latest: string;
+  newFileName: string;
+}
+
+export interface UpdateResult<T> {
+  items: T;
+  updated: string[];
+  /** "<name>: <reason>" */
+  failed: string[];
+}
+
+export async function checkModUpdates(instanceId: string): Promise<UpdateCheck<ModUpdate>> {
+  if (!isTauri()) return previewDelay().then(() => ({ updates: [], warning: null }));
+  return invoke("mods_check_updates", { id: instanceId });
+}
+
+export const updateMods = (instanceId: string, modIds: string[]) =>
+  invoke<UpdateResult<InstalledMod[]>>("mods_update", { id: instanceId, modIds });
+
+export async function checkPackUpdates(instanceId: string, kind: Exclude<ContentKind, "mod">): Promise<UpdateCheck<PackUpdate>> {
+  if (!isTauri()) return previewDelay().then(() => ({ updates: [], warning: null }));
+  return invoke("packs_check_updates", { id: instanceId, kind });
+}
+
+export const updatePacks = (instanceId: string, kind: Exclude<ContentKind, "mod">, fileNames: string[]) =>
+  invoke<UpdateResult<PackFileInfo[]>>("packs_update", { id: instanceId, kind, fileNames });
+
+export interface ModpackUpdateResult {
+  instance: Instance;
+  blocked: BlockedFile[];
+  /** A full backup was made first */
+  backedUp: boolean;
+}
+
+/** Moves the instance to another version of its modpack, keeping worlds, settings and mods you added. */
+export const updateModpack = (instanceId: string, versionId: string) =>
+  invoke<ModpackUpdateResult>("modpack_update", { id: instanceId, versionId });

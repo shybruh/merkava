@@ -37,11 +37,12 @@ src-tauri/src/
   instances.rs             instances.json registry + merkava.json per instance, eula.txt / server.properties
   backups.rs               per-instance zip backups, restore, retention
   minecraft.rs             version JSONs, libraries/assets/natives downloads (SHA-1 checked), launch arguments
-  minecraft.rs (loaders)   Fabric/Quilt profiles merged onto vanilla; Fabric server launcher
+  minecraft.rs (loaders)   Fabric/Quilt profiles merged onto vanilla; Fabric and Quilt server launchers
   launch.rs                start/stop game + server processes, progress/exit/log events
   modrinth.rs              Modrinth search, mod install (+ required deps), enable/disable/remove, .mrpack install
   curseforge.rs            CurseForge search, mod install (+ required deps), modpack (manifest.json) install
   packs.rs                 Resource packs + shaders: install from Modrinth/CurseForge, list/remove from the folders
+  updates.rs               Mod / resource pack / shader updates, and moving a modpack instance to another pack version
   forge.rs                 Forge/NeoForge versions + install (runs the installer's processors itself), game and server
 ```
 
@@ -61,10 +62,11 @@ instances/<name>/{merkava.json, mods/, config/, saves/, ...}   (folder is user-c
 
 - [x] Version manifest + vanilla install/launch (Rust)
 - [ ] Microsoft auth (device code + localhost redirect) — needs an Azure app approved by Mojang
-- [x] Fabric/Quilt loader (Quilt servers not yet)
+- [x] Fabric/Quilt loader, game and server
 - [x] Modrinth search/install, `.mrpack` import
 - [x] CurseForge search/install and modpacks (files with third-party downloads turned off are listed for manual download)
 - [x] Forge (1.12.2+) and NeoForge, game and server
+- [x] Updates for mods, resource packs, shaders and modpacks (keeps worlds, settings and your own mods; backs up first)
 
 ## CurseForge API key
 

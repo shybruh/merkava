@@ -2,14 +2,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpCircle, Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { Skeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
-import { installMod, installPack, listPacks, removePack, type PackFileInfo } from "@/lib/projects";
+import {
+  checkPackUpdates,
+  installMod,
+  installPack,
+  listPacks,
+  removePack,
+  updatePacks,
+  type PackFileInfo,
+  type PackUpdate,
+} from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import type { Instance, Project } from "@/types";
 
@@ -27,6 +36,10 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
   // Project ids installed while this tab is open (the folder only knows file names)
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
   const [addingIris, setAddingIris] = useState(false);
+  // null until checked
+  const [updates, setUpdates] = useState<Map<string, PackUpdate> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState<Set<string>>(new Set());
   const many = kind === "shader" ? "shaders" : "resource packs";
 
   const refresh = useCallback(
@@ -46,8 +59,45 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
 
   useEffect(() => {
     setFiles(null);
+    setUpdates(null);
     refresh(true);
   }, [refresh]);
+
+  async function checkUpdates() {
+    setChecking(true);
+    try {
+      const { updates: found, warning } = await checkPackUpdates(instance.id, kind);
+      setUpdates(new Map(found.map((u) => [u.fileName, u])));
+      if (warning) toast.warning(warning);
+      if (found.length === 0)
+        toast(`All ${many} are up to date`, { description: "Packs added by hand are only checked if Modrinth knows them." });
+    } catch (e) {
+      toast.error("Couldn't check for updates", { description: String(e) });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function update(names: string[]) {
+    setUpdating((s) => new Set([...s, ...names]));
+    try {
+      const result = await updatePacks(instance.id, kind, names);
+      setFiles(result.items);
+      setUpdates((m) => {
+        const next = new Map(m);
+        for (const n of names) next.delete(n);
+        return next;
+      });
+      if (result.updated.length)
+        toast.success(result.updated.length === 1 ? `Updated to ${result.updated[0]}` : `Updated ${result.updated.length} ${many}`);
+      if (result.failed.length) toast.error(`${result.failed.length} couldn't be updated`, { description: result.failed.join(" · ") });
+      if (!result.updated.length && !result.failed.length) toast("Already up to date");
+    } catch (e) {
+      toast.error("Couldn't update", { description: String(e) });
+    } finally {
+      setUpdating((s) => new Set([...s].filter((n) => !names.includes(n))));
+    }
+  }
 
   async function install(project: Project) {
     try {
@@ -95,6 +145,12 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
         <div className="ml-auto flex items-center gap-1.5">
           {isTauri() && (
             <>
+              {!!files?.length && (
+                <Button variant="ghost" size="sm" disabled={checking} onClick={checkUpdates}>
+                  {checking ? <Loader2 className="size-4 animate-spin" /> : <ArrowUpCircle className="size-4" />}
+                  Check for updates
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -134,8 +190,19 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
           )}
         </div>
       )}
+      {updates && updates.size > 0 && (
+        <div className="flex items-center gap-3 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">
+          <span className="flex-1">{updates.size === 1 ? "1 update available" : `${updates.size} updates available`}</span>
+          <Button size="xs" variant="outline" disabled={updating.size > 0} onClick={() => update([...updates.keys()])}>
+            {updating.size > 0 && <Loader2 className="size-3.5 animate-spin" />}
+            Update all
+          </Button>
+        </div>
+      )}
       {locked && (
-        <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">Running. New {many} show up in-game after a reload.</p>
+        <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Running. New {many} show up in-game after a reload.
+        </p>
       )}
 
       {files === null ? (
@@ -148,26 +215,39 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No {many} yet.</div>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
-          {files.map((f) => (
-            <li key={f.fileName} className="flex items-center gap-3 px-4 py-2.5">
-              {f.folder ? (
-                <Folder className="size-4 shrink-0 text-muted-foreground" />
-              ) : kind === "shader" ? (
-                <Sparkles className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <Image className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium" title={f.fileName}>
-                  {f.fileName.replace(/\.zip$/i, "")}
+          {files.map((f) => {
+            const available = updates?.get(f.fileName);
+            const busy = updating.has(f.fileName);
+            return (
+              <li key={f.fileName} className="flex items-center gap-3 px-4 py-2.5">
+                {f.folder ? (
+                  <Folder className="size-4 shrink-0 text-muted-foreground" />
+                ) : kind === "shader" ? (
+                  <Sparkles className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <Image className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium" title={f.fileName}>
+                    {f.fileName.replace(/\.zip$/i, "")}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {f.folder ? "Folder" : formatBytes(f.size)}
+                    {available && <span className="text-emerald-400"> → {available.latest}</span>}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">{f.folder ? "Folder" : formatBytes(f.size)}</div>
-              </div>
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${f.fileName}`} onClick={() => remove(f)}>
-                <Trash2 className="size-4" />
-              </Button>
-            </li>
-          ))}
+                {available && (
+                  <Button size="xs" variant="outline" disabled={busy} onClick={() => update([f.fileName])}>
+                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
+                    Update
+                  </Button>
+                )}
+                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${f.fileName}`} onClick={() => remove(f)}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

@@ -790,6 +790,48 @@ pub async fn prepare_fabric_server(client: &reqwest::Client, layout: &Layout, mc
     Ok(path)
 }
 
+/// Quilt has no server launcher jar like Fabric's. Its Knot server runs with the loader libraries
+/// on the classpath and the vanilla server jar as the game jar. Returns the Java arguments after
+/// the memory flags (classpath, game jar, main class).
+pub async fn prepare_quilt_server(client: &reqwest::Client, layout: &Layout, vanilla: &Version, loader_version: &str) -> Result<Vec<String>, String> {
+    let server_jar = prepare_server(client, layout, vanilla).await?;
+    let name = format!("quilt-server-{loader_version}-{}", vanilla.id);
+    let file = layout.root.join("versions").join(&name).join(format!("{name}.json"));
+    let cached = tokio::fs::read_to_string(&file).await.ok().and_then(|t| serde_json::from_str::<LoaderProfile>(&t).ok());
+    let profile = match cached {
+        Some(p) => p,
+        None => {
+            let url = format!("{}/versions/loader/{}/{loader_version}/server/json", Loader::Quilt.meta(), vanilla.id);
+            let resp = client.get(&url).send().await.map_err(err)?;
+            if !resp.status().is_success() {
+                return Err(format!("Quilt {loader_version} has no server for Minecraft {}", vanilla.id));
+            }
+            let text = resp.text().await.map_err(err)?;
+            let p: LoaderProfile = serde_json::from_str(&text).map_err(|e| format!("Quilt server profile couldn't be read: {e}"))?;
+            tokio::fs::create_dir_all(file.parent().unwrap()).await.map_err(err)?;
+            tokio::fs::write(&file, text).await.map_err(err)?;
+            p
+        }
+    };
+    let mut plan = Vec::new();
+    let mut classpath = Vec::new();
+    for lib in &profile.libraries {
+        let rel = maven_path(&lib.name).ok_or_else(|| format!("Odd library name {:?}", lib.name))?;
+        let path = layout.libraries().join(&rel);
+        let base = lib.url.as_deref().unwrap_or(MOJANG_LIBRARIES);
+        plan.push(Download { url: format!("{}/{rel}", base.trim_end_matches('/')), path: path.clone(), sha1: lib.sha1.clone(), size: lib.size.unwrap_or(0) });
+        classpath.push(path.to_string_lossy().into_owned());
+    }
+    download_missing(client, plan, |_, _, _, _| {}).await?;
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    Ok(vec![
+        "-cp".into(),
+        classpath.join(separator),
+        format!("-Dloader.gameJarPath={}", server_jar.to_string_lossy()),
+        profile.main_class,
+    ])
+}
+
 // ---------- command line ----------
 
 /// Replace `${name}` placeholders. Unknown ones are left as they are.
@@ -983,6 +1025,76 @@ mod tests {
 
     /// Full real launch: download 1.21.4 into Merkava's shared folder, start it with
     /// `MERKAVA_TEST_JAVA` (a Java 21 javaw), check it's still running after 25 s, then close it.
+    /// MERKAVA_TEST_JAVA=... MERKAVA_TEST_MC=1.21.1: a Quilt server reaches "Done".
+    #[test]
+    #[ignore = "network + java"]
+    fn live_quilt_server_start() {
+        use std::io::BufRead;
+        let java = PathBuf::from(std::env::var("MERKAVA_TEST_JAVA").expect("set MERKAVA_TEST_JAVA")).with_file_name("java.exe");
+        let mc = std::env::var("MERKAVA_TEST_MC").unwrap_or_else(|_| "1.21.1".into());
+        let dir = std::env::temp_dir().join("merkava-quilt-server-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("eula.txt"), "eula=true
+").unwrap();
+        std::fs::write(dir.join("server.properties"), "server-port=25597
+online-mode=false
+white-list=false
+").unwrap();
+        let args = tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();
+            let layout = Layout { root: PathBuf::from(std::env::var("APPDATA").unwrap()).join("com.merkava.launcher") };
+            let manifest: serde_json::Value = get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
+            let url = manifest["versions"].as_array().unwrap().iter().find(|v| v["id"] == mc.as_str()).unwrap()["url"].as_str().unwrap().to_string();
+            let version = load_version(&client, &layout, &mc, Some(&url)).await.unwrap();
+            let loader = latest_loader(&client, Loader::Quilt, &mc).await.unwrap();
+            println!("Quilt {loader} for {mc}");
+            prepare_quilt_server(&client, &layout, &version, &loader).await.unwrap()
+        });
+        let mut full = vec!["-Xmx2G".to_string()];
+        full.extend(args);
+        full.push("nogui".into());
+        let mut child = std::process::Command::new(&java).args(&full).current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in out.lines().map_while(Result::ok) {
+                let _ = tx.send(line);
+            }
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        let mut done = false;
+        let mut tail = Vec::new();
+        while let Ok(line) = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+            if line.contains("Loading") && line.to_lowercase().contains("quilt") || line.contains("Done (") || line.contains("ERROR") {
+                println!("{line}");
+            }
+            tail.push(line.clone());
+            if line.contains("Done (") {
+                done = true;
+                break;
+            }
+        }
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = writeln!(stdin, "stop");
+        }
+        let stop_by = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while child.try_wait().ok().flatten().is_none() {
+            if std::time::Instant::now() > stop_by {
+                let _ = child.kill();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        if !done {
+            for l in tail.iter().rev().take(25).rev() {
+                println!("TAIL {l}");
+            }
+        }
+        assert!(done, "the Quilt server didn't start");
+    }
+
     #[test]
     #[ignore]
     fn live_launch_1_21_4() {

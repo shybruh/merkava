@@ -267,6 +267,7 @@ fn to_project(m: CfMod) -> Project {
         }
     }
     Project {
+        url: website(Some(&m)),
         id: m.id.to_string(),
         source: "curseforge",
         game_versions: sorted_versions(m.latest_files_indexes.iter().map(|i| &i.game_version)),
@@ -293,17 +294,27 @@ pub async fn curseforge_search(
     loader: Option<String>,
     mc_version: Option<String>,
     offset: Option<u32>,
+    sort: Option<String>,
+    category: Option<String>,
 ) -> Result<SearchPage, String> {
-    let class = match kind.as_str() {
-        "modpack" => CLASS_MODPACKS,
-        "resourcepack" => CLASS_RESOURCE_PACKS,
-        "shader" => CLASS_SHADERS,
-        _ => CLASS_MODS,
-    };
+    let class = class_of(&kind);
     // Resource packs and shaders don't depend on the mod loader
     let loader = loader.filter(|_| class == CLASS_MODS || class == CLASS_MODPACKS);
-    // sortField 2 = popularity
-    let mut path = format!("/mods/search?gameId={MINECRAFT}&classId={class}&sortField=2&sortOrder=desc&pageSize=24&index={}", offset.unwrap_or(0));
+    let mut path = format!("/mods/search?gameId={MINECRAFT}&classId={class}&sortOrder=desc&pageSize=24&index={}", offset.unwrap_or(0));
+    // No sortField is CurseForge's relevancy order
+    let field = match sort.as_deref() {
+        Some("popularity") => Some(2),
+        Some("updated") => Some(3),
+        Some("downloads") => Some(6),
+        Some("newest") => Some(11),
+        _ => None,
+    };
+    if let Some(f) = field {
+        path += &format!("&sortField={f}");
+    }
+    if let Some(c) = category.and_then(|c| c.parse::<u32>().ok()) {
+        path += &format!("&categoryId={c}");
+    }
     if !query.trim().is_empty() {
         path += &format!("&searchFilter={}", mr::encode(query.trim()));
     }
@@ -316,6 +327,39 @@ pub async fn curseforge_search(
     }
     let resp: SearchResponse = get(&state.client, &path).await.map_err(|e| format!("CurseForge search failed: {e}"))?;
     Ok(SearchPage { total: resp.pagination.total_count, hits: resp.data.into_iter().map(to_project).collect() })
+}
+
+fn class_of(kind: &str) -> u32 {
+    match kind {
+        "modpack" => CLASS_MODPACKS,
+        "resourcepack" => CLASS_RESOURCE_PACKS,
+        "shader" => CLASS_SHADERS,
+        _ => CLASS_MODS,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CfCategory {
+    id: u32,
+    name: String,
+    #[serde(default)]
+    is_class: Option<bool>,
+}
+
+/// CurseForge's categories for a kind of project, A to Z.
+#[tauri::command]
+pub async fn curseforge_categories(state: State<'_, JavaState>, kind: String) -> Result<Vec<mr::Category>, String> {
+    let page: Wrapped<Vec<CfCategory>> = get(&state.client, &format!("/categories?gameId={MINECRAFT}&classId={}", class_of(&kind))).await?;
+    let mut out: Vec<mr::Category> = page
+        .data
+        .into_iter()
+        .filter(|c| c.is_class != Some(true))
+        .map(|c| mr::Category { id: c.id.to_string(), name: c.name, group: String::new() })
+        .collect();
+    out.sort_by_key(|c| c.name.to_lowercase());
+    out.dedup_by(|a, b| a.id == b.id);
+    Ok(out)
 }
 
 /// Files of a project, newest first (for the modpack version picker).
@@ -414,6 +458,7 @@ pub async fn curseforge_mod_install(app: AppHandle, state: State<'_, JavaState>,
             enabled: true,
             file_name: Some(file.file_name.clone()),
             version_id: Some(file.id.to_string()),
+            pack: false,
         });
         queue.extend(file.dependencies.iter().filter(|d| d.relation_type == REQUIRED).map(|d| (d.mod_id, false)));
     }
@@ -495,18 +540,20 @@ pub async fn curseforge_modpack_install(app: AppHandle, state: State<'_, JavaSta
     let kind = instances::read_meta(&dir)?.kind;
     let cache = settings::data_dir(&app)?.join("cache");
     let (app2, id2) = (app.clone(), id.clone());
-    let (pack, blocked) = install_pack(&state.client, &dir, kind, number(&version_id)?, &cache, move |message, percent| mr::emit(&app2, &id2, message, percent)).await?;
+    let (pack, blocked) = install_pack(&state.client, &dir, kind, number(&version_id)?, false, &cache, move |message, percent| mr::emit(&app2, &id2, message, percent)).await?;
     mr::apply_pack(&app, &id, &pack)?;
     mr::emit(&app, &id, "Done", 100.0);
     Ok(PackInstallResult { instance: instances::view_by_id(&app, &id)?, blocked })
 }
 
 /// The install itself, without Tauri, so it can be tested. `progress(message, percent)`.
-async fn install_pack(
+/// `update`: the instance already has this pack, so the player's own files are left alone.
+pub(crate) async fn install_pack(
     client: &reqwest::Client,
     dir: &Path,
     kind: Kind,
     file_id: u64,
+    update: bool,
     cache: &Path,
     progress: impl Fn(String, f64) + Send + Sync + 'static,
 ) -> Result<(InstalledPack, Vec<BlockedFile>), String> {
@@ -579,6 +626,7 @@ async fn install_pack(
                 enabled: true,
                 file_name: Some(file.file_name.clone()),
                 version_id: Some(file.id.to_string()),
+                pack: true,
             });
         }
     }
@@ -591,16 +639,84 @@ async fn install_pack(
     progress("Applying pack configs…".into(), 94.0);
     let prefix = format!("{}/", manifest.overrides.as_deref().unwrap_or("overrides").trim_matches('/'));
     let dir2 = dir.clone();
-    let override_jars = tauri::async_runtime::spawn_blocking(move || mr::extract_overrides(&mut archive, &[prefix.as_str()], &dir2)).await.map_err(err)??;
+    let override_jars = tauri::async_runtime::spawn_blocking(move || mr::extract_overrides(&mut archive, &[prefix.as_str()], &dir2, update)).await.map_err(err)??;
     let _ = std::fs::remove_file(&pack_path);
 
     let listed: HashSet<String> = mods.iter().filter_map(|m: &ModEntry| m.file_name.clone()).collect();
     mods.extend(override_jars.iter().filter(|j| !listed.contains(*j)).map(|j| mr::local_mod(j)));
     mods.sort_by_key(|m| m.title.to_lowercase());
     mods.dedup_by(|a, b| a.id == b.id);
+    for m in &mut mods {
+        m.pack = true;
+    }
 
-    let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: pack_file.display_name, mods };
+    let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: pack_file.display_name, version_id: file_id.to_string(), mods };
     Ok((pack, blocked))
+}
+
+// ---------- updates ----------
+
+/// Upload dates of these files, by file id
+pub(crate) async fn file_dates(client: &reqwest::Client, ids: &[u64]) -> Result<HashMap<u64, String>, String> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(files_by_id(client, ids).await?.into_iter().map(|(id, f)| (id, f.file_date)).collect())
+}
+
+/// For each (project, installed file id), a newer downloadable file for this loader and Minecraft version.
+pub(crate) async fn newer_mods(client: &reqwest::Client, mods: &[(u64, u64)], loaders: &[&str], mc: &str) -> Result<HashMap<u64, crate::updates::Candidate>, String> {
+    use futures_util::StreamExt;
+    let mut out = HashMap::new();
+    if mods.is_empty() {
+        return Ok(out);
+    }
+    let dates = file_dates(client, &mods.iter().map(|m| m.1).collect::<Vec<_>>()).await?;
+    let results: Vec<(u64, u64, Result<Option<CfFile>, String>)> = futures_util::stream::iter(mods.iter().copied())
+        .map(|(project, file)| async move { (project, file, newest_file(client, project, loaders, mc).await) })
+        .buffer_unordered(6)
+        .collect()
+        .await;
+    let (mut first_error, mut failures) = (None, 0);
+    for (project, current, result) in results {
+        let newest = match result {
+            Ok(Some(f)) => f,
+            Ok(None) => continue,
+            Err(e) => {
+                failures += 1;
+                first_error.get_or_insert(e);
+                continue;
+            }
+        };
+        let newer = dates.get(&current).is_none_or(|d| newest.file_date > *d);
+        let Some(url) = newest.download_url.clone() else { continue };
+        if newest.id == current || !newer || !mr::file_name_ok(&newest.file_name) {
+            continue;
+        }
+        out.insert(
+            project,
+            crate::updates::Candidate {
+                project_id: project.to_string(),
+                source: "curseforge",
+                title: None,
+                version_id: newest.id.to_string(),
+                version: newest.display_name.clone(),
+                url,
+                file_name: newest.file_name.clone(),
+                sha1: sha1_of(&newest),
+                size: newest.file_length,
+            },
+        );
+    }
+    // One mod failing to answer shouldn't hide the others' updates; all of them failing is an error
+    match first_error {
+        Some(e) if failures == mods.len() => Err(e),
+        _ => Ok(out),
+    }
+}
+
+pub(crate) fn number_id(id: &str) -> Result<u64, String> {
+    number(id)
 }
 
 // ---------- resource packs and shaders ----------
@@ -620,6 +736,9 @@ pub(crate) async fn pack_file(client: &reqwest::Client, project_id: &str, mc: &s
     };
     Ok(crate::packs::PackFile {
         url,
+        version_id: file.id.to_string(),
+        version: file.display_name.clone(),
+        date: file.file_date.clone(),
         sha1: sha1_of(&file),
         size: file.file_length,
         exact: file.game_versions.iter().any(|v| v == mc),
@@ -709,7 +828,7 @@ mod tests {
             let dir = std::env::temp_dir().join("merkava-cf-pack-test");
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let (installed, blocked) = install_pack(&client, &dir, Kind::Client, file.id, &dir.join(".cache"), |m, p| {
+            let (installed, blocked) = install_pack(&client, &dir, Kind::Client, file.id, false, &dir.join(".cache"), |m, p| {
                 if p >= 90.0 || m.contains("(1/") || p < 5.0 {
                     println!("  {p:.0}% {m}");
                 }

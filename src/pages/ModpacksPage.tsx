@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { Download, Loader2, Search, Server } from "lucide-react";
+import { useState } from "react";
+import { Download, ExternalLink, Loader2, Search, Server } from "lucide-react";
+import { LoadMore } from "@/components/LoadMore";
 import { InstallModpackDialog, type ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ProjectCardSkeleton } from "@/components/skeletons";
 import { ProjectIcon } from "@/components/ProjectIcon";
@@ -10,8 +11,11 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
-import { searchProjects, sourceName } from "@/lib/projects";
+import { SearchFilters } from "@/components/SearchFilters";
+import { openExternal } from "@/components/instances/fields";
+import { projectUrl, sourceName, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
+import { useProjectSearch } from "@/lib/use-project-search";
 import { cn } from "@/lib/utils";
 import type { Instance, Modpack, ModSource } from "@/types";
 
@@ -28,27 +32,18 @@ function newestVersion(versions: string[]): string | undefined {
 export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
   const [source, setSource] = useState<ModSource>("modrinth");
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("relevance");
+  const [category, setCategory] = useState("");
   const debounced = useDebounced(query.trim());
-  const [packs, setPacks] = useState<Modpack[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [installing, setInstalling] = useState<Modpack | null>(null);
 
-  // A different site's results shouldn't linger while the new ones load
-  useEffect(() => setPacks([]), [source]);
+  const search = useProjectSearch({ source, kind: "modpack", query: debounced, sort, category: category || undefined });
+  const { results: packs, loading, loadingMore, error } = search;
 
-  useEffect(() => {
-    let stale = false;
-    setLoading(true);
-    setError(null);
-    searchProjects({ source, kind: "modpack", query: debounced })
-      .then((page) => !stale && setPacks(page.hits))
-      .catch((e) => !stale && setError(String(e)))
-      .finally(() => !stale && setLoading(false));
-    return () => {
-      stale = true;
-    };
-  }, [source, debounced]);
+  function changeSource(next: ModSource) {
+    setSource(next);
+    setCategory(""); // category ids differ between sites
+  }
 
   return (
     <>
@@ -58,7 +53,7 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
             <h1 className="font-heading text-2xl font-semibold tracking-tight">Modpacks</h1>
             <p className="text-sm text-muted-foreground">Install a pack as a game or a server.</p>
           </div>
-          <Tabs value={source} onValueChange={(v) => setSource(v as ModSource)} className="ml-auto">
+          <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)} className="ml-auto">
             <TabsList>
               <TabsTrigger value="modrinth">Modrinth</TabsTrigger>
               <TabsTrigger value="curseforge">CurseForge</TabsTrigger>
@@ -66,15 +61,25 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
           </Tabs>
         </div>
 
-        <div className="relative">
-          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="h-10 pl-9"
-            placeholder={`Search ${sourceName[source]} modpacks…`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-10 pl-9"
+              placeholder={`Search ${sourceName[source]} modpacks…`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+          </div>
+          <SearchFilters
+            source={source}
+            kind="modpack"
+            sort={sort}
+            onSortChange={setSort}
+            category={category}
+            onCategoryChange={setCategory}
           />
-          {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
         </div>
       </div>
 
@@ -123,7 +128,17 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
                           <Download className="size-3.5" />
                           {formatDownloads(pack.downloads)}
                         </span>
-                        <Button size="sm" className="ml-auto" onClick={() => setInstalling(pack)}>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          className="ml-auto"
+                          aria-label={`Open ${pack.title} on ${sourceName[pack.source]}`}
+                          title={`Open on ${sourceName[pack.source]}`}
+                          onClick={() => openExternal(projectUrl(pack, "modpack"))}
+                        >
+                          <ExternalLink className="size-4" />
+                        </Button>
+                        <Button size="sm" onClick={() => setInstalling(pack)}>
                           Install
                         </Button>
                       </div>
@@ -131,8 +146,10 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
                   </Card>
                 );
               })}
+              {loadingMore && Array.from({ length: 3 }, (_, i) => <ProjectCardSkeleton key={`more-${i}`} index={i} />)}
             </div>
           )}
+          {!error && <LoadMore search={search} noun="modpacks" />}
           {!loading && !error && packs.length === 0 && (
             <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No modpacks found.</p>
           )}

@@ -25,6 +25,8 @@ export interface InstalledMod {
   /** Jar name in mods/ */
   fileName?: string;
   versionId?: string;
+  /** Came with the instance's modpack (a pack update replaces it; mods you add are kept) */
+  pack?: boolean;
 }
 
 export interface JavaSettings {
@@ -72,6 +74,8 @@ export interface InstanceModpack {
   id: string;
   title: string;
   version: string;
+  /** Modrinth version id / CurseForge file id of the installed version */
+  versionId?: string;
 }
 
 export interface InstallState {
@@ -115,6 +119,8 @@ export interface Project {
   gameVersions: string[];
   /** Can run on a dedicated server */
   serverSupport: boolean;
+  /** Its page on Modrinth / CurseForge */
+  url?: string;
 }
 
 export type ModSearchResult = Project;

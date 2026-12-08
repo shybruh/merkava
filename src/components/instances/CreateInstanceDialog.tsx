@@ -144,7 +144,7 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
             </div>
           </div>
 
-          <LoaderVersionField state={loaderState} mcVersion={version} kind={kind} />
+          <LoaderVersionField state={loaderState} mcVersion={version} />
 
           {kind === "server" && (
             <div className="grid gap-2">

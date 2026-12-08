@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { FolderOpen, Package, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowUpCircle, FolderOpen, Loader2, Package, RefreshCw, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
+import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { loaderLabel } from "@/lib/format";
 import { useInstances } from "@/lib/instances";
-import { installMod as installModCommand, refreshMods, removeMod as removeModCommand, setModEnabled } from "@/lib/projects";
+import {
+  checkModUpdates,
+  installMod as installModCommand,
+  refreshMods,
+  removeMod as removeModCommand,
+  setModEnabled,
+  updateMods,
+  type ModUpdate,
+} from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import type { Instance, InstalledMod, ModLoader, ModSearchResult } from "@/types";
 
@@ -34,6 +43,10 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const setMods = useCallback((mods: InstalledMod[]) => patch(instance.id, (i) => ({ ...i, mods })), [patch, instance.id]);
   const [refreshing, setRefreshing] = useState(false);
   const canRefresh = onDisk && supportsMods && !instance.installing;
+  // null until checked
+  const [updates, setUpdates] = useState<Map<string, ModUpdate> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState<Set<string>>(new Set());
 
   const refresh = useCallback(
     async (quiet = false) => {
@@ -53,6 +66,41 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   useEffect(() => {
     if (canRefresh) refresh(true);
   }, [canRefresh, refresh]);
+
+  async function checkUpdates() {
+    setChecking(true);
+    try {
+      const { updates: found, warning } = await checkModUpdates(instance.id);
+      setUpdates(new Map(found.map((u) => [u.modId, u])));
+      if (warning) toast.warning(warning);
+      if (found.length === 0) toast("All mods are up to date");
+    } catch (e) {
+      toast.error("Couldn't check for updates", { description: String(e) });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function update(ids: string[]) {
+    setUpdating((s) => new Set([...s, ...ids]));
+    try {
+      const result = await updateMods(instance.id, ids);
+      setMods(result.items);
+      setUpdates((m) => {
+        const next = new Map(m);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+      if (result.updated.length)
+        toast.success(result.updated.length === 1 ? `Updated ${result.updated[0]}` : `Updated ${result.updated.length} mods`);
+      if (result.failed.length) toast.error(`${result.failed.length} couldn't be updated`, { description: result.failed.join("\n") });
+      if (!result.updated.length && !result.failed.length) toast("Already up to date");
+    } catch (e) {
+      toast.error("Couldn't update", { description: String(e) });
+    } finally {
+      setUpdating((s) => new Set([...s].filter((id) => !ids.includes(id))));
+    }
+  }
 
   function openModsFolder() {
     revealItemInDir(`${instance.path}\\mods`)
@@ -128,6 +176,12 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
         <div className="ml-auto flex items-center gap-1.5">
           {onDisk && (
             <>
+              {instance.mods.length > 0 && (
+                <Button variant="ghost" size="sm" disabled={checking || locked} onClick={checkUpdates}>
+                  {checking ? <Loader2 className="size-4 animate-spin" /> : <ArrowUpCircle className="size-4" />}
+                  Check for updates
+                </Button>
+              )}
               <Button variant="ghost" size="icon-sm" aria-label="Open mods folder" title="Open mods folder" onClick={openModsFolder}>
                 <FolderOpen className="size-4" />
               </Button>
@@ -136,14 +190,28 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               </Button>
             </>
           )}
-          {!locked && <AddContentDialog kind="mod" instance={instance} installed={new Set(instance.mods.map((m) => m.id))} onInstall={installMod} />}
+          {!locked && (
+            <AddContentDialog kind="mod" instance={instance} installed={new Set(instance.mods.map((m) => m.id))} onInstall={installMod} />
+          )}
         </div>
       </div>
 
+      {updates && updates.size > 0 && (
+        <div className="flex items-center gap-3 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300">
+          <span className="flex-1">{updates.size === 1 ? "1 update available" : `${updates.size} updates available`}</span>
+          <Button size="xs" variant="outline" disabled={locked || updating.size > 0} onClick={() => update([...updates.keys()])}>
+            {updating.size > 0 && <Loader2 className="size-3.5 animate-spin" />}
+            Update all
+          </Button>
+        </div>
+      )}
       {instance.modpack && (
-        <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Part of <span className="font-medium text-foreground">{instance.modpack.title}</span> {instance.modpack.version}.
-        </p>
+        <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          <span className="flex-1">
+            Part of <span className="font-medium text-foreground">{instance.modpack.title}</span> {instance.modpack.version}.
+          </span>
+          {onDisk && <ModpackUpdateDialog instance={instance} locked={locked} />}
+        </div>
       )}
       {locked && (
         <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-300">
@@ -157,32 +225,43 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
       )}
 
       {instance.mods.length === 0 ? (
-        <Empty>
-          No mods yet.
-        </Empty>
+        <Empty>No mods yet.</Empty>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
-          {instance.mods.map((mod) => (
-            <li key={mod.id} className="flex items-center gap-3 px-4 py-2.5">
-              <Package className="size-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <div className={mod.enabled ? "text-sm font-medium" : "text-sm font-medium text-muted-foreground line-through"}>
-                  {mod.title}
+          {instance.mods.map((mod) => {
+            const available = updates?.get(mod.id);
+            const busy = updating.has(mod.id);
+            return (
+              <li key={mod.id} className="flex items-center gap-3 px-4 py-2.5">
+                <Package className="size-4 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <div className={mod.enabled ? "text-sm font-medium" : "text-sm font-medium text-muted-foreground line-through"}>
+                    {mod.title}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {mod.version || mod.fileName}
+                    {available && <span className="text-emerald-400"> → {available.latest}</span>}
+                  </div>
                 </div>
-                <div className="truncate text-xs text-muted-foreground">{mod.version || mod.fileName}</div>
-              </div>
-              <Badge variant="outline">{sourceLabel[mod.source]}</Badge>
-              <Switch
-                checked={mod.enabled}
-                disabled={locked}
-                onCheckedChange={(v) => setEnabled(mod, v)}
-                aria-label={`Enable ${mod.title}`}
-              />
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${mod.title}`} disabled={locked} onClick={() => removeMod(mod)}>
-                <Trash2 className="size-4" />
-              </Button>
-            </li>
-          ))}
+                {available && (
+                  <Button size="xs" variant="outline" disabled={locked || busy} onClick={() => update([mod.id])}>
+                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
+                    Update
+                  </Button>
+                )}
+                <Badge variant="outline">{sourceLabel[mod.source]}</Badge>
+                <Switch
+                  checked={mod.enabled}
+                  disabled={locked}
+                  onCheckedChange={(v) => setEnabled(mod, v)}
+                  aria-label={`Enable ${mod.title}`}
+                />
+                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${mod.title}`} disabled={locked} onClick={() => removeMod(mod)}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -197,11 +276,17 @@ const loaderChoices: { loader: ModLoader; blurb: string }[] = [
 ];
 
 /** Vanilla instances: pick a loader (and its version) to make the instance modded. */
-function AddLoaderPanel({ instance, locked, onApply }: { instance: Instance; locked?: boolean; onApply: (loader: ModLoader, version: string) => void }) {
+function AddLoaderPanel({
+  instance,
+  locked,
+  onApply,
+}: {
+  instance: Instance;
+  locked?: boolean;
+  onApply: (loader: ModLoader, version: string) => void;
+}) {
   const [loader, setLoader] = useState<ModLoader>("fabric");
   const state = useLoaderVersion(loader, instance.mcVersion);
-  const isServer = instance.kind === "server";
-
   return (
     <div className="space-y-4 rounded-xl border bg-card p-5">
       <div>
@@ -229,11 +314,11 @@ function AddLoaderPanel({ instance, locked, onApply }: { instance: Instance; loc
       </div>
 
       <div className="grid max-w-sm gap-3">
-        <LoaderVersionField state={state} mcVersion={instance.mcVersion} kind={instance.kind} />
+        <LoaderVersionField state={state} mcVersion={instance.mcVersion} />
       </div>
 
       <div className="flex items-center gap-3">
-        <Button disabled={!state.ready || locked || (isServer && loader === "quilt")} onClick={() => onApply(loader, state.version)}>
+        <Button disabled={!state.ready || locked} onClick={() => onApply(loader, state.version)}>
           Switch to {loaderLabel[loader]}
         </Button>
         {locked && <span className="text-xs text-amber-300">Close it first.</span>}

@@ -9,6 +9,7 @@ mod minecraft;
 mod modrinth;
 mod packs;
 mod settings;
+mod updates;
 
 use tauri::Manager;
 
@@ -76,6 +77,13 @@ pub fn run() {
             packs::packs_list,
             packs::pack_install,
             packs::pack_remove,
+            modrinth::modrinth_categories,
+            curseforge::curseforge_categories,
+            updates::mods_check_updates,
+            updates::mods_update,
+            updates::packs_check_updates,
+            updates::packs_update,
+            updates::modpack_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

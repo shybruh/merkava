@@ -46,6 +46,10 @@ struct SearchResponse {
 #[derive(Deserialize)]
 struct SearchHit {
     project_id: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    project_type: String,
     title: String,
     author: String,
     description: String,
@@ -76,6 +80,8 @@ pub struct Project {
     pub game_versions: Vec<String>,
     /// Can run on a dedicated server
     pub server_support: bool,
+    /// Its page on the site
+    pub url: String,
 }
 
 #[derive(Serialize)]
@@ -157,6 +163,9 @@ pub struct ModEntry {
     pub file_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_id: Option<String>,
+    /// Came with the instance's modpack, so a pack update replaces it (mods you add yourself are kept)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pack: bool,
 }
 
 // ---------- helpers ----------
@@ -237,6 +246,8 @@ pub async fn modrinth_search(
     mc_version: Option<String>,
     server: Option<bool>,
     offset: Option<u32>,
+    sort: Option<String>,
+    category: Option<String>,
 ) -> Result<SearchPage, String> {
     let project_type = match kind.as_str() {
         "modpack" | "resourcepack" | "shader" => kind.as_str(),
@@ -254,7 +265,16 @@ pub async fn modrinth_search(
     if server == Some(true) {
         facets.push(vec!["server_side:required".into(), "server_side:optional".into()]);
     }
-    let index = if query.trim().is_empty() { "downloads" } else { "relevance" };
+    if let Some(c) = category.filter(|c| !c.is_empty()) {
+        facets.push(vec![format!("categories:{c}")]);
+    }
+    let index = match sort.as_deref() {
+        Some("popularity") => "follows",
+        Some("downloads") => "downloads",
+        Some("updated") => "updated",
+        Some("newest") => "newest",
+        _ => "relevance",
+    };
     let url = format!(
         "{API}/search?query={}&facets={}&index={index}&limit=24&offset={}",
         encode(query.trim()),
@@ -269,6 +289,11 @@ pub async fn modrinth_search(
             .hits
             .into_iter()
             .map(|h| Project {
+                url: format!(
+                    "https://modrinth.com/{}/{}",
+                    if h.project_type.is_empty() { project_type } else { h.project_type.as_str() },
+                    if h.slug.is_empty() { &h.project_id } else { &h.slug }
+                ),
                 id: h.project_id,
                 source: "modrinth",
                 title: h.title,
@@ -282,6 +307,49 @@ pub async fn modrinth_search(
             })
             .collect(),
     })
+}
+
+/// A search filter category
+#[derive(Serialize)]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+    /// "" for plain categories; e.g. "Resolution" for resource pack sizes
+    pub group: String,
+}
+
+#[derive(Deserialize)]
+struct ApiCategory {
+    name: String,
+    project_type: String,
+    header: String,
+}
+
+/// "game-mechanics" → "Game mechanics"
+fn pretty(slug: &str) -> String {
+    let words = slug.replace('-', " ");
+    let mut chars = words.chars();
+    chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+}
+
+/// Modrinth's categories for a kind of project, plain ones first.
+#[tauri::command]
+pub async fn modrinth_categories(state: State<'_, JavaState>, kind: String) -> Result<Vec<Category>, String> {
+    let all: Vec<ApiCategory> = minecraft::get_json(&state.client, &format!("{API}/tag/category")).await.map_err(|e| format!("Modrinth: {e}"))?;
+    let mut out: Vec<Category> = all
+        .into_iter()
+        .filter(|c| c.project_type == kind)
+        .map(|c| {
+            let group = match c.header.as_str() {
+                "categories" => String::new(),
+                "resolutions" => "Resolution".into(),
+                other => pretty(other),
+            };
+            Category { name: pretty(&c.name), id: c.name, group }
+        })
+        .collect();
+    out.sort_by(|a, b| (!a.group.is_empty(), &a.group, a.name.to_lowercase()).cmp(&(!b.group.is_empty(), &b.group, b.name.to_lowercase())));
+    Ok(out)
 }
 
 /// Versions of a project, newest first (for the modpack version picker).
@@ -390,6 +458,7 @@ pub async fn mod_install(app: AppHandle, state: State<'_, JavaState>, id: String
             enabled: true,
             file_name: Some(file.filename),
             version_id: Some(version.id.clone()),
+            pack: false,
         });
         for dep in version.dependencies.iter().filter(|d| d.dependency_type == "required") {
             let dep_project = match (&dep.project_id, &dep.version_id) {
@@ -552,8 +621,28 @@ fn pack_target(deps: &HashMap<String, String>) -> Result<(String, &'static str, 
     Ok((mc, "vanilla", None))
 }
 
+/// Files a pack update never overwrites: the player's settings, server lists, worlds and server admin files.
+fn user_owned(rel: &str) -> bool {
+    const FILES: [&str; 11] = [
+        "options.txt",
+        "optionsof.txt",
+        "optionsshaders.txt",
+        "servers.dat",
+        "server.properties",
+        "eula.txt",
+        "whitelist.json",
+        "ops.json",
+        "banned-players.json",
+        "banned-ips.json",
+        "usercache.json",
+    ];
+    let rel = rel.to_lowercase();
+    FILES.contains(&rel.as_str()) || rel.starts_with("saves/") || rel.starts_with("world/") || rel.starts_with("world_nether/") || rel.starts_with("world_the_end/")
+}
+
 /// Unpack `<prefix>…` entries of the pack into the instance folder. Returns jar names put in mods/.
-pub(crate) fn extract_overrides(archive: &mut zip::ZipArchive<std::fs::File>, prefixes: &[&str], dir: &Path) -> Result<Vec<String>, String> {
+/// `keep_user_files` (pack updates): files the player owns that already exist aren't replaced.
+pub(crate) fn extract_overrides(archive: &mut zip::ZipArchive<std::fs::File>, prefixes: &[&str], dir: &Path, keep_user_files: bool) -> Result<Vec<String>, String> {
     let mut mod_jars = Vec::new();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(err)?;
@@ -562,6 +651,9 @@ pub(crate) fn extract_overrides(archive: &mut zip::ZipArchive<std::fs::File>, pr
         let Some(rel) = prefixes.iter().find_map(|p| name.strip_prefix(p)) else { continue };
         let Some(rel) = safe_relative(rel).filter(|r| r.components().count() > 0) else { continue };
         let out = dir.join(&rel);
+        if keep_user_files && out.exists() && user_owned(&rel.to_string_lossy().replace('\\', "/")) {
+            continue;
+        }
         if entry.is_dir() {
             std::fs::create_dir_all(&out).map_err(err)?;
             continue;
@@ -589,7 +681,7 @@ pub async fn modpack_install(app: AppHandle, state: State<'_, JavaState>, id: St
     let kind = instances::read_meta(&dir)?.kind;
     let cache = settings::data_dir(&app)?.join("cache");
     let (app2, id2) = (app.clone(), id.clone());
-    let pack = install_pack(&state.client, &dir, kind, &version_id, &cache, move |message, percent| emit(&app2, &id2, message, percent)).await?;
+    let pack = install_pack(&state.client, &dir, kind, &version_id, false, &cache, move |message, percent| emit(&app2, &id2, message, percent)).await?;
     apply_pack(&app, &id, &pack)?;
     emit(&app, &id, "Done", 100.0);
     instances::view_by_id(&app, &id)
@@ -606,6 +698,7 @@ pub(crate) fn apply_pack(app: &AppHandle, id: &str, pack: &InstalledPack) -> Res
         };
         if let Some(Value::Object(info)) = meta.rest.get_mut("modpack") {
             info.insert("version".into(), pack.version.clone().into());
+            info.insert("versionId".into(), pack.version_id.clone().into());
         }
         set_mods(meta, &pack.mods);
         Ok(())
@@ -619,15 +712,19 @@ pub(crate) struct InstalledPack {
     pub loader_version: Option<String>,
     /// The pack's version number
     pub version: String,
+    /// Modrinth version id / CurseForge file id
+    pub version_id: String,
     pub mods: Vec<ModEntry>,
 }
 
 /// The install itself, without Tauri, so it can be tested. `progress(message, percent)`.
-async fn install_pack(
+/// `update`: the instance already has this pack, so the player's own files are left alone.
+pub(crate) async fn install_pack(
     client: &reqwest::Client,
     dir: &Path,
     kind: Kind,
     version_id: &str,
+    update: bool,
     cache: &Path,
     progress: impl Fn(String, f64) + Send + Sync + 'static,
 ) -> Result<InstalledPack, String> {
@@ -677,7 +774,7 @@ async fn install_pack(
     progress("Applying pack configs…".into(), 92.0);
     let side_overrides = if kind == Kind::Server { "server-overrides/" } else { "client-overrides/" };
     let dir2 = dir.clone();
-    let override_jars = tauri::async_runtime::spawn_blocking(move || extract_overrides(&mut archive, &["overrides/", side_overrides], &dir2))
+    let override_jars = tauri::async_runtime::spawn_blocking(move || extract_overrides(&mut archive, &["overrides/", side_overrides], &dir2, update))
         .await
         .map_err(err)??;
     let _ = std::fs::remove_file(&pack_path);
@@ -709,6 +806,7 @@ async fn install_pack(
                     enabled: true,
                     file_name: Some(jar.clone()),
                     version_id: Some(v.id.clone()),
+                    pack: true,
                 },
                 None => local_mod(jar),
             });
@@ -717,13 +815,81 @@ async fn install_pack(
     mods.extend(override_jars.iter().filter(|j| !indexed_mods.iter().any(|(_, m)| m == *j)).map(|j| local_mod(j)));
     mods.sort_by_key(|m| m.title.to_lowercase());
     mods.dedup_by(|a, b| a.id == b.id);
+    for m in &mut mods {
+        m.pack = true;
+    }
 
-    Ok(InstalledPack { mc, loader, loader_version, version: version.version_number, mods })
+    Ok(InstalledPack { mc, loader, loader_version, version: version.version_number, version_id: version.id, mods })
 }
 
 pub(crate) fn local_mod(jar: &str) -> ModEntry {
     let title = jar.trim_end_matches(".jar").to_string();
-    ModEntry { id: format!("local:{jar}"), source: "local".into(), title, version: "".into(), enabled: true, file_name: Some(jar.into()), version_id: None }
+    ModEntry { id: format!("local:{jar}"), source: "local".into(), title, version: "".into(), enabled: true, file_name: Some(jar.into()), version_id: None, pack: false }
+}
+
+// ---------- updates ----------
+
+/// The Modrinth version a file belongs to
+pub(crate) struct KnownFile {
+    pub project_id: String,
+    pub version_id: String,
+    pub date: String,
+}
+
+/// Look files up on Modrinth by sha1. Files Modrinth doesn't know are left out.
+pub(crate) async fn versions_by_hash(client: &reqwest::Client, hashes: &[String]) -> Result<HashMap<String, KnownFile>, String> {
+    if hashes.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let found: HashMap<String, ApiVersion> = post_json(client, "version_files", json!({ "hashes": hashes, "algorithm": "sha1" })).await?;
+    Ok(found.into_iter().map(|(h, v)| (h, KnownFile { project_id: v.project_id, version_id: v.id, date: v.date_published })).collect())
+}
+
+async fn post_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, path: &str, body: Value) -> Result<T, String> {
+    let resp = client.post(format!("{API}/{path}")).json(&body).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Modrinth: {e}"))?;
+    resp.json().await.map_err(|e| format!("Modrinth: {e}"))
+}
+
+/// For each mod file (by sha1), a newer build for these loaders and Minecraft version, if there is one.
+pub(crate) async fn newer_mods_by_hash(client: &reqwest::Client, hashes: &[String], loaders: &[&str], mc: &str) -> Result<HashMap<String, crate::updates::Candidate>, String> {
+    let mut out = HashMap::new();
+    if hashes.is_empty() {
+        return Ok(out);
+    }
+    let current = versions_by_hash(client, hashes).await?;
+    let latest: HashMap<String, ApiVersion> =
+        post_json(client, "version_files/update", json!({ "hashes": hashes, "algorithm": "sha1", "loaders": loaders, "game_versions": [mc] })).await?;
+    let mut ids = Vec::new();
+    for (hash, new) in latest {
+        let Some(cur) = current.get(&hash) else { continue };
+        if new.id == cur.version_id || new.date_published <= cur.date {
+            continue;
+        }
+        let Some(file) = primary_file(&new) else { continue };
+        if file.hashes.get("sha1").is_some_and(|h| h.eq_ignore_ascii_case(&hash)) || !file_name_ok(&file.filename) {
+            continue;
+        }
+        ids.push(new.project_id.clone());
+        out.insert(
+            hash,
+            crate::updates::Candidate {
+                project_id: new.project_id.clone(),
+                source: "modrinth",
+                title: None,
+                version_id: new.id.clone(),
+                version: new.version_number.clone(),
+                url: file.url.clone(),
+                file_name: file.filename.clone(),
+                sha1: file.hashes.get("sha1").cloned(),
+                size: file.size,
+            },
+        );
+    }
+    let titles = project_titles(client, &ids).await;
+    for c in out.values_mut() {
+        c.title = titles.get(&c.project_id).cloned();
+    }
+    Ok(out)
 }
 
 // ---------- resource packs and shaders ----------
@@ -750,6 +916,9 @@ pub(crate) async fn pack_file(client: &reqwest::Client, project: &str, mc: &str,
         size: file.size,
         exact: version.game_versions.iter().any(|g| g == mc),
         game_versions: version.game_versions.clone(),
+        version_id: version.id.clone(),
+        version: version.version_number.clone(),
+        date: version.date_published.clone(),
     })
 }
 
@@ -784,6 +953,18 @@ mod tests {
         assert_eq!(pack_target(&deps).unwrap(), ("1.21.1".into(), "fabric", Some("0.16.5".into())));
         let vanilla = HashMap::from([("minecraft".to_string(), "1.20.1".to_string())]);
         assert_eq!(pack_target(&vanilla).unwrap().1, "vanilla");
+    }
+
+    #[test]
+    fn pack_updates_leave_player_files() {
+        assert!(user_owned("options.txt") && user_owned("saves/New World/level.dat") && user_owned("world/region/r.0.0.mca"));
+        assert!(!user_owned("config/sodium-options.json") && !user_owned("mods/x.jar") && !user_owned("worlds.txt"));
+    }
+
+    #[test]
+    fn category_names() {
+        assert_eq!(pretty("game-mechanics"), "Game mechanics");
+        assert_eq!(pretty("16x"), "16x");
     }
 
     #[test]
@@ -846,7 +1027,7 @@ mod tests {
             let versions: Vec<ApiVersion> = minecraft::get_json(&client, &format!("{API}/project/1KVo5zza/version")).await.unwrap();
             let v = &versions[0];
             println!("pack {} ({:?})", v.version_number, v.game_versions);
-            let pack = install_pack(&client, &dir, Kind::Client, &v.id, &dir.join(".cache"), |m, p| {
+            let pack = install_pack(&client, &dir, Kind::Client, &v.id, false, &dir.join(".cache"), |m, p| {
                 if p >= 90.0 || m.contains("(1/") {
                     println!("  {p:.0}% {m}");
                 }

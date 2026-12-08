@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { loaderLabel } from "@/lib/format";
 import { defaultLoaderVersion, loaderVersions, type LoaderVersion } from "@/lib/projects";
-import type { InstanceKind, ModLoader } from "@/types";
+import type { ModLoader } from "@/types";
 
 export interface LoaderVersionState {
   loader: ModLoader;
@@ -47,7 +47,7 @@ export function useLoaderVersion(loader: ModLoader, mcVersion: string, active = 
   return { loader, options, version, setVersion, unsupported, ready: !needed || (!!version && !unsupported && options !== null) };
 }
 
-export function LoaderVersionField({ state, mcVersion, kind }: { state: LoaderVersionState; mcVersion: string; kind: InstanceKind }) {
+export function LoaderVersionField({ state, mcVersion }: { state: LoaderVersionState; mcVersion: string }) {
   const { loader, options, version, setVersion, unsupported } = state;
   if (loader === "vanilla") return null;
   // Forge has hundreds of versions: show the newest few, plus the picked one if it's older
@@ -82,12 +82,6 @@ export function LoaderVersionField({ state, mcVersion, kind }: { state: LoaderVe
         <p className="flex items-center gap-1.5 text-xs text-destructive">
           <TriangleAlert className="size-3.5" />
           {loaderLabel[loader]} doesn't support Minecraft {mcVersion} yet.
-        </p>
-      )}
-      {loader === "quilt" && kind === "server" && (
-        <p className="flex items-center gap-1.5 text-xs text-amber-400">
-          <TriangleAlert className="size-3.5" />
-          Quilt servers can't be started yet. Use Fabric.
         </p>
       )}
       {(loader === "forge" || loader === "neoforge") && (

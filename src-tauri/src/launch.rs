@@ -236,9 +236,6 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         "vanilla" => None,
         other => Some(LoaderKind::parse(other).ok_or_else(|| format!("Merkava doesn't know the mod loader {other:?}"))?),
     };
-    if meta.kind == Kind::Server && loader == Some(LoaderKind::Meta(minecraft::Loader::Quilt)) {
-        return Err("Quilt servers aren't supported yet. Fabric servers are.".into());
-    }
     let player = match (meta.kind, account) {
         (Kind::Client, None) => return Err("Add an account to play".into()),
         (Kind::Client, Some(a)) => Some(Player {
@@ -391,11 +388,17 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
                 args
             } else {
                 emit_progress(app, id, "Downloading the server…", None);
-                let jar = match &loader {
-                    Some((_, v)) => minecraft::prepare_fabric_server(client, &layout, &mc_version, v).await?,
-                    None => minecraft::prepare_server(client, &layout, &version).await?,
-                };
-                minecraft::server_args(&jar, min_mb, max_mb, &jvm_args)
+                match &loader {
+                    Some((LoaderKind::Meta(minecraft::Loader::Quilt), v)) => {
+                        let mut args = vec![format!("-Xms{min_mb}M"), format!("-Xmx{max_mb}M")];
+                        args.extend(minecraft::user_jvm_args(&jvm_args));
+                        args.extend(minecraft::prepare_quilt_server(client, &layout, &version, v).await?);
+                        args.push("nogui".into());
+                        args
+                    }
+                    Some((_, v)) => minecraft::server_args(&minecraft::prepare_fabric_server(client, &layout, &mc_version, v).await?, min_mb, max_mb, &jvm_args),
+                    None => minecraft::server_args(&minecraft::prepare_server(client, &layout, &version).await?, min_mb, max_mb, &jvm_args),
+                }
             }
         }
     };

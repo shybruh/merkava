@@ -1,12 +1,12 @@
 //! Resource packs and shader packs: files in an instance's `resourcepacks/` and `shaderpacks/`
-//! folders. Unlike mods they aren't tracked in `merkava.json`; the folder is the list, so packs
-//! added by hand (or from in-game) show up too.
+//! folders. The folder is the list, so packs added by hand (or from in-game) show up too.
+//! `merkava.json` (`packs`) only remembers which project each installed file came from, for updates.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use crate::curseforge;
-use crate::instances;
+use crate::instances::{self, InstanceMeta};
 use crate::java::JavaState;
 use crate::minecraft::{self, Download};
 use crate::modrinth::{self as mr, err};
@@ -23,6 +23,13 @@ impl PackKind {
             "resourcepack" => Ok(Self::ResourcePack),
             "shader" => Ok(Self::Shader),
             _ => Err(format!("Unknown pack kind {kind:?}")),
+        }
+    }
+    /// As the frontend and `merkava.json` spell it
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ResourcePack => "resourcepack",
+            Self::Shader => "shader",
         }
     }
     pub fn folder(self) -> &'static str {
@@ -43,6 +50,12 @@ pub struct PackFile {
     pub exact: bool,
     /// Versions the chosen file lists, for the "made for" note
     pub game_versions: Vec<String>,
+    /// Modrinth version id / CurseForge file id
+    pub version_id: String,
+    /// Its version name
+    pub version: String,
+    /// When it was published (ISO 8601)
+    pub date: String,
 }
 
 #[derive(Serialize)]
@@ -62,7 +75,47 @@ pub struct PackInstallResult {
     pub files: Vec<InstalledPackFile>,
 }
 
-fn list_folder(dir: &std::path::Path) -> Result<Vec<InstalledPackFile>, String> {
+/// Where an installed pack file came from
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PackEntry {
+    /// "resourcepack" or "shader"
+    pub kind: String,
+    pub file_name: String,
+    pub source: String,
+    pub project_id: String,
+    #[serde(default)]
+    pub version_id: Option<String>,
+}
+
+impl PackEntry {
+    pub fn new(kind: PackKind, file_name: &str, source: &str, project_id: &str, version_id: &str) -> Self {
+        Self { kind: kind.name().into(), file_name: file_name.into(), source: source.into(), project_id: project_id.into(), version_id: Some(version_id.into()) }
+    }
+}
+
+pub fn tracked(meta: &InstanceMeta) -> Vec<PackEntry> {
+    meta.rest.get("packs").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+}
+
+/// Remember `entry`, replacing what was known about its file (and `replaces`, the file it updated).
+pub fn track(meta: &mut InstanceMeta, entry: PackEntry, replaces: Option<&str>) {
+    let mut list = tracked(meta);
+    list.retain(|p| p.kind != entry.kind || (p.file_name != entry.file_name && Some(p.file_name.as_str()) != replaces));
+    list.push(entry);
+    meta.rest.insert("packs".into(), serde_json::to_value(list).unwrap_or_default());
+}
+
+fn untrack(meta: &mut InstanceMeta, kind: PackKind, file_name: &str) {
+    let mut list = tracked(meta);
+    let before = list.len();
+    list.retain(|p| p.kind != kind.name() || p.file_name != file_name);
+    if list.len() != before {
+        meta.rest.insert("packs".into(), serde_json::to_value(list).unwrap_or_default());
+    }
+}
+
+pub fn list_folder(dir: &std::path::Path) -> Result<Vec<InstalledPackFile>, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -97,6 +150,10 @@ pub fn pack_remove(app: AppHandle, id: String, kind: String, file_name: String) 
     }
     let dir = instances::instance_path(&app, &id)?.join(kind.folder());
     let path = dir.join(&file_name);
+    let _ = instances::modify_meta(&app, &id, |meta, _| {
+        untrack(meta, kind, &file_name);
+        Ok(())
+    });
     let result = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
     match result {
         Ok(()) => {}
@@ -130,6 +187,11 @@ pub async fn pack_install(
     }
     let folder = dir.join(kind.folder());
     minecraft::download_one(&state.client, &Download { url: file.url, path: folder.join(&file.file_name), sha1: file.sha1, size: file.size }).await?;
+    let entry = PackEntry::new(kind, &file.file_name, if source == "curseforge" { "curseforge" } else { "modrinth" }, &project_id, &file.version_id);
+    instances::modify_meta(&app, &id, |meta, _| {
+        track(meta, entry, None);
+        Ok(())
+    })?;
     let warning = (!file.exact).then(|| {
         let made_for = file.game_versions.iter().filter(|v| v.chars().next().is_some_and(|c| c.is_ascii_digit())).last().cloned();
         match made_for {
