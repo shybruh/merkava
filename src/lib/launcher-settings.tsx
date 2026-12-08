@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CLIENT_JVM_FLAGS } from "@/lib/instance-defaults";
 
 export interface JavaDefaults {
   minMemoryMb: number;
@@ -21,7 +20,7 @@ const BROWSER_FALLBACK: LauncherSettings = {
   instancesDir: String.raw`C:\Users\you\AppData\Roaming\com.merkava.launcher\instances`,
   defaultInstancesDir: String.raw`C:\Users\you\AppData\Roaming\com.merkava.launcher\instances`,
   isDefaultInstancesDir: true,
-  javaDefaults: { minMemoryMb: 512, maxMemoryMb: 4096, jvmArgs: CLIENT_JVM_FLAGS },
+  javaDefaults: { minMemoryMb: 512, maxMemoryMb: 4096, jvmArgs: "" },
 };
 
 interface LauncherSettingsContextValue {

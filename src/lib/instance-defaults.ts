@@ -1,19 +1,11 @@
 import type { BackupSettings, Instance, InstanceKind, JavaSettings, ModLoader, ServerSettings } from "@/types";
 
-/** Mojang launcher's default JVM flags for the game client */
-export const CLIENT_JVM_FLAGS =
-  "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
-
-/** Aikar's flags — the widely used GC tuning for dedicated servers */
-export const SERVER_JVM_FLAGS =
-  "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1";
-
 export function defaultJava(kind: InstanceKind): JavaSettings {
   return {
     useDefaults: kind === "client",
     minMemoryMb: kind === "server" ? 4096 : 512,
     maxMemoryMb: kind === "server" ? 6144 : 4096,
-    jvmArgs: kind === "server" ? SERVER_JVM_FLAGS : CLIENT_JVM_FLAGS,
+    jvmArgs: "",
     javaHome: "auto",
   };
 }

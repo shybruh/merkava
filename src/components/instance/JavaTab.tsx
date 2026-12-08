@@ -49,7 +49,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
       <Card>
         <CardHeader>
           <CardTitle>Java runtime</CardTitle>
-          <CardDescription>Automatic picks the Java this Minecraft version needs and downloads it if missing.</CardDescription>
+          <CardDescription>Automatic uses the version Minecraft {instance.mcVersion} needs.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           <Select items={runtimeItems} value={java.javaHome} onValueChange={(v) => v && update({ javaHome: v })}>
@@ -69,7 +69,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
               Minecraft {instance.mcVersion} expects Java {required}. Java {chosen.major} may crash or fail to start.
             </p>
           )}
-          {!javaAvailable() && <p className="text-xs text-muted-foreground">Installed runtimes are listed in the desktop app.</p>}
+          {!javaAvailable() && <p className="text-xs text-muted-foreground">Desktop app only.</p>}
         </CardContent>
       </Card>
 
@@ -77,16 +77,14 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
         <CardHeader>
           <CardTitle>Memory & arguments</CardTitle>
           <CardDescription>
-            {instance.kind === "server"
-              ? "Servers usually need more memory than the game. Changes apply on next start."
-              : "Changes apply the next time you launch."}
+            Applied on next {instance.kind === "server" ? "start" : "launch"}.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <Label htmlFor="use-defaults">Use launcher defaults</Label>
-              <p className="text-xs text-muted-foreground">Follow the memory and arguments set in Settings → Game.</p>
+              <p className="text-xs text-muted-foreground">From Settings → Memory & JVM.</p>
             </div>
             <Switch
               id="use-defaults"
@@ -108,7 +106,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
             disabled={java.useDefaults}
             onChange={(minMemoryMb, maxMemoryMb) => update({ minMemoryMb, maxMemoryMb })}
           />
-          <JvmArgsField value={shown.args} disabled={java.useDefaults} kind={instance.kind} onChange={(jvmArgs) => update({ jvmArgs })} />
+          <JvmArgsField value={shown.args} disabled={java.useDefaults} onChange={(jvmArgs) => update({ jvmArgs })} />
         </CardContent>
       </Card>
     </div>

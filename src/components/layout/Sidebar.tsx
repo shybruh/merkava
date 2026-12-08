@@ -18,12 +18,7 @@ interface SidebarProps {
 export function Sidebar({ page, onNavigate, account }: SidebarProps) {
   return (
     <aside className="panel flex w-56 shrink-0 flex-col rounded-[20px] text-sidebar-foreground">
-      <div className="flex h-14 items-center gap-2 px-4">
-        <div className="grid size-8 place-items-center rounded-lg bg-linear-to-br from-emerald-400 to-sky-500 text-sm font-bold text-white shadow-lg shadow-emerald-500/30">M</div>
-        <span className="font-heading font-semibold tracking-tight">Merkava</span>
-      </div>
-
-      <nav className="flex flex-1 flex-col gap-1 px-2 py-2">
+      <nav className="flex flex-1 flex-col gap-1 p-2">
         {navItems.map(({ page: target, label, icon: Icon }) => (
           <button
             key={target}

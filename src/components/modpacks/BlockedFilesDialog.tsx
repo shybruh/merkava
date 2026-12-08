@@ -40,8 +40,7 @@ export function BlockedFilesDialog({ instance, files, onClose }: BlockedFilesDia
             {files.length === 1 ? "1 file needs" : `${files.length} files need`} a manual download
           </DialogTitle>
           <DialogDescription>
-            The authors only allow downloads from the CurseForge website. Download each file below and put it in{" "}
-            {instance.name}'s {folders.join(" or ")} folder, keeping its file name. {instance.name} may not start until you do.
+            Only downloadable from the CurseForge website. Save each into the {folders.join(" or ")} folder with its original name.
           </DialogDescription>
         </DialogHeader>
 

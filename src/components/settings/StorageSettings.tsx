@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, HardDrive, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,13 @@ import { pickFolder, useLauncherSettings } from "@/lib/launcher-settings";
 export function StorageSettings() {
   const { settings, editable, setInstancesDir } = useLauncherSettings();
   const [saving, setSaving] = useState(false);
+  const [dataDir, setDataDir] = useState("…");
+
+  useEffect(() => {
+    invoke<string>("get_data_dir")
+      .then(setDataDir)
+      .catch(() => setDataDir("Desktop app only"));
+  }, []);
 
   async function save(path: string | null) {
     setSaving(true);
@@ -34,11 +42,10 @@ export function StorageSettings() {
           <HardDrive className="size-4" />
           Storage
         </CardTitle>
-        <CardDescription>
-          Where new instances (their worlds, mods and configs) are downloaded and kept. Existing instances stay where they are.
-        </CardDescription>
+        <CardDescription>Changing the folder only affects new instances.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-5">
+        <div className="space-y-2">
         <Label>Instances folder</Label>
         <div className="flex items-center gap-2">
           <code
@@ -58,7 +65,15 @@ export function StorageSettings() {
             Browse…
           </Button>
         </div>
-        {!editable && <p className="text-xs text-muted-foreground">Only available in the desktop app.</p>}
+        {!editable && <p className="text-xs text-muted-foreground">Desktop app only.</p>}
+        </div>
+        <div className="space-y-2">
+          <Label>Launcher data</Label>
+          <code className="block truncate rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground" title={dataDir}>
+            {dataDir}
+          </code>
+          <p className="text-xs text-muted-foreground">Accounts, settings, Java runtimes and downloaded game files.</p>
+        </div>
       </CardContent>
     </Card>
   );

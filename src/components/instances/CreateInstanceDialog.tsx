@@ -101,7 +101,7 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Create instance</DialogTitle>
-          <DialogDescription>Each instance gets its own folder with its own mods, configs and worlds.</DialogDescription>
+          <DialogDescription>Each instance has its own folder.</DialogDescription>
         </DialogHeader>
 
         <div className="grid min-w-0 gap-4">
@@ -111,7 +111,7 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
             <Label htmlFor="instance-name">Name</Label>
             <Input id="instance-name" placeholder={finalName} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
             <div className="grid gap-2">
               <Label>Minecraft version</Label>
               <Select value={version} onValueChange={(v) => v && setVersion(v)}>

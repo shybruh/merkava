@@ -6,12 +6,11 @@ import { InstanceCard } from "@/components/instances/InstanceCard";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { LaunchState } from "@/lib/launch";
-import type { Account, Instance, InstanceKind } from "@/types";
+import type { Instance, InstanceKind } from "@/types";
 
 const RECENT_LIMIT = 4;
 
 interface InstancesPageProps {
-  account: Account | null;
   instances: Instance[];
   mcVersions: string[];
   canPlay: (instance: Instance) => boolean;
@@ -26,7 +25,7 @@ interface InstancesPageProps {
   onCreate: (instance: Instance) => Promise<void>;
 }
 
-export function InstancesPage({ account, instances: all, mcVersions, canPlay, launch, running, onStop, loaded, onOpen, onPlay, onCreate }: InstancesPageProps) {
+export function InstancesPage({ instances: all, mcVersions, canPlay, launch, running, onStop, loaded, onOpen, onPlay, onCreate }: InstancesPageProps) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | InstanceKind>("all");
   const q = query.trim().toLowerCase();
@@ -60,9 +59,8 @@ export function InstancesPage({ account, instances: all, mcVersions, canPlay, la
         <div className="flex items-center gap-3">
           <div className="min-w-0">
             <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
-              {account ? `Welcome back, ${account.username}` : "Instances"}
+              Instances
             </h1>
-            <p className="text-sm text-muted-foreground">Open an instance to manage mods, Java, backups and more.</p>
           </div>
           <div className="ml-auto">
             <CreateInstanceDialog mcVersions={mcVersions} existing={all} onCreate={onCreate} />
@@ -98,8 +96,8 @@ export function InstancesPage({ account, instances: all, mcVersions, canPlay, la
       ) : instances.length === 0 ? (
         <Empty>
           {kind === "server"
-            ? "No servers yet. Create one with New instance → Server, or install a modpack as a server."
-            : "No instances yet. Create one, or install a modpack."}
+            ? "No servers yet."
+            : "No instances yet."}
         </Empty>
       ) : (
         <>

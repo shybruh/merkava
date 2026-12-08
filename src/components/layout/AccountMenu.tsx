@@ -66,7 +66,7 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
             <UserRoundPlus className="size-4" />
             Add offline account
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => toast.info("Microsoft sign-in is coming", { description: "It needs Microsoft to approve Merkava first." })}>
+          <DropdownMenuItem onClick={() => toast.info("Microsoft sign-in isn't available yet")}>
             <LogIn className="size-4" />
             Add Microsoft account
           </DropdownMenuItem>
@@ -121,7 +121,7 @@ function AddOfflineDialog({ open, onOpenChange, onAdd }: { open: boolean; onOpen
           <DialogHeader>
             <DialogTitle>Add offline account</DialogTitle>
             <DialogDescription>
-              Works in single player and on servers with online mode off. Online servers and Realms need a Microsoft account.
+              For single player and servers with online mode off.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">

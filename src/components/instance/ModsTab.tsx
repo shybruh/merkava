@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { Package, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { FolderOpen, Package, RefreshCw, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { AddModsDialog } from "@/components/instances/AddModsDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { loaderLabel } from "@/lib/format";
 import { useInstances } from "@/lib/instances";
-import { installMod as installModCommand, removeMod as removeModCommand, setModEnabled } from "@/lib/projects";
+import { installMod as installModCommand, refreshMods, removeMod as removeModCommand, setModEnabled } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import type { Instance, InstalledMod, ModLoader, ModSearchResult } from "@/types";
 
@@ -21,7 +22,7 @@ interface ModsTabProps {
   locked?: boolean;
 }
 
-const sourceLabel = { modrinth: "Modrinth", curseforge: "CurseForge", local: "From pack" } as const;
+const sourceLabel = { modrinth: "Modrinth", curseforge: "CurseForge", local: "Local file" } as const;
 
 export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const store = useInstances();
@@ -29,7 +30,35 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const enabledCount = instance.mods.filter((m) => m.enabled).length;
   const onDisk = isTauri();
   // The backend owns the mod list on disk; show what it returns
-  const setMods = (mods: InstalledMod[]) => store.patch(instance.id, (i) => ({ ...i, mods }));
+  const { patch } = store;
+  const setMods = useCallback((mods: InstalledMod[]) => patch(instance.id, (i) => ({ ...i, mods })), [patch, instance.id]);
+  const [refreshing, setRefreshing] = useState(false);
+  const canRefresh = onDisk && supportsMods && !instance.installing;
+
+  const refresh = useCallback(
+    async (quiet = false) => {
+      setRefreshing(true);
+      try {
+        setMods(await refreshMods(instance.id));
+      } catch (e) {
+        if (!quiet) toast.error("Couldn't read the mods folder", { description: String(e) });
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [instance.id, setMods],
+  );
+
+  // Pick up jars dropped into mods/ by hand whenever the tab opens
+  useEffect(() => {
+    if (canRefresh) refresh(true);
+  }, [canRefresh, refresh]);
+
+  function openModsFolder() {
+    revealItemInDir(`${instance.path}\\mods`)
+      .catch(() => revealItemInDir(instance.path))
+      .catch((e) => toast.error(String(e)));
+  }
 
   async function installMod(mod: ModSearchResult) {
     if (!onDisk) {
@@ -96,32 +125,40 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
         <span className="text-sm text-muted-foreground">
           {instance.mods.length > 0 ? `${enabledCount} of ${instance.mods.length} enabled` : "No mods installed"}
         </span>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1.5">
+          {onDisk && (
+            <>
+              <Button variant="ghost" size="icon-sm" aria-label="Open mods folder" title="Open mods folder" onClick={openModsFolder}>
+                <FolderOpen className="size-4" />
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Refresh" title="Refresh" disabled={refreshing} onClick={() => refresh()}>
+                <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+              </Button>
+            </>
+          )}
           {!locked && <AddModsDialog instance={instance} onInstall={installMod} />}
         </div>
       </div>
 
       {instance.modpack && (
         <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Part of <span className="font-medium text-foreground">{instance.modpack.title}</span> {instance.modpack.version}. Mods
-          you add or remove may be reset when the pack is updated.
+          Part of <span className="font-medium text-foreground">{instance.modpack.title}</span> {instance.modpack.version}.
         </p>
       )}
       {locked && (
         <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-300">
-          It's running, so mod changes are paused until it closes.
+          Running. Close it to change mods.
         </p>
       )}
       {instance.kind === "server" && (
         <p className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          Only server-side mods belong here. Players need the same content mods installed on their game.
+          Players need the same content mods on their game.
         </p>
       )}
 
       {instance.mods.length === 0 ? (
         <Empty>
-          Click <span className="font-medium text-foreground">Add mods</span> to browse Modrinth and CurseForge for{" "}
-          {loaderLabel[instance.loader]} {instance.mcVersion}.
+          No mods yet.
         </Empty>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
@@ -153,10 +190,10 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
 }
 
 const loaderChoices: { loader: ModLoader; blurb: string }[] = [
-  { loader: "fabric", blurb: "Light and fast. Most performance mods." },
-  { loader: "quilt", blurb: "A Fabric fork. Runs Fabric mods too." },
-  { loader: "forge", blurb: "The classic. Big content mods." },
-  { loader: "neoforge", blurb: "Forge's modern successor." },
+  { loader: "fabric", blurb: "Lightweight" },
+  { loader: "quilt", blurb: "Runs Fabric mods" },
+  { loader: "forge", blurb: "Large content mods" },
+  { loader: "neoforge", blurb: "Forge's successor" },
 ];
 
 /** Vanilla instances: pick a loader (and its version) to make the instance modded. */
@@ -169,10 +206,7 @@ function AddLoaderPanel({ instance, locked, onApply }: { instance: Instance; loc
     <div className="space-y-4 rounded-xl border bg-card p-5">
       <div>
         <h3 className="font-medium">Add a mod loader</h3>
-        <p className="text-sm text-muted-foreground">
-          Vanilla can't load mods. Pick a loader to turn {instance.name} into a modded {isServer ? "server" : "game"}. Your worlds and
-          settings stay.
-        </p>
+        <p className="text-sm text-muted-foreground">Mods need a loader.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="Mod loader">
@@ -202,7 +236,7 @@ function AddLoaderPanel({ instance, locked, onApply }: { instance: Instance; loc
         <Button disabled={!state.ready || locked || (isServer && loader === "quilt")} onClick={() => onApply(loader, state.version)}>
           Switch to {loaderLabel[loader]}
         </Button>
-        {locked && <span className="text-xs text-amber-300">Close it first: it's running.</span>}
+        {locked && <span className="text-xs text-amber-300">Close it first.</span>}
       </div>
     </div>
   );

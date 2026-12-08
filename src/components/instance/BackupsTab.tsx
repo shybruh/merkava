@@ -74,8 +74,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
         <CardHeader>
           <CardTitle>Automatic backups</CardTitle>
           <CardDescription>
-            Back up {isServer ? "the world" : "your worlds"} right before every {isServer ? "server start" : "launch"}. Manual
-            backups are never deleted automatically.
+            Before every {isServer ? "start" : "launch"}. Manual backups are kept.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex items-center gap-4">
@@ -141,7 +140,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
 
       {backups.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No backups yet. Use <span className="font-medium text-foreground">Back up now</span> or turn on automatic backups.
+          No backups yet.
         </div>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">

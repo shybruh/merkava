@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-/// Mojang launcher's default JVM flags
-const DEFAULT_JVM_ARGS: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+/// Flags older versions filled in by default. Settings that still have them are read as blank,
+/// since Merkava no longer adds JVM flags unless the user types them.
+const OLD_DEFAULT_JVM_ARGS: &str = "-XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", default)]
@@ -21,7 +22,7 @@ pub struct JavaDefaults {
 
 impl Default for JavaDefaults {
     fn default() -> Self {
-        Self { min_memory_mb: 512, max_memory_mb: 4096, jvm_args: DEFAULT_JVM_ARGS.into() }
+        Self { min_memory_mb: 512, max_memory_mb: 4096, jvm_args: String::new() }
     }
 }
 
@@ -57,7 +58,13 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn load(app: &AppHandle) -> Result<StoredSettings, String> {
     match std::fs::read_to_string(settings_file(app)?) {
-        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+        Ok(text) => {
+            let mut stored: StoredSettings = serde_json::from_str(&text).unwrap_or_default();
+            if stored.java_defaults.jvm_args == OLD_DEFAULT_JVM_ARGS {
+                stored.java_defaults.jvm_args.clear();
+            }
+            Ok(stored)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(StoredSettings::default()),
         Err(e) => Err(err(e)),
     }

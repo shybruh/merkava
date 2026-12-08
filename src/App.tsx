@@ -272,7 +272,6 @@ export default function App() {
               />
             ) : (
               <InstancesPage
-                account={activeAccount}
                 instances={instances}
                 mcVersions={mcVersions}
                 canPlay={(i) => !busy && canLaunch(i)}

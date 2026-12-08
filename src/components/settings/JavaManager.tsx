@@ -97,8 +97,7 @@ export function JavaManager() {
           Java runtimes
         </CardTitle>
         <CardDescription>
-          When you hit Play, the right Java for that Minecraft version is picked automatically. If it's missing, Eclipse Temurin is
-          downloaded from Adoptium.
+          Missing versions are downloaded from Adoptium (Eclipse Temurin) on launch.
         </CardDescription>
         {available && (
           <CardAction>
@@ -112,7 +111,7 @@ export function JavaManager() {
 
       <CardContent className="space-y-5">
         {!available ? (
-          <p className="text-sm text-muted-foreground">Java management is only available in the desktop app.</p>
+          <p className="text-sm text-muted-foreground">Desktop app only.</p>
         ) : (
           <>
             <div className="divide-y rounded-lg border">
@@ -213,8 +212,7 @@ export function JavaManager() {
           <DialogHeader>
             <DialogTitle>Remove Java {toRemove?.version}?</DialogTitle>
             <DialogDescription>
-              This deletes the runtime folder from the launcher's data directory. It will be downloaded again automatically if an
-              instance needs it.
+              It's downloaded again if an instance needs it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

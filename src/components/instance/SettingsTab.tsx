@@ -54,7 +54,7 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
       <Card className="ring-destructive/30">
         <CardHeader>
           <CardTitle className="text-destructive">Delete {instance.kind === "server" ? "server" : "instance"}</CardTitle>
-          <CardDescription>Remove it from Merkava, and optionally delete its folder with all worlds, mods and configs.</CardDescription>
+          <CardDescription>Remove from Merkava, optionally deleting its folder.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button
@@ -78,8 +78,8 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
         title={`Delete ${instance.name}?`}
         description={
           deleteFiles
-            ? "The instance folder and everything in it will be permanently deleted. Backups stored by Merkava are deleted too."
-            : "The instance is removed from Merkava. Its folder stays on disk and nothing is deleted."
+            ? "Deletes the folder, its worlds and its backups. This can't be undone."
+            : "Removes it from the list. The folder stays on disk."
         }
         confirmLabel={deleteFiles ? "Delete permanently" : "Remove from Merkava"}
         destructive

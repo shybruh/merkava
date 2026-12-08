@@ -87,14 +87,17 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
 
         <div className="grid min-w-0 gap-4">
           <div className="grid gap-2">
-            <KindToggle value={kind} onChange={setKind} serverDisabled={!pack.serverSupport} />
-            {!pack.serverSupport && (
-              <p className="text-xs text-muted-foreground">This pack is client-only, so it can't be installed as a server.</p>
+            <KindToggle value={kind} onChange={setKind} />
+            {kind === "server" && !pack.serverSupport && (
+              <p className="flex items-start gap-1.5 text-xs text-amber-400">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                The author marks this pack as client-only. It may not run as a server.
+              </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="grid gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+            <div className="grid min-w-0 gap-2">
               <Label htmlFor="pack-name">Instance name</Label>
               <Input id="pack-name" placeholder={finalName} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
@@ -132,7 +135,7 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
           {cantLaunchYet && (
             <p className="flex items-start gap-1.5 text-xs text-amber-400">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-              Merkava can install this pack, but can't start Quilt servers yet.
+              Quilt servers can be installed but not started yet.
             </p>
           )}
 

@@ -1,91 +1,70 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Effect, EffectState, getCurrentWindow } from "@tauri-apps/api/window";
-import { toast } from "sonner";
 
+/** "glass" makes the window see-through with the Windows material (Mica or Acrylic) */
 export type Theme = "dark" | "glass";
-/** Native Windows window material shown behind the UI */
-export type WindowEffect = "none" | "mica" | "acrylic";
-
-export interface Appearance {
-  theme: Theme;
-  windowEffect: WindowEffect;
-}
 
 // Keep in sync with the inline script in index.html (it applies classes before first paint).
 export const APPEARANCE_STORAGE_KEY = "merkava:appearance";
-const DEFAULT_APPEARANCE: Appearance = { theme: "dark", windowEffect: "none" };
 
-function load(): Appearance {
+function load(): Theme {
   try {
-    const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
-    return raw ? { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) } : DEFAULT_APPEARANCE;
+    const saved = JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}");
+    // Older versions had a separate "transparent window" switch
+    return saved.theme === "glass" || (saved.windowEffect && saved.windowEffect !== "none") ? "glass" : "dark";
   } catch {
-    return DEFAULT_APPEARANCE;
+    return "dark";
   }
 }
 
-function applyClasses({ theme, windowEffect }: Appearance) {
-  const root = document.documentElement;
-  root.classList.add("dark");
-  root.classList.toggle("theme-glass", theme === "glass");
-  root.classList.toggle("window-transparent", windowEffect !== "none");
+/** Mica needs Windows 11; Windows 10 gets Acrylic. */
+async function windowsMaterial(): Promise<Effect> {
+  try {
+    // WebView2 reports platformVersion 13+ on Windows 11
+    const nav = navigator as Navigator & { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ platformVersion?: string }> } };
+    const info = await nav.userAgentData?.getHighEntropyValues(["platformVersion"]);
+    const major = Number(info?.platformVersion?.split(".")[0] ?? 0);
+    return major >= 13 ? Effect.Mica : Effect.Acrylic;
+  } catch {
+    return Effect.Mica;
+  }
 }
 
-async function applyWindowEffect(effect: WindowEffect) {
+async function applyWindowEffect(theme: Theme) {
   if (!isTauri()) return;
   const win = getCurrentWindow();
-  if (effect === "none") {
-    await win.clearEffects();
-    return;
+  if (theme !== "glass") return win.clearEffects();
+  const material = await windowsMaterial();
+  try {
+    await win.setEffects({ effects: [material], state: EffectState.Active });
+  } catch (e) {
+    if (material !== Effect.Mica) throw e;
+    await win.setEffects({ effects: [Effect.Acrylic], state: EffectState.Active });
   }
-  await win.setEffects({
-    effects: [effect === "mica" ? Effect.Mica : Effect.Acrylic],
-    state: EffectState.Active,
-  });
 }
 
-interface AppearanceContextValue extends Appearance {
-  /** Window effects only work inside the Tauri desktop window */
-  windowEffectsAvailable: boolean;
+interface AppearanceContextValue {
+  theme: Theme;
   setTheme: (theme: Theme) => void;
-  setWindowEffect: (effect: WindowEffect) => void;
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const [appearance, setAppearance] = useState<Appearance>(load);
-  const windowEffectsAvailable = isTauri();
+  const [theme, setTheme] = useState<Theme>(load);
 
   useEffect(() => {
-    applyClasses(appearance);
-    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance));
-  }, [appearance]);
+    const root = document.documentElement;
+    root.classList.add("dark");
+    root.classList.toggle("theme-glass", theme === "glass");
+    // The native material only exists in the desktop window; the browser preview keeps the colour backdrop
+    root.classList.toggle("window-transparent", theme === "glass" && isTauri());
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ theme }));
+    applyWindowEffect(theme).catch((e) => console.error("Couldn't apply the window material", e));
+  }, [theme]);
 
-  useEffect(() => {
-    applyWindowEffect(appearance.windowEffect).catch((err) => {
-      console.error("Failed to apply window effect", err);
-      toast.error(
-        appearance.windowEffect === "mica"
-          ? "Mica isn't supported here (Windows 11 only)."
-          : "Couldn't apply the window effect.",
-      );
-      setAppearance((a) => ({ ...a, windowEffect: "none" }));
-    });
-  }, [appearance.windowEffect]);
-
-  const setTheme = useCallback((theme: Theme) => setAppearance((a) => ({ ...a, theme })), []);
-  const setWindowEffect = useCallback(
-    (windowEffect: WindowEffect) => setAppearance((a) => ({ ...a, windowEffect })),
-    [],
-  );
-
-  return (
-    <AppearanceContext.Provider value={{ ...appearance, windowEffectsAvailable, setTheme, setWindowEffect }}>
-      {children}
-    </AppearanceContext.Provider>
-  );
+  return <AppearanceContext.Provider value={{ theme, setTheme }}>{children}</AppearanceContext.Provider>;
 }
 
 export function useAppearance() {

@@ -37,7 +37,7 @@ export function KindToggle({
           onClick={() => onChange(kind)}
           className={cn(
             "flex items-center gap-3 rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
-            value === kind ? "border-emerald-400/70 bg-emerald-400/10" : "hover:bg-muted/50",
+            value === kind ? "border-emerald-400/70 bg-emerald-400/10" : "bg-muted/30 hover:bg-muted/60",
           )}
         >
           <Icon className={cn("size-5", value === kind ? "text-emerald-400" : "text-muted-foreground")} />
@@ -94,7 +94,7 @@ export function LocationField({ path, customParent, onCustomParentChange }: Loca
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {customParent ? "Custom location for this instance." : "Default instances folder. You can change it in Settings."}
+        {customParent ? "Custom location" : "Default folder (set in Settings → Storage)"}
       </p>
     </div>
   );

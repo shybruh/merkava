@@ -72,9 +72,9 @@ export function AddModsDialog({ instance, onInstall }: AddModsDialogProps) {
         <DialogHeader>
           <DialogTitle>Add mods to {instance.name}</DialogTitle>
           <DialogDescription>
-            Showing {isServer && source === "modrinth" ? "server-compatible " : ""}mods for {loaderLabel[instance.loader]}{" "}
-            {instance.mcVersion}. Required libraries are added automatically.
-            {isServer && source === "curseforge" && " CurseForge doesn't say which mods are client-only, so check before adding."}
+            {loaderLabel[instance.loader]} {instance.mcVersion}{isServer && source === "modrinth" ? ", server-compatible" : ""}. Dependencies
+            are installed too.
+            {isServer && source === "curseforge" && " CurseForge doesn't mark client-only mods."}
           </DialogDescription>
         </DialogHeader>
 

@@ -60,82 +60,73 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
   }
 
   return (
-    <div className="space-y-6">
-      <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={onBack}>
-        <ArrowLeft className="size-4" />
-        Instances
-      </Button>
-
-      <section className="panel space-y-4 rounded-2xl p-5">
-        <div className="flex items-center gap-4">
-          <div className="grid size-14 shrink-0 place-items-center rounded-xl bg-white/10 ring-1 ring-white/10">
-            {isServer ? <Server className="size-7 text-sky-300" /> : <Boxes className="size-7 text-muted-foreground" />}
+    <div className="space-y-4">
+      <section className="panel space-y-3 rounded-2xl p-3 pr-4">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon-sm" aria-label="Back to instances" title="Back to instances" onClick={onBack}>
+            <ArrowLeft className="size-4" />
+          </Button>
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 ring-1 ring-white/10">
+            {isServer ? <Server className="size-5 text-sky-300" /> : <Boxes className="size-5 text-muted-foreground" />}
           </div>
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{instance.name}</h1>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              {isServer && <Badge className="bg-sky-500/20 text-sky-300">Server · port {instance.server?.port}</Badge>}
-              <Badge variant="secondary">Minecraft {instance.mcVersion}</Badge>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-heading text-lg leading-tight font-semibold tracking-tight">{instance.name}</h1>
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {isServer && <Badge className="bg-sky-500/20 text-sky-300">Port {instance.server?.port}</Badge>}
+              <Badge variant="secondary">{instance.mcVersion}</Badge>
               <Badge variant="outline">
                 {loaderLabel[instance.loader]}
                 {instance.loaderVersion && ` ${instance.loaderVersion}`}
               </Badge>
               {instance.modpack && (
-                <Badge variant="outline">
+                <Badge variant="outline" className="max-w-56 truncate">
                   {instance.modpack.title} {instance.modpack.version}
                 </Badge>
               )}
-              <span className="ml-1">
+              <span className="ml-0.5 whitespace-nowrap">
                 {instance.lastPlayed
-                  ? `Last ${isServer ? "started" : "played"} ${formatRelative(instance.lastPlayed).toLowerCase()}`
+                  ? `${isServer ? "Started" : "Played"} ${formatRelative(instance.lastPlayed).toLowerCase()}`
                   : isServer
                     ? "Never started"
                     : "Never played"}
               </span>
             </div>
-            <div className="flex items-center gap-1">
-              <code className="truncate text-xs text-muted-foreground" title={instance.path}>
-                {instance.path}
-              </code>
-              <Button variant="ghost" size="icon-xs" aria-label="Open folder" onClick={openFolder} disabled={!isTauri()}>
-                <FolderOpen className="size-3.5" />
-              </Button>
-            </div>
           </div>
+          <Button variant="ghost" size="icon-sm" aria-label="Open folder" title={instance.path} onClick={openFolder} disabled={!isTauri()}>
+            <FolderOpen className="size-4" />
+          </Button>
           {running ? (
             <Button
-              size="lg"
               variant="destructive"
-              className="h-11 min-w-36 rounded-xl font-semibold"
+              className="h-9 min-w-28 rounded-lg font-semibold"
               onClick={() => {
                 onStop(stopRequested);
                 setStopRequested(true);
               }}
             >
-              <Square className="size-4 fill-current" />
+              <Square className="size-3.5 fill-current" />
               {isServer && stopRequested ? "Force stop" : "Stop"}
             </Button>
           ) : (
-          <Button
-            size="lg"
-            className="h-11 min-w-36 rounded-xl bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-lg shadow-emerald-500/30 hover:from-emerald-300 hover:to-emerald-500"
-            disabled={playBlocked}
-            onClick={onPlay}
-          >
-            {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4 fill-current" />}
-            {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start server" : "Play"}
-          </Button>
+            <Button
+              className="h-9 min-w-28 rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500"
+              disabled={playBlocked}
+              onClick={onPlay}
+            >
+              {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
+              {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
+            </Button>
           )}
         </div>
 
         {(installing || launch) && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 px-1">
             <p className="text-xs text-muted-foreground">{installing?.message ?? launch?.message}</p>
             <Progress value={installing?.progress ?? launch?.progress ?? 0} />
           </div>
         )}
         {needsEula && !installing && (
-          <p className="text-xs text-amber-400">
+          <p className="px-1 text-xs text-amber-400">
             Accept the Minecraft EULA in the{" "}
             <button type="button" className="underline underline-offset-2" onClick={() => setTab("server")}>
               Server tab
@@ -154,7 +145,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
           <TabsTrigger value="backups">Backups</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
-        <div className="pt-4">
+        <div className="pt-3">
           <TabsContent value="mods">
             <ModsTab instance={instance} onChange={onChange} locked={running} />
           </TabsContent>
@@ -166,7 +157,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
           </TabsContent>
           {isServer && (
             <TabsContent value="server">
-              <ServerTab instance={instance} others={instances} onChange={onChange} />
+              <ServerTab instance={instance} others={instances} running={running} onChange={onChange} />
             </TabsContent>
           )}
           <TabsContent value="backups">

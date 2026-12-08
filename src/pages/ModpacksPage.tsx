@@ -50,11 +50,13 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
   }, [source, debounced]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Stays on top while the results scroll, so search is always in reach */}
+      <div className="sticky top-0 z-10 -mx-5 -mt-4 space-y-4 bg-background/70 px-5 pt-4 pb-3 backdrop-blur-xl [.window-transparent_&]:bg-black/30">
       <div className="flex items-center gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Modpacks</h1>
-          <p className="text-sm text-muted-foreground">Install a pack as a new game or server instance.</p>
+          <p className="text-sm text-muted-foreground">Install a pack as a game or a server.</p>
         </div>
         <Tabs value={source} onValueChange={(v) => setSource(v as ModSource)} className="ml-auto">
           <TabsList>
@@ -68,6 +70,7 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input className="h-10 pl-9" placeholder={`Search ${sourceName[source]} modpacks…`} value={query} onChange={(e) => setQuery(e.target.value)} />
         {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+      </div>
       </div>
 
       {error ? (

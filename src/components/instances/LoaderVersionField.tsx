@@ -87,11 +87,11 @@ export function LoaderVersionField({ state, mcVersion, kind }: { state: LoaderVe
       {loader === "quilt" && kind === "server" && (
         <p className="flex items-center gap-1.5 text-xs text-amber-400">
           <TriangleAlert className="size-3.5" />
-          Merkava can't start Quilt servers yet. Fabric servers work.
+          Quilt servers can't be started yet. Use Fabric.
         </p>
       )}
       {(loader === "forge" || loader === "neoforge") && (
-        <p className="text-xs text-muted-foreground">The first start installs {loaderLabel[loader]}, which takes a minute.</p>
+        <p className="text-xs text-muted-foreground">{loaderLabel[loader]} installs on first start (about a minute).</p>
       )}
     </>
   );

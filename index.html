@@ -9,8 +9,9 @@
       try {
         var a = JSON.parse(localStorage.getItem("merkava:appearance") || "{}");
         var c = document.documentElement.classList;
-        if (a.theme === "glass") c.add("theme-glass");
-        if (a.windowEffect && a.windowEffect !== "none") c.add("window-transparent");
+        var glass = a.theme === "glass" || (a.windowEffect && a.windowEffect !== "none");
+        if (glass) c.add("theme-glass");
+        if (glass && window.__TAURI_INTERNALS__) c.add("window-transparent");
       } catch (e) {}
     </script>
   </head>

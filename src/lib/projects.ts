@@ -70,6 +70,9 @@ export const setModEnabled = (instanceId: string, modId: string, enabled: boolea
 
 export const removeMod = (instanceId: string, modId: string) => invoke<InstalledMod[]>("mod_remove", { id: instanceId, modId });
 
+/** Re-reads mods/ so jars added or deleted by hand show up. */
+export const refreshMods = (instanceId: string) => invoke<InstalledMod[]>("mods_refresh", { id: instanceId });
+
 /** A pack file whose author only allows downloads from the CurseForge website */
 export interface BlockedFile {
   title: string;

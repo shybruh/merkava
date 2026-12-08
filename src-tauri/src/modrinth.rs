@@ -447,6 +447,59 @@ pub fn mod_remove(app: AppHandle, id: String, mod_id: String) -> Result<Vec<ModE
     Ok(mods_of(&meta))
 }
 
+/// Match the mod list to the jars in mods/: jars added by hand appear, deleted ones go away, and a
+/// jar renamed to or from `.disabled` outside Merkava flips its switch.
+#[tauri::command]
+pub fn mods_refresh(app: AppHandle, id: String) -> Result<Vec<ModEntry>, String> {
+    let (_, meta) = instances::modify_meta(&app, &id, |meta, dir| {
+        let files = match std::fs::read_dir(dir.join("mods")) {
+            Ok(entries) => entries
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("Couldn't read the mods folder: {e}")),
+        };
+        let mods = sync_mods(mods_of(meta), &files);
+        set_mods(meta, &mods);
+        Ok(())
+    })?;
+    Ok(mods_of(&meta))
+}
+
+/// `files` are the names in mods/. Entries without a file name are kept as they are.
+fn sync_mods(existing: Vec<ModEntry>, files: &[String]) -> Vec<ModEntry> {
+    let jars: HashSet<&str> = files.iter().filter_map(|f| f.strip_suffix(".jar").map(|_| f.as_str())).collect();
+    let disabled: HashSet<&str> = files.iter().filter_map(|f| f.strip_suffix(".disabled")).filter(|f| f.ends_with(".jar")).collect();
+    let mut known = HashSet::new();
+    let mut mods: Vec<ModEntry> = existing
+        .into_iter()
+        .filter_map(|mut m| {
+            let Some(name) = m.file_name.clone() else { return Some(m) };
+            known.insert(name.clone());
+            if jars.contains(name.as_str()) {
+                m.enabled = true;
+            } else if disabled.contains(name.as_str()) {
+                m.enabled = false;
+            } else {
+                return None;
+            }
+            Some(m)
+        })
+        .collect();
+    let mut added: Vec<&str> = jars.iter().chain(disabled.iter()).copied().filter(|f| !known.contains(*f)).collect();
+    added.sort();
+    added.dedup();
+    for jar in added {
+        let mut entry = local_mod(jar);
+        entry.enabled = jars.contains(jar);
+        mods.push(entry);
+    }
+    mods.sort_by_key(|m| m.title.to_lowercase());
+    mods
+}
+
 // ---------- modpacks ----------
 
 #[derive(Deserialize)]
@@ -671,6 +724,18 @@ pub(crate) fn local_mod(jar: &str) -> ModEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_follows_the_mods_folder() {
+        let mut gone = local_mod("gone.jar");
+        gone.title = "Gone".into();
+        let mut sodium = local_mod("sodium.jar");
+        sodium.id = "AANobbMI".into();
+        let files = ["sodium.jar.disabled", "extra.jar", "notes.txt"].map(String::from);
+        let mods = sync_mods(vec![gone, sodium], &files);
+        let summary: Vec<_> = mods.iter().map(|m| (m.id.as_str(), m.enabled)).collect();
+        assert_eq!(summary, [("local:extra.jar", true), ("AANobbMI", false)]);
+    }
 
     #[test]
     fn paths_must_stay_inside() {

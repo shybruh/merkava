@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
-import { CLIENT_JVM_FLAGS, SERVER_JVM_FLAGS, formatMemory, memoryFlagsIn } from "@/lib/instance-defaults";
+import { formatMemory, memoryFlagsIn } from "@/lib/instance-defaults";
 
 const MIN_MB = 512;
 const MAX_MB = 32768;
@@ -79,7 +79,7 @@ export function MemoryFields({ minMb, maxMb, onChange, disabled }: MemoryFieldsP
       {draft.max > 16384 && (
         <p className="flex items-center gap-1.5 text-xs text-amber-400">
           <TriangleAlert className="size-3.5" />
-          More than 16 GB rarely helps and can cause long garbage-collection pauses.
+          Over 16 GB rarely helps and can cause long GC pauses.
         </p>
       )}
     </div>
@@ -90,12 +90,10 @@ interface JvmArgsFieldProps {
   value: string;
   onChange: (args: string) => void;
   disabled?: boolean;
-  /** Which recommended preset to offer first */
-  kind?: "client" | "server";
 }
 
 /** Edits locally and commits on blur so typing doesn't spam saves. */
-export function JvmArgsField({ value, onChange, disabled, kind = "client" }: JvmArgsFieldProps) {
+export function JvmArgsField({ value, onChange, disabled }: JvmArgsFieldProps) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const clashing = memoryFlagsIn(draft);
@@ -110,14 +108,9 @@ export function JvmArgsField({ value, onChange, disabled, kind = "client" }: Jvm
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <Label htmlFor="jvm-args">JVM arguments</Label>
-        <div className="flex gap-1">
-          <Button variant="ghost" size="xs" disabled={disabled} onClick={() => commit(kind === "server" ? SERVER_JVM_FLAGS : CLIENT_JVM_FLAGS)}>
-            {kind === "server" ? "Use Aikar's flags" : "Use recommended"}
-          </Button>
-          <Button variant="ghost" size="xs" disabled={disabled} onClick={() => commit("")}>
-            Clear
-          </Button>
-        </div>
+        <Button variant="ghost" size="xs" disabled={disabled || !draft} onClick={() => commit("")}>
+          Clear
+        </Button>
       </div>
       <Textarea
         id="jvm-args"
@@ -127,16 +120,16 @@ export function JvmArgsField({ value, onChange, disabled, kind = "client" }: Jvm
         onBlur={() => commit(draft)}
         spellCheck={false}
         rows={3}
-        placeholder="-XX:+UseG1GC …"
+        placeholder="None"
         className="font-mono text-xs"
       />
       {clashing.length > 0 ? (
         <p className="flex items-center gap-1.5 text-xs text-amber-400">
           <TriangleAlert className="size-3.5" />
-          {clashing.join(" ")} will be ignored. Memory is set with the sliders above.
+          {clashing.join(" ")} is ignored. Use the memory sliders.
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">Passed to Java before the game starts. Applied on next launch.</p>
+        <p className="text-xs text-muted-foreground">Applied on next launch.</p>
       )}
     </div>
   );

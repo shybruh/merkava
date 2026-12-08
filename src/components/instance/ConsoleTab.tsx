@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { ArrowDown, Copy, CornerDownLeft } from "lucide-react";
+import { ArrowDown, Copy, CornerDownLeft, Eraser } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,7 +65,27 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className={cn("size-2 rounded-full", running ? "bg-emerald-400" : "bg-muted-foreground/40")} />
+        {running ? "Running" : "Stopped"}
+        {lines.length > 0 && <span className="tabular-nums">· {lines.length} lines</span>}
+        <div className="ml-auto flex gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={lines.length === 0}
+            onClick={() => navigator.clipboard.writeText(lines.join("\n")).then(() => toast("Copied"))}
+          >
+            <Copy className="size-3.5" />
+            Copy
+          </Button>
+          <Button variant="ghost" size="xs" disabled={lines.length === 0} onClick={() => setLines([])}>
+            <Eraser className="size-3.5" />
+            Clear
+          </Button>
+        </div>
+      </div>
       <div className="relative">
         <div
           ref={scroller}
@@ -73,12 +93,13 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
             const el = e.currentTarget;
             setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
           }}
-          className="h-[420px] overflow-auto rounded-xl border bg-black/60 p-3 font-mono text-[11.5px] leading-relaxed"
+          className={cn(
+            "overflow-x-hidden overflow-y-auto rounded-xl border bg-black/60 px-3 py-2 font-mono text-[11.5px] leading-relaxed select-text",
+            isServer ? "h-[max(18rem,calc(100vh-21rem))]" : "h-[max(18rem,calc(100vh-18.5rem))]",
+          )}
         >
           {lines.length === 0 ? (
-            <p className="text-muted-foreground">
-              {running ? "Waiting for output…" : `Nothing yet. ${isServer ? "Start the server" : "Play"} to see its output here.`}
-            </p>
+            <p className="text-muted-foreground">{running ? "Waiting for output…" : "No output yet."}</p>
           ) : (
             lines.map((line, i) => (
               <div key={i} className={cn("break-all whitespace-pre-wrap", lineColor(line))}>
@@ -87,19 +108,8 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
             ))
           )}
         </div>
-        <div className="absolute top-2 right-2 flex gap-1">
-          <Button
-            variant="secondary"
-            size="icon-xs"
-            aria-label="Copy output"
-            disabled={lines.length === 0}
-            onClick={() => navigator.clipboard.writeText(lines.join("\n")).then(() => toast("Copied output"))}
-          >
-            <Copy className="size-3.5" />
-          </Button>
-        </div>
         {!following && (
-          <Button size="xs" variant="secondary" className="absolute right-3 bottom-3" onClick={() => setFollowing(true)}>
+          <Button size="xs" variant="secondary" className="absolute right-4 bottom-3 shadow-lg" onClick={() => setFollowing(true)}>
             <ArrowDown className="size-3.5" />
             Latest
           </Button>
@@ -116,7 +126,7 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
         >
           <Input
             className="font-mono text-xs"
-            placeholder={running ? "Type a command, e.g. op Steve or say hello" : "Start the server to type commands"}
+            placeholder={running ? "Command, e.g. op Steve" : "Start the server to send commands"}
             disabled={!running}
             value={command}
             onChange={(e) => setCommand(e.target.value)}

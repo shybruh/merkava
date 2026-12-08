@@ -257,6 +257,110 @@ fn escape_property(value: &str) -> String {
     out
 }
 
+/// Undo `.properties` escaping (`\uXXXX`, `\=`, `\:` …) so values show as typed.
+fn unescape_property(value: &str) -> String {
+    let mut out = String::new();
+    let mut units: Vec<u16> = Vec::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.clone().next() == Some('u') {
+            let hex: String = chars.clone().skip(1).take(4).collect();
+            if let (4, Ok(unit)) = (hex.len(), u16::from_str_radix(&hex, 16)) {
+                units.push(unit);
+                chars.nth(4);
+                continue;
+            }
+        }
+        if !units.is_empty() {
+            out.push_str(&String::from_utf16_lossy(&units));
+            units.clear();
+        }
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => out.push(other),
+                None => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.push_str(&String::from_utf16_lossy(&units));
+    out
+}
+
+/// `key=value` pairs of a `.properties` file, in file order (comments and blank lines skipped).
+fn parse_properties(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .map(str::trim_start)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!'))
+        .map(|l| match l.split_once(['=', ':']) {
+            Some((k, v)) => (k.trim().to_string(), unescape_property(v.trim_start())),
+            None => (l.trim().to_string(), String::new()),
+        })
+        .collect()
+}
+
+/// Copy the keys Merkava shows in its own fields from `server.properties` values.
+fn sync_server_settings(server: &mut ServerSettings, values: &[(String, String)]) {
+    for (k, v) in values {
+        match k.as_str() {
+            "server-port" => server.port = v.parse().ok().filter(|p| *p >= 1024).unwrap_or(server.port),
+            "max-players" => server.max_players = v.parse().unwrap_or(server.max_players),
+            "motd" => server.motd = v.clone(),
+            "online-mode" => server.online_mode = v == "true",
+            "pvp" => server.pvp = v == "true",
+            "difficulty" if ["peaceful", "easy", "normal", "hard"].contains(&v.as_str()) => server.difficulty = v.clone(),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Property {
+    key: String,
+    value: String,
+}
+
+/// Every key in the server's `server.properties`. Before the first start the file only has
+/// the keys Merkava writes; the server adds the rest.
+#[tauri::command]
+pub fn server_properties(app: AppHandle, id: String) -> Result<Vec<Property>, String> {
+    let dir = instance_path(&app, &id)?;
+    let text = match std::fs::read_to_string(dir.join("server.properties")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Couldn't read server.properties: {e}")),
+    };
+    Ok(parse_properties(&text).into_iter().map(|(key, value)| Property { key, value }).collect())
+}
+
+/// Write changed `server.properties` values (other lines and comments are kept), and keep
+/// the instance's own server settings in step with them.
+#[tauri::command]
+pub fn server_properties_save(app: AppHandle, id: String, values: Vec<(String, String)>) -> Result<InstanceView, String> {
+    for (k, v) in &values {
+        if k.is_empty() || k.contains(['=', ':', '#']) || k.chars().any(char::is_whitespace) {
+            return Err(format!("{k:?} isn't a valid property name"));
+        }
+        if k == "server-port" && !v.parse::<u16>().is_ok_and(|p| p >= 1024) {
+            return Err("Use a port between 1024 and 65535".into());
+        }
+    }
+    let _guard = META_LOCK.lock().map_err(err)?;
+    let dir = instance_path(&app, &id)?;
+    let mut meta = read_meta(&dir)?;
+    let server = meta.server.as_mut().ok_or("Only servers have server.properties")?;
+    sync_server_settings(server, &values);
+    let file = dir.join("server.properties");
+    let existing = std::fs::read_to_string(&file).unwrap_or_default();
+    let escaped: Vec<(&str, String)> = values.iter().map(|(k, v)| (k.as_str(), escape_property(v))).collect();
+    std::fs::write(&file, merge_properties(&existing, &escaped)).map_err(err)?;
+    write_meta(&dir, &meta)?;
+    view(&app, meta, &dir)
+}
+
 /// Create the folder and its files. Fails if the folder exists and has anything in it.
 fn create_on_disk(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
     if !dir.is_absolute() {
@@ -478,6 +582,16 @@ mod tests {
         // A folder with files in it is never reused
         assert!(create_on_disk(&dir, &meta).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn properties_round_trip() {
+        let text = "#comment\nmotd=Caf\\u00e9 \\ud83d\\ude00\nwhite-list=false\nlevel-seed=\n";
+        let parsed = parse_properties(text);
+        assert_eq!(parsed[0], ("motd".to_string(), "Café 😀".to_string()));
+        assert_eq!(parsed[1], ("white-list".to_string(), "false".to_string()));
+        assert_eq!(parsed[2], ("level-seed".to_string(), String::new()));
+        assert_eq!(unescape_property(&escape_property("Café 😀 a\\b")), "Café 😀 a\\b");
     }
 
     #[test]

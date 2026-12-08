@@ -1,14 +1,15 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { useAppearance } from "@/lib/appearance";
 
 /**
  * Colourful blurred blobs that sit behind every glass surface.
- * Only shown in the Glass theme, and hidden when a native window effect
- * (Mica/Acrylic) is on so the real window material shows through.
+ * Only used by the Glass theme in the browser preview: the desktop app shows
+ * the real Windows material (Mica/Acrylic) instead.
  * Pure CSS (transform-only animation) so it stays cheap in WebView2.
  */
 export function Backdrop() {
-  const { theme, windowEffect } = useAppearance();
-  if (theme !== "glass" || windowEffect !== "none") return null;
+  const { theme } = useAppearance();
+  if (theme !== "glass" || isTauri()) return null;
 
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[oklch(0.14_0.03_275)]">

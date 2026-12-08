@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ServerProperties } from "@/components/instance/ServerProperties";
 import { EulaField } from "@/components/instances/fields";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,30 +19,26 @@ const difficulties = [
 interface ServerTabProps {
   instance: Instance;
   others: Instance[];
+  running: boolean;
   onChange: (instance: Instance) => void;
 }
 
-export function ServerTab({ instance, others, onChange }: ServerTabProps) {
+export function ServerTab({ instance, others, running, onChange }: ServerTabProps) {
   const server = instance.server!;
   const update = (patch: Partial<ServerSettings>) => onChange({ ...instance, server: { ...server, ...patch } });
   const portClash = others.find((i) => i.id !== instance.id && i.server?.port === server.port);
 
   return (
     <div className="space-y-4">
-      {!server.eulaAccepted && (
-        <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm">
-          The server can't start until the Minecraft EULA is accepted.
-        </div>
-      )}
-      <EulaField checked={server.eulaAccepted} onChange={(eulaAccepted) => update({ eulaAccepted })} />
+      {!server.eulaAccepted && <EulaField checked={server.eulaAccepted} onChange={(eulaAccepted) => update({ eulaAccepted })} />}
 
       <Card>
         <CardHeader>
-          <CardTitle>server.properties</CardTitle>
-          <CardDescription>Written to the server folder the next time it starts.</CardDescription>
+          <CardTitle>Basics</CardTitle>
+          <CardDescription>{running ? "Restart the server to apply changes." : "Applied on next start."}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
             <NumberField
               id="port"
               label="Port"
@@ -60,7 +57,7 @@ export function ServerTab({ instance, others, onChange }: ServerTabProps) {
               onCommit={(maxPlayers) => update({ maxPlayers })}
             />
           </div>
-          <TextField id="motd" label="MOTD (server list message)" value={server.motd} onCommit={(motd) => update({ motd })} />
+          <TextField id="motd" label="MOTD" value={server.motd} onCommit={(motd) => update({ motd })} />
           <div className="grid gap-2">
             <Label>Difficulty</Label>
             <Select items={difficulties} value={server.difficulty} onValueChange={(v) => v && update({ difficulty: v as ServerSettings["difficulty"] })}>
@@ -80,13 +77,16 @@ export function ServerTab({ instance, others, onChange }: ServerTabProps) {
           <ToggleRow
             id="online-mode"
             label="Online mode"
-            description="Only players with a real Microsoft account can join. Turn off only for LAN/testing."
+            description="Only Microsoft accounts can join. Offline accounts need this off."
             checked={server.onlineMode}
             onChange={(onlineMode) => update({ onlineMode })}
           />
           <ToggleRow id="pvp" label="PvP" description="Players can damage each other." checked={server.pvp} onChange={(pvp) => update({ pvp })} />
         </CardContent>
       </Card>
+
+      <ServerProperties instance={instance} running={running} />
+
     </div>
   );
 }
