@@ -69,10 +69,7 @@ pub struct JavaState {
 
 impl JavaState {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("Merkava/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("failed to build HTTP client");
+        let client = crate::minecraft::http_client();
         Self {
             client,
             installing: Mutex::new(HashSet::new()),

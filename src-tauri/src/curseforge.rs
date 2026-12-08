@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
@@ -418,55 +419,92 @@ pub async fn curseforge_mod_install(app: AppHandle, state: State<'_, JavaState>,
     let mc = mr::text(&meta, "mcVersion").to_string();
     let current = mr::mods_of(&meta);
     let titles_installed = mr::installed_titles(&current);
-    let mut seen: HashSet<String> = current.into_iter().map(|m| m.id).collect();
+    let seen: HashSet<String> = current.into_iter().map(|m| m.id).collect();
     if seen.contains(&project_id) {
         return Err("That mod is already installed".into());
     }
-
-    let mut queue = vec![(number(&project_id)?, true)];
-    let mut added: Vec<ModEntry> = Vec::new();
-    let mut warnings = Vec::new();
-    while let Some((mod_id, is_root)) = queue.pop() {
-        if !seen.insert(mod_id.to_string()) {
-            continue;
-        }
-        let info = mods_by_id(client, &[mod_id]).await?.remove(&mod_id);
-        let title = info.as_ref().map(|m| m.name.clone()).unwrap_or_else(|| format!("CurseForge #{mod_id}"));
-        if !is_root && titles_installed.contains(&title.trim().to_lowercase()) {
-            continue; // already there, from Modrinth
-        }
-        let Some(file) = newest_file(client, mod_id, &loaders, &mc).await? else {
-            if is_root {
-                return Err(format!("No version of it works with {loader} {mc}"));
-            }
-            warnings.push(format!("{title} (required) has no build for {loader} {mc}"));
-            continue;
-        };
-        let Some(url) = file.download_url.clone() else {
-            let page = format!("{}/files/{}", website(info.as_ref()), file.id);
-            if is_root {
-                return Err(format!("{title}'s author only allows downloads from the CurseForge website: {page}"));
-            }
-            warnings.push(format!("{title} (required) has to be downloaded from {page} into the mods folder"));
-            continue;
-        };
-        if !mr::file_name_ok(&file.file_name) {
-            return Err(format!("Unsafe file name {:?}", file.file_name));
-        }
-        minecraft::download_one(client, &Download { url, path: dir.join("mods").join(&file.file_name), sha1: sha1_of(&file), size: file.file_length }).await?;
-        added.push(ModEntry {
-            id: mod_id.to_string(),
-            source: "curseforge".into(),
-            title,
-            version: file.display_name.clone(),
-            enabled: true,
-            file_name: Some(file.file_name.clone()),
-            version_id: Some(file.id.to_string()),
-            pack: false,
-        });
-        queue.extend(file.dependencies.iter().filter(|d| d.relation_type == REQUIRED).map(|d| (d.mod_id, false)));
-    }
+    let (added, downloads, warnings) = resolve_mod(client, number(&project_id)?, &loaders, &mc, &loader, seen, &titles_installed, &dir).await?;
+    minecraft::download_all(client, downloads).await?;
     mr::record_mods(&app, &id, added, warnings)
+}
+
+/// A mod plus the required dependencies the instance doesn't have yet: what to record, what to
+/// download, and warnings for dependencies that can't be had.
+#[allow(clippy::too_many_arguments)]
+async fn resolve_mod(
+    client: &reqwest::Client,
+    project_id: u64,
+    loaders: &[&'static str],
+    mc: &str,
+    loader: &str,
+    mut seen: HashSet<String>,
+    titles_installed: &HashSet<String>,
+    dir: &Path,
+) -> Result<(Vec<ModEntry>, Vec<Download>, Vec<String>), String> {
+    let (loaders, mc) = (loaders.to_vec(), mc.to_string());
+    // Resolve the whole dependency tree a level at a time (one bulk lookup for the names, the
+    // file lookups together), then download every file at once.
+    let mut level = vec![project_id];
+    let mut is_root = true;
+    let mut added: Vec<ModEntry> = Vec::new();
+    let mut downloads: Vec<Download> = Vec::new();
+    let mut warnings = Vec::new();
+    while !level.is_empty() {
+        level.retain(|m| seen.insert(m.to_string()));
+        if level.is_empty() {
+            break;
+        }
+        let mut infos = mods_by_id(client, &level).await?;
+        let lookups: Vec<_> = level
+            .iter()
+            .map(|&mod_id| {
+                let (client, loaders, mc) = (client.clone(), loaders.clone(), mc.clone());
+                async move { (mod_id, newest_file(&client, mod_id, &loaders, &mc).await) }
+            })
+            .collect();
+        let found: Vec<(u64, Result<Option<CfFile>, String>)> = futures_util::stream::iter(lookups).buffered(8).collect().await;
+        let mut next = Vec::new();
+        for (mod_id, file) in found {
+            let info = infos.remove(&mod_id);
+            let title = info.as_ref().map(|m| m.name.clone()).unwrap_or_else(|| format!("CurseForge #{mod_id}"));
+            if !is_root && titles_installed.contains(&title.trim().to_lowercase()) {
+                continue; // already there, from Modrinth
+            }
+            let Some(file) = file? else {
+                if is_root {
+                    return Err(format!("No version of it works with {loader} {mc}"));
+                }
+                warnings.push(format!("{title} (required) has no build for {loader} {mc}"));
+                continue;
+            };
+            let Some(url) = file.download_url.clone() else {
+                let page = format!("{}/files/{}", website(info.as_ref()), file.id);
+                if is_root {
+                    return Err(format!("{title}'s author only allows downloads from the CurseForge website: {page}"));
+                }
+                warnings.push(format!("{title} (required) has to be downloaded from {page} into the mods folder"));
+                continue;
+            };
+            if !mr::file_name_ok(&file.file_name) {
+                return Err(format!("Unsafe file name {:?}", file.file_name));
+            }
+            downloads.push(Download { url, path: dir.join("mods").join(&file.file_name), sha1: sha1_of(&file), size: file.file_length });
+            added.push(ModEntry {
+                id: mod_id.to_string(),
+                source: "curseforge".into(),
+                title,
+                version: file.display_name.clone(),
+                enabled: true,
+                file_name: Some(file.file_name.clone()),
+                version_id: Some(file.id.to_string()),
+                pack: false,
+            });
+            next.extend(file.dependencies.iter().filter(|d| d.relation_type == REQUIRED).map(|d| d.mod_id));
+        }
+        level = next;
+        is_root = false;
+    }
+    Ok((added, downloads, warnings))
 }
 
 // ---------- modpacks ----------
@@ -475,6 +513,8 @@ pub async fn curseforge_mod_install(app: AppHandle, state: State<'_, JavaState>,
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     minecraft: ManifestMinecraft,
+    #[serde(default)]
+    version: Option<String>,
     #[serde(default)]
     files: Vec<ManifestFile>,
     #[serde(default)]
@@ -524,8 +564,8 @@ pub struct BlockedFile {
 
 #[derive(Serialize)]
 pub struct PackInstallResult {
-    instance: InstanceView,
-    blocked: Vec<BlockedFile>,
+    pub(crate) instance: InstanceView,
+    pub(crate) blocked: Vec<BlockedFile>,
 }
 
 /// (loader, loader version) from a manifest's `modLoaders`, e.g. "fabric-0.16.5"
@@ -567,7 +607,45 @@ pub(crate) async fn install_pack(
     let url = pack_file.download_url.clone().ok_or("This modpack can only be downloaded from the CurseForge website")?;
     let pack_path = cache.join(format!("curseforge-{file_id}.zip"));
     minecraft::download_one(client, &Download { url, path: pack_path.clone(), sha1: sha1_of(&pack_file), size: pack_file.file_length }).await?;
+    let result = install_archive(client, &dir, kind, &pack_path, update, progress).await;
+    let _ = std::fs::remove_file(&pack_path);
+    let (mut pack, blocked) = result?;
+    pack.version = pack_file.display_name;
+    pack.version_id = file_id.to_string();
+    Ok((pack, blocked))
+}
 
+#[derive(Deserialize)]
+struct ManifestHeader {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+    minecraft: ManifestMinecraft,
+}
+
+/// What a local CurseForge pack zip says about itself (`None`: it isn't one)
+pub(crate) fn read_pack_header(path: &Path) -> Result<Option<mr::PackFileInfo>, String> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).map_err(err)?).map_err(|e| format!("Not a zip file: {e}"))?;
+    let Ok(mut entry) = archive.by_name("manifest.json") else { return Ok(None) };
+    let mut text = String::new();
+    entry.read_to_string(&mut text).map_err(err)?;
+    let Ok(header) = serde_json::from_str::<ManifestHeader>(&text) else { return Ok(None) };
+    let (loader, _) = pack_loader(&header.minecraft.mod_loaders)?;
+    Ok(Some(mr::PackFileInfo { format: "curseforge", name: header.name, version: header.version, mc_version: header.minecraft.version, loader }))
+}
+
+/// Install a CurseForge pack zip that's already on disk. The returned pack's version fields are the
+/// manifest's; the caller sets them when it knows the CurseForge file.
+pub(crate) async fn install_archive(
+    client: &reqwest::Client,
+    dir: &Path,
+    kind: Kind,
+    pack_path: &Path,
+    update: bool,
+    progress: impl Fn(String, f64) + Send + Sync + 'static,
+) -> Result<(InstalledPack, Vec<BlockedFile>), String> {
+    let dir = dir.to_path_buf();
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&pack_path).map_err(err)?).map_err(|e| format!("The modpack file is damaged: {e}"))?;
     let manifest: Manifest = {
         let mut entry = archive.by_name("manifest.json").map_err(|_| "Not a CurseForge modpack (no manifest.json)")?;
@@ -634,9 +712,10 @@ pub(crate) async fn install_pack(
             });
         }
     }
+    let started = std::time::Instant::now();
     minecraft::download_missing(client, plan, |done, total, bytes, total_bytes| {
         let percent = if total_bytes > 0 { 5.0 + bytes as f64 / total_bytes as f64 * 87.0 } else { 5.0 };
-        progress(format!("Downloading mods ({done}/{total})…"), percent);
+        progress(format!("Downloading mods ({done}/{total}{})…", minecraft::speed_text(started, bytes)), percent);
     })
     .await?;
 
@@ -644,7 +723,6 @@ pub(crate) async fn install_pack(
     let prefix = format!("{}/", manifest.overrides.as_deref().unwrap_or("overrides").trim_matches('/'));
     let dir2 = dir.clone();
     let override_jars = tauri::async_runtime::spawn_blocking(move || mr::extract_overrides(&mut archive, &[prefix.as_str()], &dir2, update)).await.map_err(err)??;
-    let _ = std::fs::remove_file(&pack_path);
 
     let listed: HashSet<String> = mods.iter().filter_map(|m: &ModEntry| m.file_name.clone()).collect();
     mods.extend(override_jars.iter().filter(|j| !listed.contains(*j)).map(|j| mr::local_mod(j)));
@@ -654,7 +732,7 @@ pub(crate) async fn install_pack(
         m.pack = true;
     }
 
-    let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: pack_file.display_name, version_id: file_id.to_string(), mods };
+    let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: manifest.version.unwrap_or_default(), version_id: String::new(), mods };
     Ok((pack, blocked))
 }
 
@@ -670,7 +748,6 @@ pub(crate) async fn file_dates(client: &reqwest::Client, ids: &[u64]) -> Result<
 
 /// For each (project, installed file id), a newer downloadable file for this loader and Minecraft version.
 pub(crate) async fn newer_mods(client: &reqwest::Client, mods: &[(u64, u64)], loaders: &[&str], mc: &str) -> Result<HashMap<u64, crate::updates::Candidate>, String> {
-    use futures_util::StreamExt;
     let mut out = HashMap::new();
     if mods.is_empty() {
         return Ok(out);
@@ -809,6 +886,28 @@ mod tests {
             let file = newest_file(&client, 238222, &["quilt", "fabric"], "1.20.1").await.unwrap().unwrap();
             println!("jei -> {} ({:?})", file.file_name, file.game_versions);
             assert!(file.file_name.contains("fabric"));
+        });
+    }
+
+    /// Live: JEI for Fabric 26.3 pulls in its required library, and everything lands in mods/.
+    #[test]
+    #[ignore]
+    fn live_mod_with_dependencies() {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = client();
+            let dir = std::env::temp_dir().join("merkava-cf-deps");
+            let _ = std::fs::remove_dir_all(&dir);
+            let start = std::time::Instant::now();
+            let (added, downloads, warnings) = resolve_mod(&client, 238222, &["fabric"], "26.3", "fabric", HashSet::new(), &HashSet::new(), &dir).await.unwrap();
+            let resolved = start.elapsed();
+            minecraft::download_all(&client, downloads).await.unwrap();
+            println!("CF: {:?} warnings {warnings:?}; resolved in {resolved:.1?}, done in {:.1?}", added.iter().map(|m| &m.title).collect::<Vec<_>>(), start.elapsed());
+            assert!(added.len() >= 2, "JEI should bring a dependency");
+            for m in &added {
+                assert!(dir.join("mods").join(m.file_name.as_ref().unwrap()).is_file());
+            }
+            let _ = std::fs::remove_dir_all(&dir);
         });
     }
 

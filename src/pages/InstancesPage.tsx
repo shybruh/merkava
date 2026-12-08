@@ -2,13 +2,45 @@ import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { InstanceCardSkeleton } from "@/components/skeletons";
 import { CreateInstanceDialog } from "@/components/instances/CreateInstanceDialog";
+import { ImportInstancesDialog } from "@/components/instances/ImportInstancesDialog";
 import { InstanceCard } from "@/components/instances/InstanceCard";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { LaunchState } from "@/lib/launch";
+import { cn } from "@/lib/utils";
 import type { Instance, InstanceKind } from "@/types";
 
-const RECENT_LIMIT = 4;
+type SortKey = "recent" | "name" | "version";
+const SORT_KEY = "merkava.instanceSort";
+const sortItems: { value: SortKey; label: string }[] = [
+  { value: "recent", label: "Recently played" },
+  { value: "name", label: "Name" },
+  { value: "version", label: "Minecraft version" },
+];
+
+/** "1.20.1" > "1.9.4"; snapshots and odd ids sort after releases of the same number */
+function versionParts(v: string) {
+  return v.split(/[^0-9]+/).filter(Boolean).map(Number);
+}
+
+function compare(sort: SortKey) {
+  return (a: Instance, b: Instance) => {
+    if (sort === "recent") {
+      const byPlayed = (b.lastPlayed ?? "").localeCompare(a.lastPlayed ?? "");
+      if (byPlayed) return byPlayed;
+    }
+    if (sort === "version") {
+      const [x, y] = [versionParts(a.mcVersion), versionParts(b.mcVersion)];
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        if ((y[i] ?? 0) !== (x[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+      }
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+  };
+}
 
 interface InstancesPageProps {
   instances: Instance[];
@@ -20,9 +52,16 @@ interface InstancesPageProps {
   onStop: (id: string) => void;
   onOpen: (id: string) => void;
   onPlay: (id: string) => void;
+  /** Change and save an instance (pin, group) */
+  onUpdate: (id: string, change: (i: Instance) => Instance) => void;
   /** False while instances are still being read from disk */
   loaded: boolean;
   onCreate: (instance: Instance) => Promise<void>;
+  /** Install a modpack file as a new instance */
+  onImportPack: (path: string) => void;
+  /** A folder dropped on the page, to look for instances in */
+  importFolder: string | null;
+  onImportFolderHandled: () => void;
 }
 
 export function InstancesPage({
@@ -35,21 +74,52 @@ export function InstancesPage({
   loaded,
   onOpen,
   onPlay,
+  onUpdate,
   onCreate,
+  onImportPack,
+  importFolder,
+  onImportFolderHandled,
 }: InstancesPageProps) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | InstanceKind>("all");
-  const q = query.trim().toLowerCase();
-  const instances = kind === "all" ? all : all.filter((i) => i.kind === kind);
-  const servers = all.filter((i) => i.kind === "server").length;
+  const [group, setGroup] = useState<string | null>(null);
+  const [sort, setSortState] = useState<SortKey>(() => (localStorage.getItem(SORT_KEY) as SortKey | null) ?? "recent");
+  const setSort = (s: SortKey) => {
+    setSortState(s);
+    localStorage.setItem(SORT_KEY, s);
+  };
+  /** Instance waiting for a new group's name */
+  const [naming, setNaming] = useState<Instance | null>(null);
+  const [groupName, setGroupName] = useState("");
 
-  const recent = instances
-    .filter((i) => i.lastPlayed)
-    .sort((a, b) => b.lastPlayed!.localeCompare(a.lastPlayed!))
-    .slice(0, RECENT_LIMIT);
-  const recentIds = new Set(recent.map((i) => i.id));
-  const rest = instances.filter((i) => !recentIds.has(i.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const filtered = instances.filter((i) => `${i.name} ${i.mcVersion} ${i.loader}`.toLowerCase().includes(q));
+  const groups = [...new Set(all.map((i) => i.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
+  // A filter on a group that was emptied out shows everything again
+  const activeGroup = group && groups.includes(group) ? group : null;
+  const q = query.trim().toLowerCase();
+  const servers = all.filter((i) => i.kind === "server").length;
+  const instances = all
+    .filter((i) => kind === "all" || i.kind === kind)
+    .filter((i) => !activeGroup || i.group === activeGroup)
+    .filter((i) => !q || `${i.name} ${i.mcVersion} ${i.loader} ${i.group ?? ""} ${i.modpack?.title ?? ""}`.toLowerCase().includes(q))
+    .sort(compare(sort));
+
+  // Pinned first, then each group, then the rest
+  const sections: { title: string; items: Instance[] }[] = [];
+  const pinned = instances.filter((i) => i.pinned);
+  if (pinned.length) sections.push({ title: "Pinned", items: pinned });
+  const unpinned = instances.filter((i) => !i.pinned);
+  if (activeGroup || groups.length === 0) {
+    sections.push({ title: pinned.length ? "Others" : activeGroup ? activeGroup : "All instances", items: unpinned });
+  } else {
+    for (const g of groups) sections.push({ title: g, items: unpinned.filter((i) => i.group === g) });
+    sections.push({ title: "Not in a group", items: unpinned.filter((i) => !i.group) });
+  }
+
+  function saveGroupName() {
+    const name = groupName.trim();
+    if (naming && name) onUpdate(naming.id, (i) => ({ ...i, group: name }));
+    setNaming(null);
+  }
 
   const card = (i: Instance) => (
     <InstanceCard
@@ -61,6 +131,13 @@ export function InstancesPage({
       onOpen={() => onOpen(i.id)}
       onPlay={() => onPlay(i.id)}
       playDisabled={!canPlay(i)}
+      groups={groups}
+      onPin={(pinned) => onUpdate(i.id, (x) => ({ ...x, pinned: pinned || undefined }))}
+      onGroup={(g) => onUpdate(i.id, (x) => ({ ...x, group: g }))}
+      onNewGroup={() => {
+        setGroupName("");
+        setNaming(i);
+      }}
     />
   );
 
@@ -71,11 +148,18 @@ export function InstancesPage({
           <div className="min-w-0">
             <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">Instances</h1>
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <ImportInstancesDialog
+              existing={all}
+              mcVersions={mcVersions}
+              onImportPack={onImportPack}
+              folder={importFolder}
+              onFolderHandled={onImportFolderHandled}
+            />
             <CreateInstanceDialog mcVersions={mcVersions} existing={all} onCreate={onCreate} />
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
             <TabsList>
               <TabsTrigger value="all">All</TabsTrigger>
@@ -83,18 +167,49 @@ export function InstancesPage({
               <TabsTrigger value="server">Servers{servers ? ` (${servers})` : ""}</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="relative ml-auto w-64">
-            <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Search instances" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="ml-auto flex items-center gap-2">
+            <Select items={sortItems} value={sort} onValueChange={(v) => v && setSort(v as SortKey)}>
+              <SelectTrigger className="w-44" aria-label="Sort by">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sortItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="relative w-64">
+              <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input className="pl-8" placeholder="Search instances" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
           </div>
         </div>
+        {groups.length > 0 && (
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Group">
+            {[null, ...groups].map((g) => (
+              <button
+                key={g ?? "*"}
+                type="button"
+                role="tab"
+                aria-selected={activeGroup === g}
+                onClick={() => setGroup(g)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  activeGroup === g
+                    ? "border-foreground/20 bg-foreground/10 text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {g ?? "All groups"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {q ? (
-        <Section title={`Results (${filtered.length})`}>
-          {filtered.length ? <Grid>{filtered.map(card)}</Grid> : <Empty>No instances match “{query}”.</Empty>}
-        </Section>
-      ) : !loaded ? (
+      {!loaded ? (
         <Section title="Instances">
           <Grid>
             {Array.from({ length: 6 }, (_, i) => (
@@ -103,21 +218,41 @@ export function InstancesPage({
           </Grid>
         </Section>
       ) : instances.length === 0 ? (
-        <Empty>{kind === "server" ? "No servers yet." : "No instances yet."}</Empty>
+        <Empty>
+          {q ? `No instances match “${query}”.` : kind === "server" ? "No servers yet." : "No instances yet. Create one, or import from another launcher."}
+        </Empty>
       ) : (
-        <>
-          {recent.length > 0 && (
-            <Section title="Recently played">
-              <Grid>{recent.map(card)}</Grid>
+        sections
+          .filter((s) => s.items.length > 0)
+          .map((s) => (
+            <Section key={s.title} title={`${s.title} (${s.items.length})`}>
+              <Grid>{s.items.map(card)}</Grid>
             </Section>
-          )}
-          {rest.length > 0 && (
-            <Section title={recent.length ? "All other instances" : "All instances"}>
-              <Grid>{rest.map(card)}</Grid>
-            </Section>
-          )}
-        </>
+          ))
       )}
+
+      <Dialog open={!!naming} onOpenChange={(o) => !o && setNaming(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>New group</DialogTitle>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveGroupName();
+            }}
+          >
+            <Input autoFocus placeholder="Survival, Testing, With friends…" maxLength={40} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
+              <Button type="submit" disabled={!groupName.trim()}>
+                Move {naming?.name} here
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

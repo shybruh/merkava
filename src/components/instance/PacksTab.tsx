@@ -5,6 +5,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ArrowUpCircle, Database, Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { CONTENT_CHANGED } from "@/lib/imports";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { Skeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,15 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
     setUpdates(null);
     refresh(true);
   }, [refresh]);
+
+  // Files dropped on the window land on disk behind this tab's back
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === instance.id) refresh(true);
+    };
+    window.addEventListener(CONTENT_CHANGED, onChanged);
+    return () => window.removeEventListener(CONTENT_CHANGED, onChanged);
+  }, [instance.id, refresh]);
 
   async function checkUpdates() {
     setChecking(true);

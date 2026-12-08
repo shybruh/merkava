@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { isTauri } from "@tauri-apps/api/core";
 import { Effect, EffectState, getCurrentWindow } from "@tauri-apps/api/window";
 
-/** "glass" makes the window see-through with the Windows material (Mica or Acrylic) */
-export type Theme = "dark" | "glass";
+/** "glass" makes the window see-through with the Windows material (Mica or Acrylic);
+ *  "amethyst" is a solid purple and pink theme */
+export type Theme = "dark" | "glass" | "amethyst";
 
 // Keep in sync with the inline script in index.html (it applies classes before first paint).
 export const APPEARANCE_STORAGE_KEY = "merkava:appearance";
@@ -12,6 +13,7 @@ function load(): Theme {
   try {
     const saved = JSON.parse(localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "{}");
     // Older versions had a separate "transparent window" switch
+    if (saved.theme === "amethyst") return "amethyst";
     return saved.theme === "glass" || (saved.windowEffect && saved.windowEffect !== "none") ? "glass" : "dark";
   } catch {
     return "dark";
@@ -58,6 +60,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.classList.add("dark");
     root.classList.toggle("theme-glass", theme === "glass");
+    root.classList.toggle("theme-amethyst", theme === "amethyst");
     // The native material only exists in the desktop window; the browser preview keeps the colour backdrop
     root.classList.toggle("window-transparent", theme === "glass" && isTauri());
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ theme }));

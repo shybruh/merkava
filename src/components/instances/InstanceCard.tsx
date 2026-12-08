@@ -1,7 +1,17 @@
-import { Boxes, Clock, Loader2, Package, Play, Server, Square } from "lucide-react";
+import { Boxes, Check, Clock, FolderInput, FolderPlus, Loader2, MoreHorizontal, Package, Pin, PinOff, Play, Server, Square } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { formatRelative, loaderLabel } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
@@ -16,9 +26,16 @@ interface InstanceCardProps {
   onOpen: () => void;
   onPlay: () => void;
   playDisabled?: boolean;
+  /** Groups that exist, for "Move to group" */
+  groups?: string[];
+  onPin?: (pinned: boolean) => void;
+  /** `undefined` takes it out of its group */
+  onGroup?: (group: string | undefined) => void;
+  /** Asks for a new group's name */
+  onNewGroup?: () => void;
 }
 
-export function InstanceCard({ instance, launch, running, onStop, onOpen, onPlay, playDisabled }: InstanceCardProps) {
+export function InstanceCard({ instance, launch, running, onStop, onOpen, onPlay, playDisabled, groups = [], onPin, onGroup, onNewGroup }: InstanceCardProps) {
   const isServer = instance.kind === "server";
   const installing = instance.installing;
   // Install and launch progress share the same footer slot
@@ -37,13 +54,60 @@ export function InstanceCard({ instance, launch, running, onStop, onOpen, onPlay
           {isServer ? <Server className="size-5 text-sky-300" /> : <Boxes className="size-5 text-muted-foreground" />}
         </div>
         <div className="min-w-0 flex-1">
-          <CardTitle className="truncate">{instance.name}</CardTitle>
+          <CardTitle className="flex items-center gap-1.5">
+            {instance.pinned && <Pin className="size-3.5 shrink-0 text-amber-300" aria-label="Pinned" />}
+            <span className="truncate">{instance.name}</span>
+          </CardTitle>
           <div className="mt-1 flex gap-1.5">
             {isServer && <Badge className="bg-sky-500/20 text-sky-300">Server</Badge>}
             <Badge variant="secondary">{instance.mcVersion}</Badge>
             <Badge variant="outline">{loaderLabel[instance.loader]}</Badge>
           </div>
         </div>
+        {onPin && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`More for ${instance.name}`}
+                  className="shrink-0 opacity-0 transition-opacity group-hover/instance:opacity-100 group-focus-within/instance:opacity-100 data-[popup-open]:opacity-100"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                />
+              }
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onClick={() => onPin(!instance.pinned)}>
+                {instance.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                {instance.pinned ? "Unpin" : "Pin to top"}
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderInput className="size-4" />
+                  Move to group
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-48">
+                  {groups.map((g) => (
+                    <DropdownMenuItem key={g} onClick={() => onGroup?.(g)}>
+                      <Check className={instance.group === g ? "size-4" : "size-4 opacity-0"} />
+                      <span className="truncate">{g}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  {groups.length > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem onClick={() => onNewGroup?.()}>
+                    <FolderPlus className="size-4" />
+                    New group…
+                  </DropdownMenuItem>
+                  {instance.group && <DropdownMenuItem onClick={() => onGroup?.(undefined)}>Remove from group</DropdownMenuItem>}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {launch ? (
           <Loader2 className="size-5 shrink-0 animate-spin text-emerald-400" aria-label="Launching" />
         ) : running ? (

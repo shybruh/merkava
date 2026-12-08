@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
@@ -221,7 +222,7 @@ async fn compatible_versions(client: &reqwest::Client, project: &str, loaders: &
     minecraft::get_json(client, &url).await
 }
 
-async fn project_titles(client: &reqwest::Client, ids: &[String]) -> HashMap<String, String> {
+pub(crate) async fn project_titles(client: &reqwest::Client, ids: &[String]) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(100) {
         let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
@@ -416,63 +417,9 @@ pub async fn mod_install(app: AppHandle, state: State<'_, JavaState>, id: String
     if existing.contains(&project_id) {
         return Err("That mod is already installed".into());
     }
-
-    let mut queue = vec![(project_id.clone(), true)];
-    let mut seen = existing.clone();
-    let mut added: Vec<ModEntry> = Vec::new();
-    let mut warnings = Vec::new();
-    while let Some((project, is_root)) = queue.pop() {
-        if !seen.insert(project.clone()) {
-            continue;
-        }
-        if !is_root {
-            let url = format!("{API}/project/{}", encode(&project));
-            if let Ok(p) = minecraft::get_json::<ApiProject>(client, &url).await {
-                if titles_installed.contains(&p.title.trim().to_lowercase()) {
-                    continue;
-                }
-            }
-        }
-        let versions = compatible_versions(client, &project, &loaders, &mc).await?;
-        let Some(version) = versions.into_iter().next() else {
-            let msg = format!("No version of it works with {} {mc}", text(&meta, "loader"));
-            if is_root {
-                return Err(msg);
-            }
-            warnings.push(format!("A required library ({project}) has no build for this version"));
-            continue;
-        };
-        let file = primary_file(&version).ok_or("That version has no files")?.clone();
-        if !file_name_ok(&file.filename) {
-            return Err(format!("Unsafe file name {:?}", file.filename));
-        }
-        minecraft::download_one(
-            client,
-            &Download { url: file.url, path: dir.join("mods").join(&file.filename), sha1: file.hashes.get("sha1").cloned(), size: file.size },
-        )
-        .await?;
-        added.push(ModEntry {
-            id: version.project_id.clone(),
-            source: "modrinth".into(),
-            title: project.clone(), // replaced with the real title below
-            version: version.version_number.clone(),
-            enabled: true,
-            file_name: Some(file.filename),
-            version_id: Some(version.id.clone()),
-            pack: false,
-        });
-        for dep in version.dependencies.iter().filter(|d| d.dependency_type == "required") {
-            let dep_project = match (&dep.project_id, &dep.version_id) {
-                (Some(p), _) => Some(p.clone()),
-                (None, Some(v)) => minecraft::get_json::<ApiVersion>(client, &format!("{API}/version/{}", encode(v))).await.ok().map(|v| v.project_id),
-                _ => None,
-            };
-            if let Some(p) = dep_project {
-                queue.push((p, false));
-            }
-        }
-    }
-
+    let (added, downloads, warnings) = resolve_mod(client, &project_id, &loaders, &mc, text(&meta, "loader"), existing, &titles_installed, &dir).await?;
+    minecraft::download_all(client, downloads).await?;
+    let mut added = added;
     let titles = project_titles(client, &added.iter().map(|m| m.id.clone()).collect::<Vec<_>>()).await;
     for m in &mut added {
         if let Some(t) = titles.get(&m.id) {
@@ -480,6 +427,93 @@ pub async fn mod_install(app: AppHandle, state: State<'_, JavaState>, id: String
         }
     }
     record_mods(&app, &id, added, warnings)
+}
+
+/// A mod plus the required dependencies the instance doesn't have yet: what to record, what to
+/// download, and warnings for dependencies that can't be had.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn resolve_mod(
+    client: &reqwest::Client,
+    project_id: &str,
+    loaders: &[&'static str],
+    mc: &str,
+    loader_name: &str,
+    mut seen: HashSet<String>,
+    titles_installed: &HashSet<String>,
+    dir: &Path,
+) -> Result<(Vec<ModEntry>, Vec<Download>, Vec<String>), String> {
+    let (loaders, mc) = (loaders.to_vec(), mc.to_string());
+    // Resolve the whole dependency tree a level at a time (each level's lookups run together),
+    // then download every file at once.
+    let mut level = vec![project_id.to_string()];
+    let mut is_root = true;
+    let mut added: Vec<ModEntry> = Vec::new();
+    let mut downloads: Vec<Download> = Vec::new();
+    let mut warnings = Vec::new();
+    while !level.is_empty() {
+        level.retain(|p| seen.insert(p.clone()));
+        if !is_root {
+            // Already installed from the other site (same title)? Then it's not needed again.
+            let titles = project_titles(client, &level).await;
+            level.retain(|p| titles.get(p).is_none_or(|t| !titles_installed.contains(&t.trim().to_lowercase())));
+        }
+        let lookups: Vec<_> = level
+            .iter()
+            .map(|project| {
+                let (client, project, loaders, mc) = (client.clone(), project.clone(), loaders.clone(), mc.clone());
+                async move {
+                    let versions = compatible_versions(&client, &project, &loaders, &mc).await;
+                    (project, versions)
+                }
+            })
+            .collect();
+        let found: Vec<(String, Result<Vec<ApiVersion>, String>)> = futures_util::stream::iter(lookups).buffered(8).collect().await;
+
+        let mut dep_versions = Vec::new(); // dependencies given only as a version id
+        let mut next = Vec::new();
+        for (project, versions) in found {
+            let Some(version) = versions?.into_iter().next() else {
+                if is_root {
+                    return Err(format!("No version of it works with {loader_name} {mc}"));
+                }
+                warnings.push(format!("A required library ({project}) has no build for this version"));
+                continue;
+            };
+            let file = primary_file(&version).ok_or("That version has no files")?.clone();
+            if !file_name_ok(&file.filename) {
+                return Err(format!("Unsafe file name {:?}", file.filename));
+            }
+            downloads.push(Download { url: file.url, path: dir.join("mods").join(&file.filename), sha1: file.hashes.get("sha1").cloned(), size: file.size });
+            added.push(ModEntry {
+                id: version.project_id.clone(),
+                source: "modrinth".into(),
+                title: project.clone(), // replaced with the real title below
+                version: version.version_number.clone(),
+                enabled: true,
+                file_name: Some(file.filename),
+                version_id: Some(version.id.clone()),
+                pack: false,
+            });
+            for dep in version.dependencies.iter().filter(|d| d.dependency_type == "required") {
+                match (&dep.project_id, &dep.version_id) {
+                    (Some(p), _) => next.push(p.clone()),
+                    (None, Some(v)) => dep_versions.push(v.clone()),
+                    _ => {}
+                }
+            }
+        }
+        let lookups: Vec<_> = dep_versions
+            .into_iter()
+            .map(|v| {
+                let client = client.clone();
+                async move { minecraft::get_json::<ApiVersion>(&client, &format!("{API}/version/{}", encode(&v))).await.ok().map(|v| v.project_id) }
+            })
+            .collect();
+        next.extend(futures_util::stream::iter(lookups).buffered(8).filter_map(|p| async move { p }).collect::<Vec<_>>().await);
+        level = next;
+        is_root = false;
+    }
+    Ok((added, downloads, warnings))
 }
 
 /// Disabled mods are renamed `<file>.disabled` so the loader skips them.
@@ -740,7 +774,55 @@ pub(crate) async fn install_pack(
         .ok_or("This modpack version has no download")?;
     let pack_path = cache.join(format!("{}.mrpack", version.id));
     minecraft::download_one(client, &Download { url: file.url.clone(), path: pack_path.clone(), sha1: file.hashes.get("sha1").cloned(), size: file.size }).await?;
+    let result = install_archive(client, &dir, kind, &pack_path, update, progress).await;
+    let _ = std::fs::remove_file(&pack_path);
+    let (mc, loader, loader_version, mods) = result?;
+    Ok(InstalledPack { mc, loader, loader_version, version: version.version_number, version_id: version.id, mods })
+}
 
+/// What a local `.mrpack` says about itself
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackFileInfo {
+    /// "modrinth" or "curseforge"
+    pub format: &'static str,
+    pub name: String,
+    pub version: String,
+    pub mc_version: String,
+    pub loader: &'static str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackHeader {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version_id: String,
+    #[serde(default)]
+    dependencies: HashMap<String, String>,
+}
+
+pub(crate) fn read_pack_header(path: &Path) -> Result<Option<PackFileInfo>, String> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).map_err(err)?).map_err(|e| format!("Not a zip file: {e}"))?;
+    let Ok(mut entry) = archive.by_name("modrinth.index.json") else { return Ok(None) };
+    let mut text = String::new();
+    entry.read_to_string(&mut text).map_err(err)?;
+    let header: PackHeader = serde_json::from_str(&text).map_err(|e| format!("The modpack index couldn't be read: {e}"))?;
+    let (mc, loader, _) = pack_target(&header.dependencies)?;
+    Ok(Some(PackFileInfo { format: "modrinth", name: header.name, version: header.version_id, mc_version: mc, loader }))
+}
+
+/// Install an `.mrpack` that's already on disk. Returns (Minecraft version, loader, loader version, mods).
+pub(crate) async fn install_archive(
+    client: &reqwest::Client,
+    dir: &Path,
+    kind: Kind,
+    pack_path: &Path,
+    update: bool,
+    progress: impl Fn(String, f64) + Send + Sync + 'static,
+) -> Result<(String, &'static str, Option<String>, Vec<ModEntry>), String> {
+    let dir = dir.to_path_buf();
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&pack_path).map_err(err)?).map_err(|e| format!("The modpack file is damaged: {e}"))?;
     let index: PackIndex = {
         let mut entry = archive.by_name("modrinth.index.json").map_err(|_| "Not a Modrinth modpack (no modrinth.index.json)")?;
@@ -766,9 +848,10 @@ pub(crate) async fn install_pack(
         }
         plan.push(Download { url: url.clone(), path: dir.join(rel), sha1, size: f.file_size });
     }
+    let started = std::time::Instant::now();
     minecraft::download_missing(client, plan, |files, total, bytes, total_bytes| {
         let percent = if total_bytes > 0 { bytes as f64 / total_bytes as f64 * 90.0 } else { 0.0 };
-        progress(format!("Downloading mods ({files}/{total})…"), percent);
+        progress(format!("Downloading mods ({files}/{total}{})…", minecraft::speed_text(started, bytes)), percent);
     })
     .await?;
 
@@ -778,7 +861,6 @@ pub(crate) async fn install_pack(
     let override_jars = tauri::async_runtime::spawn_blocking(move || extract_overrides(&mut archive, &["overrides/", side_overrides], &dir2, update))
         .await
         .map_err(err)??;
-    let _ = std::fs::remove_file(&pack_path);
 
     // Name the mods: look the jars up on Modrinth by hash
     progress("Reading the mod list…".into(), 96.0);
@@ -819,8 +901,68 @@ pub(crate) async fn install_pack(
     for m in &mut mods {
         m.pack = true;
     }
+    Ok((mc, loader, loader_version, mods))
+}
 
-    Ok(InstalledPack { mc, loader, loader_version, version: version.version_number, version_id: version.id, mods })
+/// The mod list for jars already in mods/ (an imported instance, dropped files): named from
+/// Modrinth where it knows the file, otherwise by file name. `only`: just these jars.
+pub(crate) async fn identify_mods(client: &reqwest::Client, dir: &Path, only: Option<&[String]>) -> Vec<ModEntry> {
+    let mods_dir = dir.join("mods");
+    let mut jars: Vec<(String, bool)> = std::fs::read_dir(&mods_dir)
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter_map(|n| match n.strip_suffix(".disabled") {
+                    Some(jar) if jar.ends_with(".jar") => Some((jar.to_string(), false)),
+                    None if n.ends_with(".jar") => Some((n, true)),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(only) = only {
+        jars.retain(|(jar, _)| only.contains(jar));
+    }
+    jars.sort();
+    let hashed: Vec<(String, bool, Option<String>)> = jars
+        .into_iter()
+        .map(|(jar, on)| {
+            let file = mods_dir.join(if on { jar.clone() } else { format!("{jar}.disabled") });
+            let hash = std::fs::read(file).ok().map(|b| minecraft::sha1_hex(&b));
+            (jar, on, hash)
+        })
+        .collect();
+    let hashes: Vec<String> = hashed.iter().filter_map(|(_, _, h)| h.clone()).collect();
+    let found: HashMap<String, ApiVersion> = if hashes.is_empty() {
+        HashMap::new()
+    } else {
+        post_json(client, "version_files", json!({ "hashes": hashes, "algorithm": "sha1" })).await.unwrap_or_default()
+    };
+    let ids: Vec<String> = found.values().map(|v| v.project_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let titles = project_titles(client, &ids).await;
+    let mut mods: Vec<ModEntry> = hashed
+        .into_iter()
+        .map(|(jar, enabled, hash)| {
+            let mut entry = match hash.and_then(|h| found.get(&h)) {
+                Some(v) => ModEntry {
+                    id: v.project_id.clone(),
+                    source: "modrinth".into(),
+                    title: titles.get(&v.project_id).cloned().unwrap_or_else(|| v.name.clone()),
+                    version: v.version_number.clone(),
+                    enabled,
+                    file_name: Some(jar.clone()),
+                    version_id: Some(v.id.clone()),
+                    pack: false,
+                },
+                None => local_mod(&jar),
+            };
+            entry.enabled = enabled;
+            entry
+        })
+        .collect();
+    mods.sort_by_key(|m| m.title.to_lowercase());
+    mods.dedup_by(|a, b| a.id == b.id);
+    mods
 }
 
 pub(crate) fn local_mod(jar: &str) -> ModEntry {
@@ -1084,6 +1226,34 @@ mod tests {
             println!("sodium {} -> {}", v.version_number, primary_file(v).unwrap().filename);
             let titles = project_titles(&client, &["AANobbMI".into(), "P7dR8mSH".into()]).await;
             assert_eq!(titles.get("P7dR8mSH").map(String::as_str), Some("Fabric API"));
+        });
+    }
+
+    /// Live: mods with required dependencies resolve level by level and download together.
+    #[test]
+    #[ignore]
+    fn live_mod_with_dependencies() {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = minecraft::http_client();
+            for (project, mc) in [("jei", "26.3"), ("betterend", "1.20.1")] {
+                let dir = std::env::temp_dir().join(format!("merkava-mr-deps-{project}"));
+                let _ = std::fs::remove_dir_all(&dir);
+                let start = std::time::Instant::now();
+                let (added, downloads, warnings) = resolve_mod(&client, project, &["fabric"], mc, "fabric", HashSet::new(), &HashSet::new(), &dir).await.unwrap();
+                let resolved = start.elapsed();
+                minecraft::download_all(&client, downloads).await.unwrap();
+                println!("MR {project}: {:?} warnings {warnings:?}; resolved in {resolved:.1?}, done in {:.1?}", added.iter().map(|m| &m.title).collect::<Vec<_>>(), start.elapsed());
+                assert!(added.len() >= 2, "{project} should bring dependencies");
+                for m in &added {
+                    assert!(dir.join("mods").join(m.file_name.as_ref().unwrap()).is_file());
+                }
+                // Already-installed titles are skipped
+                let have: HashSet<String> = ["fabric api".to_string()].into();
+                let (again, _, _) = resolve_mod(&client, project, &["fabric"], mc, "fabric", HashSet::new(), &have, &dir).await.unwrap();
+                assert!(!again.iter().any(|m| m.id == "P7dR8mSH"), "Fabric API should be skipped when installed");
+                let _ = std::fs::remove_dir_all(&dir);
+            }
         });
     }
 }

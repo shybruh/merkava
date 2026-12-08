@@ -1,78 +1,174 @@
+<div align="center">
+
+<img src="branding/merkava-mark.svg" width="112" alt="Merkava logo" />
+
 # Merkava
 
-A lightweight Minecraft launcher built with **Tauri 2** (Rust backend, system WebView2) and **React + shadcn/ui** (Base UI flavour) + Tailwind v4.
+**A fast, lightweight Minecraft launcher for Windows.**
+Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Games and servers side by side.
 
-## Dev
+[![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5)
+![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4)
+![Installer size](https://img.shields.io/badge/installer-~3%20MB-EB76C5)
+
+[Download](#download) · [Features](#features) · [Privacy](#privacy) · [Building](#building-from-source) · [Roadmap](#roadmap)
+
+</div>
+
+---
+
+## Why Merkava
+
+- **Small and quick.** A ~3 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
+- **One place for everything.** Play modded instances and host servers for your friends from the same window.
+- **Doesn't break your stuff.** Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.
+
+## Download
+
+Grab the latest build from **[Releases](https://github.com/shybruh/merkava/releases)**:
+
+| File | What it is |
+|---|---|
+| `Merkava_x.y.z_x64-setup.exe` | Installer (Start menu shortcut, uninstaller) |
+| `Merkava.exe` | Portable, runs from anywhere |
+
+> [!NOTE]
+> The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
+
+> [!IMPORTANT]
+> Microsoft sign-in isn't available yet (it's waiting on Mojang's approval). For now only offline accounts work, which is fine for single-player and for servers with `online-mode=false`.
+
+## Features
+
+### Instances
+- Vanilla, **Fabric**, **Quilt**, **Forge** (1.7.10+) and **NeoForge**, for games and dedicated servers
+- Search, sort, pin and group instances; duplicate them; drag and drop files straight onto them
+- **Import** from Prism / MultiMC, CurseForge, Modrinth App, the vanilla launcher or any folder
+- Play time tracking and plain-English crash hints
+
+### Mods and content
+- Search and install from **Modrinth** and **CurseForge**, with required dependencies resolved and downloaded in parallel
+- Modpacks (`.mrpack` and CurseForge zips) from the browser or a local file
+- Resource packs, shaders, data packs and worlds (including CurseForge maps)
+- Updates for mods, packs and modpacks, with a backup first
+- **Make it faster:** one click adds the well-known performance mods that have a build for your version
+- A mod check before launch catches duplicates, mods for the wrong loader and missing dependencies
+- Export any instance as a `.mrpack` to share it
+
+### Servers
+- One-click Fabric, Quilt, Forge, NeoForge and vanilla servers
+- Live console, `server.properties` editor, EULA handling and automatic free ports
+- Backups before launch, with retention
+
+### Game options
+- Window size or fullscreen, join a server on launch, open a world straight from the launcher (1.20+)
+- Process priority, dedicated GPU preference, minimize or hide the launcher while playing
+- Java managed for you: the right version is downloaded automatically, or you can pick your own
+
+### Looks
+- Dark, Glass (Windows Mica/Acrylic) and **Amethyst** themes
+
+### Downloads
+- 32 downloads at a time, biggest files first, streamed straight to disk with live speed
+- Every file is checked against its SHA-1, and stalled connections are retried automatically
+
+## Privacy
+
+Merkava has **no accounts system, no analytics and no telemetry**. It doesn't phone home.
+
+**What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
+- Your settings, your instances and their files, backups, and the game files it downloads
+- Offline account names and their generated UUIDs (`accounts.json`). No passwords: there aren't any to store.
+
+**Who it talks to, and only when you use the feature that needs it:**
+
+| Service | Why |
+|---|---|
+| Mojang (`piston-meta.mojang.com`, `piston-data.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`) | Minecraft versions, game files and assets |
+| Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, mods, packs, modpacks, update checks, identifying mod files by hash |
+| CurseForge (`api.curseforge.com` and its download CDN) | Search, mods, packs, modpacks, maps |
+| Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
+| Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
+| Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
+
+Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.
+
+**Changes outside its own folders:**
+- Turning on *Prefer dedicated GPU* adds an entry for Java under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`. Merkava keeps track of the entries it adds.
+- Deleting a world moves it to the Recycle Bin. Deleting an instance only removes its files if you tick that option.
+
+## Building from source
+
+**You need:** [Node 20+](https://nodejs.org), [pnpm](https://pnpm.io), [Rust (stable)](https://rustup.rs), and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/) (WebView2 and the MSVC build tools).
 
 ```powershell
 pnpm install
-pnpm tauri dev      # full desktop app (Rust + UI)
-pnpm dev            # UI only in a browser at http://localhost:1420 (Tauri `invoke` calls won't work)
-pnpm tauri build    # release installer
+pnpm tauri dev      # run the desktop app with hot reload
+pnpm dev            # UI only, in a browser at http://localhost:1420 (backend calls won't work)
+pnpm tauri build    # release build: installer in src-tauri/target/release/bundle/nsis
 ```
 
-Add shadcn components with `pnpm dlx shadcn@latest add <name>`.
-Note: the CLI may write `from "cn"` imports. Change them to `from "@/lib/utils"`.
+### CurseForge API key
 
-## Layout
+CurseForge needs an API key, which is built into the app at compile time. Put it in `src-tauri/curseforge.key` (git-ignored) or set `CURSEFORGE_API_KEY` before building. Without one the app still builds, and the CurseForge tabs show an error instead of results.
 
-```
-src/
-  App.tsx                  page switching + app state (no router, kept light)
-  types.ts                 Account / Instance / Mod types shared across UI
-  lib/mock-data.ts         placeholder data — replace with Tauri invoke calls
-  lib/java.ts              Java manager bindings
-  lib/projects.ts          Modrinth + CurseForge search/installs (mock data in the browser preview)
-  lib/instances.tsx        loads/saves instances + backups through the Rust commands
-  lib/launcher-settings.tsx instances folder setting + folder picker helpers
-  components/layout/       Sidebar, AccountMenu, LaunchBar, Backdrop
-  components/instances/    InstanceCard, CreateInstanceDialog, AddContentDialog (mods, resource packs, shaders)
-  components/settings/     Appearance, Storage, JavaManager
-  components/ui/           shadcn components
-  pages/                   Instances (list), InstancePage (detail + mods), Settings
-src-tauri/src/
-  lib.rs                   command registration
-  java.rs                  Java detection + Adoptium downloads
-  settings.rs              settings.json (instances folder, Java defaults)
-  instances.rs             instances.json registry + merkava.json per instance, eula.txt / server.properties
-  backups.rs               per-instance zip backups, restore, retention
-  minecraft.rs             version JSONs, libraries/assets/natives downloads (SHA-1 checked), launch arguments
-  minecraft.rs (loaders)   Fabric/Quilt profiles merged onto vanilla; Fabric and Quilt server launchers
-  launch.rs                start/stop game + server processes, progress/exit/log events
-  modrinth.rs              Modrinth search, mod install (+ required deps), enable/disable/remove, .mrpack install
-  curseforge.rs            CurseForge search, mod install (+ required deps), modpack (manifest.json) install
-  packs.rs                 Resource packs + shaders: install from Modrinth/CurseForge, list/remove from the folders
-  updates.rs               Mod / resource pack / shader updates, and moving a modpack instance to another pack version
-  worlds.rs                World list (reads level.dat), .zip import, CurseForge maps
-  forge.rs                 Forge/NeoForge versions + install (runs the installer's processors itself), game and server
-```
+For GitHub Actions, add the key as a repository secret named `CURSEFORGE_API_KEY`.
 
-## Data folder (planned)
+### Continuous builds
 
-`%APPDATA%\com.merkava.launcher\`
+Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.2.0` also creates a draft release with both files attached.
+
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
-assets/  libraries/  versions/  runtimes/     shared across instances
-settings.json  accounts.json
-instances.json                                 id -> folder of every instance Merkava knows
-backups/<instance-id>/<millis>-<worlds|full>[-auto].zip
-instances/<name>/{merkava.json, mods/, config/, saves/, ...}   (folder is user-configurable)
+src/                        React 19 + TypeScript + Tailwind v4 + shadcn/ui (Base UI)
+  App.tsx                   page switching and app state (no router)
+  pages/                    Instances, instance detail, Modpacks, Settings
+  components/               UI, split by area (instance/, instances/, settings/, layout/, ui/)
+  lib/                      typed bindings for the Rust commands
+src-tauri/src/              Rust backend
+  minecraft.rs              version JSONs, downloads (SHA-1 checked), launch arguments, Fabric/Quilt
+  forge.rs                  Forge and NeoForge install (runs the installer's processors itself)
+  launch.rs                 starting and stopping games and servers, logs, play time, GPU preference
+  instances.rs              instance registry, per-instance merkava.json, duplicate, import
+  modrinth.rs, curseforge.rs  search, installs with dependencies, modpacks
+  packs.rs, worlds.rs       resource packs, shaders, data packs, worlds and maps
+  updates.rs                mod, pack and modpack updates
+  share.rs                  .mrpack export and the pre-launch mod check
+  imports.rs                importing from other launchers and local modpack files
+  drop.rs                   sorting dropped files into an instance
+  perf.rs                   "Make it faster"
+  backups.rs                zip backups, restore and retention
+  java.rs                   Java detection and Adoptium downloads
+  settings.rs               launcher settings
 ```
+
+Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`, `versions/` and `runtimes/`, plus `settings.json`, `accounts.json`, `instances.json` and `backups/`. Instances live in `instances/` there unless you choose another folder.
+
+</details>
 
 ## Roadmap
 
-- [x] Version manifest + vanilla install/launch (Rust)
-- [ ] Microsoft auth (device code + localhost redirect) — needs an Azure app approved by Mojang
-- [x] Fabric/Quilt loader, game and server
-- [x] Modrinth search/install, `.mrpack` import
-- [x] CurseForge search/install and modpacks (files with third-party downloads turned off are listed for manual download)
-- [x] Forge (1.7.10+) and NeoForge, game and server
-- [x] Updates for mods, resource packs, shaders and modpacks (keeps worlds, settings and your own mods; backs up first)
-- [x] Data packs (per world, or the server's world) and worlds (import a .zip, download CurseForge maps, play a world straight from the launcher on 1.20+)
-- [x] Extras: window size/fullscreen, join a server on launch, process priority, dedicated GPU preference, minimize/hide while playing, play time, crash hints
+- [x] Vanilla, Fabric, Quilt, Forge and NeoForge: games and servers
+- [x] Modrinth and CurseForge: mods, packs, shaders, modpacks, maps
+- [x] Updates, backups, worlds and data packs
+- [x] Import from other launchers, `.mrpack` export, drag and drop
+- [x] Faster parallel downloads
+- [ ] Microsoft sign-in (waiting on Mojang's approval)
+- [ ] Skins and capes (needs Microsoft sign-in)
+- [ ] Self-update
+- [ ] Code-signed builds
 
-## CurseForge API key
+## Disclaimer
 
-CurseForge needs an API key, which is built into the app at compile time. Put it in
-`src-tauri/curseforge.key` (git-ignored) or set `CURSEFORGE_API_KEY` before building.
-Without one the app still builds, and CurseForge tabs show an error instead of results.
+Merkava is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
+
+---
+
+<div align="center">
+<sub>
+<b>AI-assisted development.</b> Parts of Merkava were written with the help of AI coding assistants, <b>Claude</b> (Anthropic) and <b>Qwen 3.5</b> (Alibaba), and reviewed, tested and shipped by a human.
+</sub>
+</div>

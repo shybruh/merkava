@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Backdrop } from "@/components/layout/Backdrop";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { ModProblemsDialog } from "@/components/instance/ModProblemsDialog";
 import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -21,9 +24,11 @@ import {
   type LaunchState,
 } from "@/lib/launch";
 import { useAccounts } from "@/lib/accounts";
-import { useLauncherSettings } from "@/lib/launcher-settings";
+import { folderName, uniquePath, useLauncherSettings } from "@/lib/launcher-settings";
+import { checkMods, type ModProblem } from "@/lib/share";
 import { mockMcVersions } from "@/lib/mock-data";
-import { installModpackFiles, onPackProgress, versionLoader, type BlockedFile } from "@/lib/projects";
+import { installModpackFiles, installModpackFromFile, onPackProgress, versionLoader, type BlockedFile, type PackInstallResult } from "@/lib/projects";
+import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
 import { InstancePage } from "@/pages/InstancePage";
 import { InstancesPage } from "@/pages/InstancesPage";
 import { ModpacksPage } from "@/pages/ModpacksPage";
@@ -55,6 +60,13 @@ export default function App() {
   const { settings } = useLauncherSettings();
   /** Games whose start minimized/hid the launcher; it comes back when the last one closes */
   const tuckedAway = useRef<Set<string>>(new Set());
+  /** Files are being dragged over the window */
+  const [dragging, setDragging] = useState(false);
+  /** A folder dropped on the Instances page, for the import dialog */
+  const [importFolder, setImportFolder] = useState<string | null>(null);
+  const dropRef = useRef<(paths: string[]) => void>(() => {});
+  /** Mod problems found before a launch, waiting for "Play anyway" */
+  const [modWarning, setModWarning] = useState<{ instance: Instance; world?: string; problems: ModProblem[] } | null>(null);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -186,6 +198,11 @@ export default function App() {
       return;
     }
 
+    await runPackInstall(instance, pack.title, name, () => installModpackFiles(instance.id, pack.source, version.id));
+  }
+
+  /** Fill a just-created instance from a modpack, showing progress on it */
+  async function runPackInstall(instance: Instance, title: string, name: string, install: () => Promise<PackInstallResult>) {
     const unlisten = await onPackProgress((p) => {
       if (p.id === instance.id)
         store.patch(instance.id, (i) => ({
@@ -194,7 +211,7 @@ export default function App() {
         }));
     });
     try {
-      const { instance: installed, blocked: manual } = await installModpackFiles(instance.id, pack.source, version.id);
+      const { instance: installed, blocked: manual } = await install();
       store.patch(instance.id, (i) => ({
         ...installed,
         installing: undefined,
@@ -215,27 +232,144 @@ export default function App() {
       if (manual.length) {
         setBlocked({ instanceId: instance.id, files: manual });
         toast.warning(
-          `${pack.title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`,
+          `${title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`,
         );
       } else {
-        toast.success(`${pack.title} is ready`, {
+        toast.success(`${title} is ready`, {
           description: `${installed.mods.length} mods installed as “${name}”`,
         });
       }
     } catch (e) {
       store.patch(instance.id, (i) => ({ ...i, installing: undefined }));
-      toast.error(`Installing ${pack.title} failed`, {
+      toast.error(`Installing ${title} failed`, {
         description: `${e} You can delete the half-installed instance from its Settings tab.`,
         duration: 15000,
       });
     } finally {
       unlisten();
     }
+    }
+
+  /** A modpack file (.mrpack or CurseForge zip) on disk becomes a new instance */
+  async function importModpackFile(path: string) {
+    let info: PackFileInfo;
+    try {
+      info = await packFileInfo(path);
+    } catch (e) {
+      toast.error("Couldn't read that modpack", { description: String(e) });
+      return;
+    }
+    const fileName = path.split(/[\\/]/).pop() ?? "Modpack";
+    const title = info.name.trim() || fileName.replace(/\.(mrpack|zip)$/i, "");
+    const name = info.version && !title.includes(info.version) ? `${title} ${info.version}` : title;
+    const instance: Instance = {
+      ...makeInstance({
+        kind: "client",
+        name,
+        mcVersion: info.mcVersion,
+        loader: info.loader,
+        path: uniquePath(settings.instancesDir, folderName(name), instancesRef.current),
+      }),
+      installing: { progress: 0, message: "Reading the modpack…" },
+    };
+    try {
+      await store.create(instance);
+    } catch (e) {
+      toast.error(`Couldn't import ${title}`, { description: String(e) });
+      return;
+    }
+    navigate("instances");
+    openInstance(instance.id);
+    toast(`Installing ${title}…`);
+    await runPackInstall(instance, title, name, () => installModpackFromFile(instance.id, path));
   }
 
-  async function launchInstance(instance: Instance, world?: string) {
+  const kindNames: Record<string, [string, string]> = {
+    mod: ["mod", "mods"],
+    resourcepack: ["resource pack", "resource packs"],
+    shader: ["shader", "shaders"],
+    datapack: ["data pack", "data packs"],
+    world: ["world", "worlds"],
+  };
+
+  /** Files dropped on the window: into the open instance, or as new instances */
+  async function handleDrop(paths: string[]) {
+    if (!paths.length) return;
+    const target = page === "instances" ? opened : null;
+    if (target) {
+      if (target.installing) return void toast("Wait for the install to finish first");
+      const toastId = toast.loading(`Adding to ${target.name}…`);
+      try {
+        const { added, skipped } = await addFiles(target.id, paths);
+        store.reload(target.id).catch(console.error);
+        announceContentChanged(target.id);
+        const counts = new Map<string, number>();
+        for (const f of added) counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
+        const summary = [...counts].map(([k, n]) => `${n} ${kindNames[k]?.[n === 1 ? 0 : 1] ?? k}`).join(", ");
+        const why = skipped.map((f) => `${f.name}: ${f.reason}`).join("\n") || undefined;
+        if (added.length) {
+          toast.success(`Added ${summary}`, {
+            id: toastId,
+            description: [running.has(target.id) ? "They load the next time it starts." : null, why].filter(Boolean).join("\n") || undefined,
+            classNames: { description: "whitespace-pre-line" },
+          });
+        } else {
+          toast.error("Nothing was added", { id: toastId, description: why, classNames: { description: "whitespace-pre-line" } });
+        }
+      } catch (e) {
+        toast.error("Couldn't add those files", { id: toastId, description: String(e) });
+      }
+      return;
+    }
+    // Elsewhere: modpacks become instances, folders are searched for other launchers' instances
+    let kinds: string[];
+    try {
+      kinds = await classifyDrop(paths);
+    } catch (e) {
+      return void toast.error(String(e));
+    }
+    const folders = paths.filter((_, i) => kinds[i] === "folder");
+    const others = paths.filter((_, i) => kinds[i] === "other");
+    if (others.length) {
+      toast("Open an instance to drop mods, packs or worlds on it", { description: others.map((p) => p.split(/[\\/]/).pop()).join(", ") });
+    }
+    if (folders.length) {
+      navigate("instances");
+      setImportFolder(folders[0]);
+    }
+    for (const [i, path] of paths.entries()) {
+      if (kinds[i] === "modpack") await importModpackFile(path);
+    }
+  }
+  dropRef.current = handleDrop;
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const off = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter") setDragging(true);
+      else if (p.type === "leave") setDragging(false);
+      else if (p.type === "drop") {
+        setDragging(false);
+        dropRef.current(p.paths);
+      }
+    });
+    return () => {
+      off.then((fn) => fn());
+    };
+  }, []);
+
+  async function launchInstance(instance: Instance, world?: string, skipModCheck = false) {
     if (busy || running.has(instance.id) || !canLaunch(instance)) return;
     const isServer = instance.kind === "server";
+    if (!skipModCheck && instance.loader !== "vanilla") {
+      // A check that fails shouldn't stop anyone playing
+      const problems = await checkMods(instance.id).catch(() => [] as ModProblem[]);
+      if (problems.length > 0) {
+        setModWarning({ instance, world, problems });
+        return;
+      }
+    }
     const progress = (value: number, message: string) => setLaunch({ instanceId: instance.id, progress: value, message });
 
     // 0. Automatic backup before launch
@@ -377,6 +511,10 @@ export default function App() {
                   }}
                   onOpen={openInstance}
                   onPlay={launchById}
+                  onUpdate={(id, change) => store.save(id, change)}
+                  onImportPack={importModpackFile}
+                  importFolder={importFolder}
+                  onImportFolderHandled={() => setImportFolder(null)}
                   loaded={store.loaded}
                   onCreate={createInstance}
                 />
@@ -385,6 +523,25 @@ export default function App() {
           </main>
         </ScrollArea>
       )}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-[20px] border-2 border-dashed border-emerald-400/70 bg-background/70 backdrop-blur-sm">
+          <div className="space-y-2 text-center">
+            <FileDown className="mx-auto size-10 text-emerald-400" />
+            <p className="text-lg font-semibold">{page === "instances" && opened ? `Drop to add to ${opened.name}` : "Drop to import"}</p>
+            <p className="text-sm text-muted-foreground">
+              {page === "instances" && opened
+                ? "Mods, resource packs, shaders and worlds go where they belong."
+                : "Modpacks (.mrpack, CurseForge zips) become new instances; other launchers' folders can be imported."}
+            </p>
+          </div>
+        </div>
+      )}
+      <ModProblemsDialog
+        name={modWarning?.instance.name ?? null}
+        problems={modWarning?.problems ?? []}
+        onClose={() => setModWarning(null)}
+        onPlayAnyway={() => modWarning && launchInstance(modWarning.instance, modWarning.world, true)}
+      />
       <BlockedFilesDialog
         instance={instances.find((i) => i.id === blocked?.instanceId) ?? null}
         files={blocked?.files ?? []}

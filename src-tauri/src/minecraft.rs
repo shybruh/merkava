@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::{stream, StreamExt};
 use serde::de::DeserializeOwned;
@@ -14,7 +16,16 @@ use serde::Deserialize;
 use sha1::{Digest, Sha1};
 
 const RESOURCES_URL: &str = "https://resources.download.minecraft.net";
-const PARALLEL_DOWNLOADS: usize = 16;
+const PARALLEL_DOWNLOADS: usize = 32;
+
+/// How many downloads run at once (tests can override it to compare)
+fn parallel_downloads() -> usize {
+    #[cfg(test)]
+    if let Some(n) = std::env::var("MERKAVA_PARALLEL").ok().and_then(|v| v.parse().ok()) {
+        return n;
+    }
+    PARALLEL_DOWNLOADS
+}
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -443,78 +454,197 @@ async fn is_present(d: &Download) -> bool {
     }
 }
 
-pub async fn download_one(client: &reqwest::Client, d: &Download) -> Result<u64, String> {
+/// The HTTP client every download goes through. Timeouts make a stalled connection fail (and be
+/// retried) instead of hanging the install forever.
+pub fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(concat!("Merkava/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(PARALLEL_DOWNLOADS)
+        .tcp_nodelay(true)
+        .build()
+        .expect("failed to build HTTP client")
+}
+
+/// Files up to this size are kept in memory and written in one go; bigger ones stream to disk.
+const IN_MEMORY_LIMIT: u64 = 2 * 1024 * 1024;
+
+enum Failure {
+    /// Worth another try (network hiccup, server error, bad checksum)
+    Retry(String),
+    /// Trying again won't help (404, disk error)
+    Fatal(String),
+}
+
+/// One attempt: stream the body, hash it as it arrives, and move it into place only when the
+/// checksum matches. Bytes received are added to `received` as they come in (and taken back out
+/// if the attempt fails), so progress moves smoothly even on big files.
+async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> Result<u64, Failure> {
+    use tokio::io::AsyncWriteExt;
+    let resp = client.get(&d.url).send().await.map_err(|e| Failure::Retry(e.to_string()))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let msg = format!("server said {status}");
+        let retry = status.is_server_error() || status.as_u16() == 429 || status.as_u16() == 408;
+        return Err(if retry { Failure::Retry(msg) } else { Failure::Fatal(msg) });
+    }
+    if let Some(parent) = d.path.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| Failure::Fatal(e.to_string()))?;
+    }
+    let size = resp.content_length().unwrap_or(d.size);
+    let part = d.path.with_extension("part-merkava");
+    let mut hasher = Sha1::new();
+    let mut got = 0u64;
+    let mut stream = resp.bytes_stream();
+    let result: Result<(), Failure> = async {
+        if size <= IN_MEMORY_LIMIT {
+            let mut body = Vec::with_capacity(size as usize);
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|e| Failure::Retry(e.to_string()))?;
+                hasher.update(&chunk);
+                body.extend_from_slice(&chunk);
+                got += chunk.len() as u64;
+                received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+            }
+            check_hash(d, &mut hasher)?;
+            tokio::fs::write(&part, &body).await.map_err(|e| Failure::Fatal(e.to_string()))?;
+        } else {
+            let file = tokio::fs::File::create(&part).await.map_err(|e| Failure::Fatal(e.to_string()))?;
+            let mut out = tokio::io::BufWriter::with_capacity(512 * 1024, file);
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|e| Failure::Retry(e.to_string()))?;
+                hasher.update(&chunk);
+                out.write_all(&chunk).await.map_err(|e| Failure::Fatal(e.to_string()))?;
+                got += chunk.len() as u64;
+                received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+            }
+            out.flush().await.map_err(|e| Failure::Fatal(e.to_string()))?;
+            drop(out);
+            check_hash(d, &mut hasher)?;
+        }
+        tokio::fs::rename(&part, &d.path).await.map_err(|e| Failure::Fatal(e.to_string()))
+    }
+    .await;
+    if result.is_err() {
+        received.fetch_sub(got, Ordering::Relaxed);
+        let _ = tokio::fs::remove_file(&part).await;
+    }
+    result.map(|_| got)
+}
+
+fn check_hash(d: &Download, hasher: &mut Sha1) -> Result<(), Failure> {
+    let Some(expected) = &d.sha1 else { return Ok(()) };
+    let actual: String = std::mem::take(hasher).finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if actual.eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err(Failure::Retry("checksum mismatch".into()))
+    }
+}
+
+async fn download_counted(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> Result<u64, String> {
     let mut last_error = String::new();
-    for attempt in 0..3 {
+    for attempt in 0..4u64 {
         if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+            tokio::time::sleep(Duration::from_millis(400 * attempt * attempt)).await;
         }
-        let bytes = match client.get(&d.url).send().await.and_then(|r| r.error_for_status()) {
-            Ok(resp) => match resp.bytes().await {
-                Ok(b) => b,
-                Err(e) => {
-                    last_error = e.to_string();
-                    continue;
-                }
-            },
-            Err(e) => {
-                last_error = e.to_string();
-                continue;
-            }
-        };
-        if let Some(expected) = &d.sha1 {
-            if !sha1_hex(&bytes).eq_ignore_ascii_case(expected) {
-                last_error = "checksum mismatch".into();
-                continue;
+        match fetch(client, d, received).await {
+            Ok(n) => return Ok(n),
+            Err(Failure::Retry(e)) => last_error = e,
+            Err(Failure::Fatal(e)) => {
+                last_error = e;
+                break;
             }
         }
-        if let Some(parent) = d.path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(err)?;
-        }
-        let part = d.path.with_extension("part-merkava");
-        tokio::fs::write(&part, &bytes).await.map_err(err)?;
-        tokio::fs::rename(&part, &d.path).await.map_err(err)?;
-        return Ok(bytes.len() as u64);
     }
     let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     Err(format!("Couldn't download {name}: {last_error}"))
 }
 
-/// Download whatever is missing. `progress(done_files, total_files, done_bytes, total_bytes)`.
+pub async fn download_one(client: &reqwest::Client, d: &Download) -> Result<u64, String> {
+    download_counted(client, d, &AtomicU64::new(0)).await
+}
+
+/// Download all of these at once, replacing what's there. If any fails, the ones that finished
+/// are deleted again, so a half-done install doesn't leave stray files behind.
+pub async fn download_all(client: &reqwest::Client, downloads: Vec<Download>) -> Result<(), String> {
+    let results: Vec<(PathBuf, Result<u64, String>)> = stream::iter(downloads)
+        .map(|d| {
+            let client = client.clone();
+            async move {
+                let r = download_one(&client, &d).await;
+                (d.path, r)
+            }
+        })
+        .buffer_unordered(parallel_downloads())
+        .collect()
+        .await;
+    if let Some(e) = results.iter().find_map(|(_, r)| r.as_ref().err()) {
+        let e = e.clone();
+        for (path, r) in &results {
+            if r.is_ok() {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// ", 9.8 MB/s" since `started`, for progress messages (empty for the first second)
+pub fn speed_text(started: std::time::Instant, bytes: u64) -> String {
+    let secs = started.elapsed().as_secs_f64();
+    if secs < 1.0 {
+        return String::new();
+    }
+    format!(", {:.1} MB/s", bytes as f64 / 1_048_576.0 / secs)
+}
+
+/// Download whatever is missing. `progress(done_files, total_files, done_bytes, total_bytes)`;
+/// bytes count as they arrive, not only when a file finishes.
 pub async fn download_missing(
     client: &reqwest::Client,
     plan: Vec<Download>,
     progress: impl Fn(usize, usize, u64, u64),
 ) -> Result<(), String> {
-    let mut missing = Vec::new();
-    for d in plan {
-        if !is_present(&d).await {
-            missing.push(d);
-        }
-    }
+    // Checking ~4000 files one by one is slow; check many at once
+    let mut missing: Vec<Download> = stream::iter(plan)
+        .map(|d| async move { (!is_present(&d).await).then_some(d) })
+        .buffer_unordered(64)
+        .filter_map(|d| async move { d })
+        .collect()
+        .await;
     let total_files = missing.len();
     let total_bytes: u64 = missing.iter().map(|d| d.size).sum();
     if total_files == 0 {
         return Ok(());
     }
+    // Biggest first, so a large jar isn't the last thing left running on its own
+    missing.sort_by(|a, b| b.size.cmp(&a.size));
     progress(0, total_files, 0, total_bytes);
 
+    let received = Arc::new(AtomicU64::new(0));
     // Owned items + cloned client: borrowed closures here aren't `Send` enough for Tauri commands
     let mut results = stream::iter(missing)
         .map(|d| {
-            let client = client.clone();
-            async move { download_one(&client, &d).await }
+            let (client, received) = (client.clone(), received.clone());
+            async move { download_counted(&client, &d, &received).await }
         })
-        .buffer_unordered(PARALLEL_DOWNLOADS);
-    let (mut done_files, mut done_bytes) = (0, 0);
-    let mut last_report = Instant::now();
-    while let Some(result) = results.next().await {
-        done_bytes += result?;
-        done_files += 1;
-        if last_report.elapsed() >= Duration::from_millis(150) || done_files == total_files {
-            last_report = Instant::now();
-            progress(done_files, total_files, done_bytes, total_bytes);
+        .buffer_unordered(parallel_downloads());
+    let mut done_files = 0;
+    loop {
+        match tokio::time::timeout(Duration::from_millis(150), results.next()).await {
+            Ok(Some(result)) => {
+                result?;
+                done_files += 1;
+            }
+            Ok(None) => break,
+            Err(_) => {} // nothing finished yet; still report the bytes so far
         }
+        // Sizes from the plan can be 0 (unknown), so don't let the count pass the total shown
+        let bytes = received.load(Ordering::Relaxed);
+        progress(done_files, total_files, if total_bytes > 0 { bytes.min(total_bytes) } else { bytes }, total_bytes);
     }
     Ok(())
 }
@@ -1128,7 +1258,7 @@ white-list=false
             let m: M = get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
             let url = m.versions.iter().find(|v| v.id == "1.21.4").unwrap().url.clone();
             let v = load_version(&client, &layout, "1.21.4", Some(&url)).await.unwrap();
-            let started = Instant::now();
+            let started = std::time::Instant::now();
             let assets = prepare_client(&client, &layout, &v, &game_dir, |f, tf, b, tb| {
                 if f == tf || f % 500 == 0 {
                     println!("  {f}/{tf} files, {} / {} MB", b / 1_000_000, tb / 1_000_000);
@@ -1164,6 +1294,64 @@ white-list=false
         }
         assert!(status.is_none(), "game exited early: {status:?}");
         assert!(log.contains("Setting user: MerkavaTest"), "game didn't get far enough");
+    }
+
+    /// A missing file fails at once; a bad checksum is retried, then reported, and leaves nothing behind.
+    #[test]
+    #[ignore]
+    fn live_download_failures() {
+        use std::time::Instant;
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = http_client();
+            let dir = std::env::temp_dir().join("merkava-download-fail");
+            let _ = std::fs::remove_dir_all(&dir);
+            let start = Instant::now();
+            let missing = Download { url: format!("{RESOURCES_URL}/00/0000000000000000000000000000000000000000"), path: dir.join("a"), sha1: None, size: 0 };
+            let e = download_one(&client, &missing).await.unwrap_err();
+            println!("404: {e} in {:.1}s", start.elapsed().as_secs_f64());
+            assert!(start.elapsed() < Duration::from_secs(3));
+            let start = Instant::now();
+            let url = "https://piston-data.mojang.com/v1/objects/a7e5a6024bfd3cd614625aa05629adf760020304/client.jar".to_string();
+            let bad = Download { url: url.clone(), path: dir.join("client.jar"), sha1: Some("0".repeat(40)), size: 0 };
+            let e = download_one(&client, &bad).await.unwrap_err();
+            println!("bad hash: {e} in {:.1}s", start.elapsed().as_secs_f64());
+            assert!(e.contains("checksum"));
+            assert!(!dir.join("client.jar").exists() && !dir.join("client.part-merkava").exists());
+            let good = Download { url, path: dir.join("client.jar"), sha1: Some("a7e5a6024bfd3cd614625aa05629adf760020304".into()), size: 0 };
+            assert_eq!(download_one(&client, &good).await.unwrap(), std::fs::metadata(dir.join("client.jar")).unwrap().len());
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// Times a full client download (jar, libraries, every asset) into an empty folder.
+    /// `cargo test --release --lib live_download_speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_download_speed() {
+        use std::time::Instant;
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = http_client();
+            let root = std::env::temp_dir().join("merkava-download-bench");
+            let _ = std::fs::remove_dir_all(&root);
+            let layout = Layout { root: root.clone() };
+            let id = std::env::var("MERKAVA_BENCH_VERSION").unwrap_or("1.21.4".into());
+            let m: serde_json::Value = get_json(&client, "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap();
+            let url = m["versions"].as_array().unwrap().iter().find(|v| v["id"] == id.as_str()).unwrap()["url"].as_str().unwrap().to_string();
+            let v = load_version(&client, &layout, &id, Some(&url)).await.unwrap();
+            let index = load_asset_index(&client, &layout, &v.asset_index).await.unwrap();
+            let plan = plan_client(&layout, &v, &index);
+            let (files, bytes) = (plan.len(), plan.iter().map(|d| d.size).sum::<u64>());
+            let start = Instant::now();
+            download_missing(&client, plan, |_, _, _, _| {}).await.unwrap();
+            let secs = start.elapsed().as_secs_f64();
+            println!("BENCH {id}: {files} files, {:.0} MB in {secs:.1}s = {:.1} MB/s", bytes as f64 / 1e6, bytes as f64 / 1e6 / secs);
+            let start = Instant::now();
+            download_missing(&client, plan_client(&layout, &v, &index), |_, _, _, _| {}).await.unwrap();
+            println!("BENCH already installed check: {:.2}s", start.elapsed().as_secs_f64());
+            let _ = std::fs::remove_dir_all(&root);
+        });
     }
 
     /// Real Mojang data: resolve 1.21.4 and 1.12.2 and build their command lines. Downloads only JSONs.

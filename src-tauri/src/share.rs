@@ -236,9 +236,9 @@ pub async fn instance_export(app: AppHandle, state: State<'_, JavaState>, id: St
 
 /// Which loaders a jar says it's for
 #[derive(Default, Debug)]
-struct JarInfo {
+pub(crate) struct JarInfo {
     /// Mod ids it adds (with display names), and ids it also provides
-    mods: Vec<(String, String)>,
+    pub(crate) mods: Vec<(String, String)>,
     provides: Vec<String>,
     /// Required mod ids (with the display name of the mod needing them, and the side needing it:
     /// "BOTH", "CLIENT" or "SERVER")
@@ -357,7 +357,7 @@ fn read_quilt_json(v: &Value, info: &mut JarInfo) {
     }
 }
 
-fn read_jar<R: Read + Seek>(reader: R, depth: u32) -> JarInfo {
+pub(crate) fn read_jar<R: Read + Seek>(reader: R, depth: u32) -> JarInfo {
     let mut info = JarInfo::default();
     let Ok(mut zip) = zip::ZipArchive::new(reader) else { return info };
     let text_of = |zip: &mut zip::ZipArchive<R>, name: &str| -> Option<String> {
@@ -567,13 +567,7 @@ mod tests {
         assert!(info.forge && !info.fabric);
         assert_eq!(info.mods, [("create".to_string(), "Create".to_string())]);
         assert_eq!(info.requires.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["forge", "flywheel"]);
-        let client_dep = jar(&[("META-INF/mods.toml", "[[mods]]
-modId=\"a\"
-[[dependencies.a]]
-modId=\"b\"
-mandatory=true
-side=\"CLIENT\"
-")]);
+        let client_dep = jar(&[("META-INF/mods.toml", "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"b\"\nmandatory=true\nside=\"CLIENT\"\n")]);
         let jars = vec![("a.jar".to_string(), client_dep)];
         assert!(check_jars(&jars, "forge", "1.20.1", "SERVER").is_empty());
         assert_eq!(check_jars(&jars, "forge", "1.20.1", "CLIENT").len(), 1);
@@ -619,6 +613,24 @@ side=\"CLIENT\"
         assert_eq!(api.nested, ["fabric-api-base"]);
         let user = jar(&[("fabric.mod.json", r#"{"id":"x","depends":{"fabric":"*","fabric-api-base":"*"}}"#)]);
         assert!(check_jars(&[("api.jar".into(), api), ("x.jar".into(), user)], "quilt", "1.21.1", "CLIENT").is_empty());
+    }
+
+    /// MERKAVA_TEST_JAR=<a jar from Modrinth>: it's found and linked by its hashes
+    #[test]
+    #[ignore]
+    fn live_hosted_lookup() {
+        tauri::async_runtime::block_on(live_hosted_lookup_async());
+    }
+
+    async fn live_hosted_lookup_async() {
+        let bytes = std::fs::read(std::env::var("MERKAVA_TEST_JAR").unwrap()).unwrap();
+        let sha1 = minecraft::sha1_hex(&bytes);
+        let sha512: String = Sha512::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let found = modrinth::hosted_by_hash(&reqwest::Client::builder().user_agent("merkava-test").build().unwrap(), &[sha1.clone()]).await.unwrap();
+        let file = &found[&sha1];
+        assert_eq!(file.sha512, sha512);
+        assert!(file.url.starts_with("https://cdn.modrinth.com/"), "{}", file.url);
+        assert_eq!(file.size, bytes.len() as u64);
     }
 
     /// MERKAVA_TEST_INSTANCES=<instances folder>: prints what the check finds in every instance

@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { FileArchive, FolderOpen, Globe, Loader2, Play, RefreshCw, Skull, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { CONTENT_CHANGED } from "@/lib/imports";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { Skeleton } from "@/components/skeletons";
@@ -53,6 +54,15 @@ export function WorldsTab({ instance, locked, onPlay }: WorldsTabProps) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Files dropped on the window land on disk behind this tab's back
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === instance.id) refresh(true);
+    };
+    window.addEventListener(CONTENT_CHANGED, onChanged);
+    return () => window.removeEventListener(CONTENT_CHANGED, onChanged);
+  }, [instance.id, refresh]);
 
   function added(result: WorldImport) {
     setWorlds(result.worlds);

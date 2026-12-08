@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/src/assets/merkava-mark.svg" />
     <title>Merkava</title>
     <script>
       // Apply saved appearance before first paint (see src/lib/appearance.tsx)
@@ -11,6 +12,7 @@
         var c = document.documentElement.classList;
         var glass = a.theme === "glass" || (a.windowEffect && a.windowEffect !== "none");
         if (glass) c.add("theme-glass");
+        if (a.theme === "amethyst") c.add("theme-amethyst");
         if (glass && window.__TAURI_INTERNALS__) c.add("window-transparent");
       } catch (e) {}
     </script>

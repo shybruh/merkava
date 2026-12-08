@@ -477,12 +477,13 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     // 3. Game files + command line
     let args = match player {
         Some(player) => {
+            let started = std::time::Instant::now();
             let game_assets = minecraft::prepare_client(client, &layout, &version, &dir, |files, total_files, bytes, total_bytes| {
                 let percent = if total_bytes > 0 { bytes as f64 / total_bytes as f64 * 100.0 } else { 0.0 };
                 emit_progress(
                     app,
                     id,
-                    format!("Downloading game files ({files}/{total_files}, {} of {})…", mb(bytes), mb(total_bytes)),
+                    format!("Downloading game files ({files}/{total_files}, {} of {}{})…", mb(bytes), mb(total_bytes), minecraft::speed_text(started, bytes)),
                     Some(percent),
                 );
             })

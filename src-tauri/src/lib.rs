@@ -1,13 +1,16 @@
 mod accounts;
 mod backups;
 mod curseforge;
+mod drop;
 mod forge;
+mod imports;
 mod instances;
 mod java;
 mod launch;
 mod minecraft;
 mod modrinth;
 mod packs;
+mod perf;
 mod settings;
 mod share;
 mod updates;
@@ -46,6 +49,14 @@ pub fn run() {
             share::instance_export,
             share::mods_check,
             instances::instance_duplicate,
+            instances::instance_import,
+            imports::import_scan,
+            imports::import_scan_folder,
+            imports::modpack_file_info,
+            imports::modpack_install_file,
+            drop::instance_add_files,
+            drop::classify_drop,
+            perf::perf_mods_plan,
             settings::validate_folder,
             java::java_list,
             java::java_required,

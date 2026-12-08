@@ -411,9 +411,10 @@ pub async fn install(client: &reqwest::Client, layout: &Layout, job: Install<'_>
             path
         }
     };
+    let started = std::time::Instant::now();
     minecraft::download_missing(client, plan, |files, total, bytes, total_bytes| {
         let percent = (total_bytes > 0).then(|| bytes as f64 / total_bytes as f64 * 50.0);
-        progress(format!("Downloading {label} libraries ({files}/{total})…"), percent);
+        progress(format!("Downloading {label} libraries ({files}/{total}{})…", minecraft::speed_text(started, bytes)), percent);
     })
     .await?;
 

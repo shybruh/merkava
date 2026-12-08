@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { PacksTab } from "@/components/instance/PacksTab";
 import { Skeleton } from "@/components/skeletons";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CONTENT_CHANGED } from "@/lib/imports";
 import { listWorlds, type WorldInfo } from "@/lib/worlds";
 import type { Instance } from "@/types";
 
@@ -11,6 +12,16 @@ export function DataPacksTab({ instance, locked }: { instance: Instance; locked?
   const isServer = instance.kind === "server";
   const [worlds, setWorlds] = useState<WorldInfo[] | null>(null);
   const [world, setWorld] = useState<string | null>(null);
+  // Bumped when files are dropped onto this instance (a new world may have arrived)
+  const [changes, setChanges] = useState(0);
+
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === instance.id) setChanges((n) => n + 1);
+    };
+    window.addEventListener(CONTENT_CHANGED, onChanged);
+    return () => window.removeEventListener(CONTENT_CHANGED, onChanged);
+  }, [instance.id]);
 
   useEffect(() => {
     if (isServer) return;
@@ -25,7 +36,7 @@ export function DataPacksTab({ instance, locked }: { instance: Instance; locked?
         setWorlds([]);
         toast.error("Couldn't read the worlds", { description: String(e) });
       });
-  }, [instance.id, isServer]);
+  }, [instance.id, isServer, changes]);
 
   if (isServer) {
     return (

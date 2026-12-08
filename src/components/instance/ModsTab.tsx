@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
+import { PerformanceDialog } from "@/components/instance/PerformanceDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
 import { Badge } from "@/components/ui/badge";
@@ -174,6 +175,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
           {instance.mods.length > 0 ? `${enabledCount} of ${instance.mods.length} enabled` : "No mods installed"}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
+          {!locked && <PerformanceDialog instance={instance} onMods={setMods} />}
           {onDisk && (
             <>
               {instance.mods.length > 0 && (

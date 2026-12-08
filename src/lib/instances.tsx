@@ -13,6 +13,8 @@ interface InstancesContextValue {
   loaded: boolean;
   /** Saved to disk; throws (and adds nothing) if the folder can't be used */
   create: (instance: Instance) => Promise<Instance>;
+  /** List an instance the backend already made (a duplicate) */
+  add: (instance: Instance) => void;
   /** Change an instance and save it. Saving errors are shown as a toast. */
   save: (id: string, change: (instance: Instance) => Instance) => Promise<void>;
   /** Re-read an instance from disk (its settings changed outside the app) */
@@ -63,6 +65,8 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
     [onDisk, update],
   );
 
+  const add = useCallback((instance: Instance) => update((prev) => [...prev, instance]), [update]);
+
   const save = useCallback(
     async (id: string, change: (i: Instance) => Instance) => {
       const current = latest.current.find((i) => i.id === id);
@@ -97,9 +101,7 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
     async (id: string, scope: Backup["scope"], automatic: boolean) => {
       const instance = latest.current.find((i) => i.id === id);
       if (!instance) return null;
-      const made = onDisk
-        ? await invoke<Backup | null>("backup_create", { id, scope, automatic })
-        : makeBackup(instance, scope, automatic);
+      const made = onDisk ? await invoke<Backup | null>("backup_create", { id, scope, automatic }) : makeBackup(instance, scope, automatic);
       if (made) {
         updateOne(id, (i) => ({
           ...i,
@@ -143,8 +145,8 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ instances, loaded, create, save, reload, patch: updateOne, remove, backup, restore, deleteBackup }),
-    [instances, loaded, create, save, reload, updateOne, remove, backup, restore, deleteBackup],
+    () => ({ instances, loaded, create, add, save, reload, patch: updateOne, remove, backup, restore, deleteBackup }),
+    [instances, loaded, create, add, save, reload, updateOne, remove, backup, restore, deleteBackup],
   );
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>;
 }

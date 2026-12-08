@@ -17,7 +17,21 @@ const themes: { value: Theme; label: string; description: string; preview: strin
     description: "See-through, using Mica or Acrylic",
     preview: "bg-[linear-gradient(135deg,oklch(0.42_0.02_250),oklch(0.3_0.01_270)_55%,oklch(0.36_0.02_200))]",
   },
+  {
+    value: "amethyst",
+    label: "Amethyst",
+    description: "Deep purple with pink highlights",
+    preview:
+      "bg-[radial-gradient(circle_at_15%_0%,#422A68,transparent_70%),radial-gradient(circle_at_100%_100%,#EB76C533,transparent_60%)] bg-[#20181F]",
+  },
 ];
+
+/** Each preview's panels and Play button, in that theme's colours */
+const mock: Record<Theme, { surface: string; play: string }> = {
+  dark: { surface: "bg-[oklch(0.205_0_0)]", play: "bg-[#10b981]" },
+  glass: { surface: "border border-white/15 bg-white/10", play: "bg-[#10b981]" },
+  amethyst: { surface: "border border-[#5F478B]/60 bg-[#422A68]/60", play: "bg-[linear-gradient(135deg,#EB76C5,#885BD5)]" },
+};
 
 export function AppearanceSettings() {
   const { theme, setTheme } = useAppearance();
@@ -28,10 +42,10 @@ export function AppearanceSettings() {
         <CardTitle>Theme</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-3">
           {themes.map((t) => {
             const active = theme === t.value;
-            const surface = t.value === "glass" ? "border border-white/15 bg-white/10" : "bg-[oklch(0.205_0_0)]";
+            const { surface, play } = mock[t.value];
             return (
               <button
                 key={t.value}
@@ -49,7 +63,7 @@ export function AppearanceSettings() {
                   <div className="flex flex-1 flex-col gap-1.5">
                     <div className={cn("h-1/2 rounded-md", surface)} />
                     <div className="mt-auto flex h-5 items-center justify-end rounded-md bg-white/5 px-1">
-                      <div className="h-3 w-8 rounded-sm bg-emerald-500" />
+                      <div className={cn("h-3 w-8 rounded-sm", play)} />
                     </div>
                   </div>
                   {active && (

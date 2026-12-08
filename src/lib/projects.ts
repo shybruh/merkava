@@ -166,6 +166,9 @@ export async function installModpackFiles(instanceId: string, source: ModSource,
   return { instance: await invoke<Instance>("modpack_install", { id: instanceId, versionId }), blocked: [] };
 }
 
+/** Fills a freshly created instance from a modpack file on disk (.mrpack or CurseForge zip) */
+export const installModpackFromFile = (instanceId: string, path: string) => invoke<PackInstallResult>("modpack_install_file", { id: instanceId, path });
+
 export const onPackProgress = (fn: (p: { id: string; message: string; percent: number }) => void): Promise<UnlistenFn> =>
   listen<{ id: string; message: string; percent: number }>("modpack://progress", (e) => fn(e.payload));
 

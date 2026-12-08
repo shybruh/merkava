@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { GameSettingsCard } from "@/components/instance/GameSettingsCard";
+import { ShareCard } from "@/components/instance/ShareCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -53,6 +54,8 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
       </Card>
 
       <GameSettingsCard instance={instance} onChange={onChange} />
+
+      <ShareCard instance={instance} busy={busy} />
 
       <Card className="ring-destructive/30">
         <CardHeader>

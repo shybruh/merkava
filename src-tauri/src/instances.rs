@@ -548,6 +548,88 @@ pub async fn instance_delete(
     .map_err(err)?
 }
 
+/// Game folders other launchers' instances were imported from (`importedFrom`)
+pub fn imported_from(app: &AppHandle) -> Vec<String> {
+    let Ok(data) = settings::data_dir(app) else { return Vec::new() };
+    read_registry(&data)
+        .map(|r| r.instances)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| read_meta(&e.path).ok())
+        .filter_map(|m| m.rest.get("importedFrom").and_then(Value::as_str).map(String::from))
+        .collect()
+}
+
+/// What to bring over from another launcher's game folder. The vanilla launcher's folder also holds
+/// every version and library it ever downloaded, so only the player's things come from there.
+const VANILLA_KEEP: [&str; 7] = ["saves", "resourcepacks", "shaderpacks", "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat"];
+const IMPORT_SKIP: [&str; 9] = ["logs", "crash-reports", "instance.cfg", "mmc-pack.json", "minecraftinstance.json", "profile.json", META_FILE, "natives", ".fabric"];
+
+fn copy_import(from: &Path, to: &Path, vanilla: bool) -> Result<(), String> {
+    if !vanilla {
+        return copy_tree(from, to, &IMPORT_SKIP);
+    }
+    std::fs::create_dir_all(to).map_err(err)?;
+    for name in VANILLA_KEEP {
+        let src = from.join(name);
+        if src.is_dir() {
+            copy_tree(&src, &to.join(name), &[])?;
+        } else if src.is_file() {
+            std::fs::copy(&src, to.join(name)).map_err(|e| format!("Couldn't copy {}: {e}", src.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Create an instance from another launcher's game folder: its files are copied (the original
+/// stays as it was) and its mods are looked up on Modrinth so they can be updated.
+#[tauri::command]
+pub async fn instance_import(
+    app: AppHandle,
+    store: State<'_, InstanceStore>,
+    java: State<'_, crate::java::JavaState>,
+    mut instance: InstanceMeta,
+    path: String,
+    from: String,
+    source: String,
+) -> Result<InstanceView, String> {
+    instance.validate()?;
+    let dir = PathBuf::from(&path);
+    let src = PathBuf::from(&from);
+    if !src.is_dir() {
+        return Err(format!("{from} isn't there anymore"));
+    }
+    if !dir.is_absolute() {
+        return Err("Please choose an absolute folder path".into());
+    }
+    if dir.exists() && std::fs::read_dir(&dir).map_err(err)?.next().is_some() {
+        return Err(format!("{} already exists and isn't empty. Pick another name.", dir.display()));
+    }
+    let (s, d) = (src.clone(), dir.clone());
+    let vanilla = source == "vanilla";
+    tauri::async_runtime::spawn_blocking(move || copy_import(&s, &d, vanilla))
+        .await
+        .map_err(err)?
+        .inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&dir);
+        })?;
+
+    let mods = crate::modrinth::identify_mods(&java.client, &dir, None).await;
+    instance.rest.insert("mods".into(), serde_json::to_value(mods).map_err(err)?);
+    instance.rest.insert("importedFrom".into(), from.into());
+
+    let _guard = store.lock.lock().map_err(err)?;
+    let data = settings::data_dir(&app)?;
+    let mut registry = read_registry(&data)?;
+    if registry.instances.iter().any(|e| e.id == instance.id || e.path == dir) {
+        return Err("That instance or folder is already in Merkava".into());
+    }
+    write_meta(&dir, &instance)?;
+    registry.instances.push(RegistryEntry { id: instance.id.clone(), path: dir.clone() });
+    write_registry(&data, &registry)?;
+    view(&app, instance, &dir)
+}
+
 /// `Fabric Survival!` -> `fabric-survival` (same as `folderName` in src/lib/launcher-settings.tsx)
 fn folder_name(name: &str) -> String {
     let mut out = String::new();
@@ -591,6 +673,11 @@ fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Copy a whole folder (a dropped world)
+pub fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    copy_tree(from, to, &[])
 }
 
 /// Lowest port from 25565 up that no other server instance uses

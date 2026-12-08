@@ -1,4 +1,5 @@
 import { Boxes, Layers, Settings, type LucideIcon } from "lucide-react";
+import logo from "@/assets/merkava-mark.svg";
 import { cn } from "@/lib/utils";
 import type { Page } from "@/types";
 import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
@@ -18,6 +19,10 @@ interface SidebarProps {
 export function Sidebar({ page, onNavigate, account }: SidebarProps) {
   return (
     <aside className="panel flex w-56 shrink-0 flex-col rounded-[20px] text-sidebar-foreground">
+      <div className="flex items-center gap-2 px-4 pt-4 pb-2">
+        <img src={logo} alt="" className="size-7" />
+        <span className="font-heading text-base font-semibold tracking-tight text-white">Merkava</span>
+      </div>
       <nav className="flex flex-1 flex-col gap-1 p-2">
         {navItems.map(({ page: target, label, icon: Icon }) => (
           <button

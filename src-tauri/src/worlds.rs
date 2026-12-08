@@ -262,7 +262,7 @@ pub async fn world_delete(app: AppHandle, id: String, folder: String) -> Result<
 // ---------- importing ----------
 
 /// A folder name in `saves` that isn't taken: "Name", "Name (2)", …
-fn free_name(saves: &Path, wanted: &str) -> String {
+pub(crate) fn free_name(saves: &Path, wanted: &str) -> String {
     let base: String = wanted.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
     let base = base.trim().trim_end_matches('.').to_string();
     let base = if base.is_empty() { "World".to_string() } else { base };
@@ -277,7 +277,7 @@ fn free_name(saves: &Path, wanted: &str) -> String {
 
 /// Unzip a world into `saves`. The zip may hold the world at its root or inside one folder.
 /// Returns the new folder's name.
-fn extract_world(zip_path: &Path, saves: &Path, fallback_name: &str) -> Result<String, String> {
+pub(crate) fn extract_world(zip_path: &Path, saves: &Path, fallback_name: &str) -> Result<String, String> {
     let file = std::fs::File::open(zip_path).map_err(|e| format!("Couldn't open {}: {e}", zip_path.display()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Not a zip file: {e}"))?;
     // The shallowest level.dat marks the world's root

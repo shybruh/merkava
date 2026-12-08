@@ -117,6 +117,10 @@ export interface Instance {
   game?: GameSettings;
   /** Time spent in-game, added up by the backend when the game closes */
   playTimeMs?: number;
+  /** Shown first on the Instances page */
+  pinned?: boolean;
+  /** Folder it's shown in on the Instances page */
+  group?: string;
 }
 
 /** A mod or modpack from a Modrinth/CurseForge search */
