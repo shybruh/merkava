@@ -8,12 +8,17 @@ import type { InstalledMod, Instance, ModLoader, ModSource, Project, ProjectVers
 export const sourceName: Record<ModSource, string> = { modrinth: "Modrinth", curseforge: "CurseForge" };
 
 /** What can be added to an instance from the Content tab */
-export type ContentKind = "mod" | "resourcepack" | "shader";
+export type ContentKind = "mod" | "resourcepack" | "shader" | "datapack" | "world";
+
+/** Content that's a file in a folder (data packs: in a world's datapacks/) */
+export type PackKind = "resourcepack" | "shader" | "datapack";
 
 export const contentLabel: Record<ContentKind, { one: string; many: string }> = {
   mod: { one: "mod", many: "mods" },
   resourcepack: { one: "resource pack", many: "resource packs" },
   shader: { one: "shader", many: "shaders" },
+  datapack: { one: "data pack", many: "data packs" },
+  world: { one: "world", many: "worlds" },
 };
 
 export interface SearchOptions {
@@ -220,29 +225,30 @@ export interface PackFileInstallResult {
 
 const previewPacks: Record<string, PackFileInfo[]> = {};
 
-export async function listPacks(instanceId: string, kind: Exclude<ContentKind, "mod">): Promise<PackFileInfo[]> {
-  if (!isTauri()) return previewPacks[`${instanceId}:${kind}`] ?? [];
-  return invoke<PackFileInfo[]>("packs_list", { id: instanceId, kind });
+/** `world`: the world a data pack goes in (game instances; servers use their own world) */
+export async function listPacks(instanceId: string, kind: PackKind, world?: string): Promise<PackFileInfo[]> {
+  if (!isTauri()) return previewPacks[`${instanceId}:${kind}:${world ?? ""}`] ?? [];
+  return invoke<PackFileInfo[]>("packs_list", { id: instanceId, kind, world: world ?? null });
 }
 
-export async function installPack(instanceId: string, project: Project, kind: Exclude<ContentKind, "mod">): Promise<PackFileInstallResult> {
+export async function installPack(instanceId: string, project: Project, kind: PackKind, world?: string): Promise<PackFileInstallResult> {
   if (!isTauri()) {
     await previewDelay();
-    const key = `${instanceId}:${kind}`;
+    const key = `${instanceId}:${kind}:${world ?? ""}`;
     const fileName = `${project.title}.zip`;
     previewPacks[key] = [...(previewPacks[key] ?? []).filter((f) => f.fileName !== fileName), { fileName, size: 4_200_000, folder: false }];
     return { fileName, warning: null, files: previewPacks[key]! };
   }
-  return invoke<PackFileInstallResult>("pack_install", { id: instanceId, source: project.source, projectId: project.id, kind });
+  return invoke<PackFileInstallResult>("pack_install", { id: instanceId, source: project.source, projectId: project.id, kind, world: world ?? null });
 }
 
-export async function removePack(instanceId: string, kind: Exclude<ContentKind, "mod">, fileName: string): Promise<PackFileInfo[]> {
+export async function removePack(instanceId: string, kind: PackKind, fileName: string, world?: string): Promise<PackFileInfo[]> {
   if (!isTauri()) {
-    const key = `${instanceId}:${kind}`;
+    const key = `${instanceId}:${kind}:${world ?? ""}`;
     previewPacks[key] = (previewPacks[key] ?? []).filter((f) => f.fileName !== fileName);
     return previewPacks[key]!;
   }
-  return invoke<PackFileInfo[]>("pack_remove", { id: instanceId, kind, fileName });
+  return invoke<PackFileInfo[]>("pack_remove", { id: instanceId, kind, fileName, world: world ?? null });
 }
 
 // ---------- updates (src-tauri/src/updates.rs) ----------
@@ -281,13 +287,13 @@ export async function checkModUpdates(instanceId: string): Promise<UpdateCheck<M
 export const updateMods = (instanceId: string, modIds: string[]) =>
   invoke<UpdateResult<InstalledMod[]>>("mods_update", { id: instanceId, modIds });
 
-export async function checkPackUpdates(instanceId: string, kind: Exclude<ContentKind, "mod">): Promise<UpdateCheck<PackUpdate>> {
+export async function checkPackUpdates(instanceId: string, kind: PackKind, world?: string): Promise<UpdateCheck<PackUpdate>> {
   if (!isTauri()) return previewDelay().then(() => ({ updates: [], warning: null }));
-  return invoke("packs_check_updates", { id: instanceId, kind });
+  return invoke("packs_check_updates", { id: instanceId, kind, world: world ?? null });
 }
 
-export const updatePacks = (instanceId: string, kind: Exclude<ContentKind, "mod">, fileNames: string[]) =>
-  invoke<UpdateResult<PackFileInfo[]>>("packs_update", { id: instanceId, kind, fileNames });
+export const updatePacks = (instanceId: string, kind: PackKind, fileNames: string[], world?: string) =>
+  invoke<UpdateResult<PackFileInfo[]>>("packs_update", { id: instanceId, kind, fileNames, world: world ?? null });
 
 export interface ModpackUpdateResult {
   instance: Instance;

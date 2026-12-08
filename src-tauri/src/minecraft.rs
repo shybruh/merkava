@@ -962,6 +962,16 @@ pub fn client_args(l: &ClientLaunch) -> Vec<String> {
     args
 }
 
+/// Whether the version takes `--quickPlaySingleplayer` / `--quickPlayMultiplayer` (1.20+).
+pub fn supports_quick_play(v: &Version) -> bool {
+    let Some(a) = &v.arguments else { return false };
+    a.game.iter().any(|arg| match arg {
+        Arg::Plain(s) => s.starts_with("--quickPlay"),
+        Arg::Ruled { value: ArgValue::One(s), .. } => s.starts_with("--quickPlay"),
+        Arg::Ruled { value: ArgValue::Many(list), .. } => list.iter().any(|s| s.starts_with("--quickPlay")),
+    })
+}
+
 pub fn server_args(jar: &Path, min_memory_mb: u32, max_memory_mb: u32, extra_jvm_args: &str) -> Vec<String> {
     let mut args = vec![format!("-Xms{min_memory_mb}M"), format!("-Xmx{max_memory_mb}M")];
     args.extend(user_jvm_args(extra_jvm_args));

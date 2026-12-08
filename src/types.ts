@@ -78,6 +78,18 @@ export interface InstanceModpack {
   versionId?: string;
 }
 
+/** Per-instance game options. Anything unset uses Minecraft's own default. */
+export interface GameSettings {
+  /** Window size in pixels */
+  width?: number;
+  height?: number;
+  fullscreen?: boolean;
+  /** "host" or "host:port", joined as soon as the game opens */
+  joinServer?: string;
+  /** Windows process priority */
+  priority?: "normal" | "above" | "high";
+}
+
 export interface InstallState {
   progress: number; // 0-100
   message: string;
@@ -102,6 +114,9 @@ export interface Instance {
   /** Present while a modpack is still installing */
   installing?: InstallState;
   lastPlayed?: string; // ISO date
+  game?: GameSettings;
+  /** Time spent in-game, added up by the backend when the game closes */
+  playTimeMs?: number;
 }
 
 /** A mod or modpack from a Modrinth/CurseForge search */

@@ -76,9 +76,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
       <Card>
         <CardHeader>
           <CardTitle>Memory & arguments</CardTitle>
-          <CardDescription>
-            Applied on next {instance.kind === "server" ? "start" : "launch"}.
-          </CardDescription>
+          <CardDescription>Applied on next {instance.kind === "server" ? "start" : "launch"}.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex items-center justify-between gap-4">
@@ -94,7 +92,12 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
                 update(
                   on
                     ? { useDefaults: true }
-                    : { useDefaults: false, minMemoryMb: defaults.minMemoryMb, maxMemoryMb: defaults.maxMemoryMb, jvmArgs: defaults.jvmArgs },
+                    : {
+                        useDefaults: false,
+                        minMemoryMb: defaults.minMemoryMb,
+                        maxMemoryMb: defaults.maxMemoryMb,
+                        jvmArgs: defaults.jvmArgs,
+                      },
                 )
               }
             />

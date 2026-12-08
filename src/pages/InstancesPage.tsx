@@ -25,7 +25,18 @@ interface InstancesPageProps {
   onCreate: (instance: Instance) => Promise<void>;
 }
 
-export function InstancesPage({ instances: all, mcVersions, canPlay, launch, running, onStop, loaded, onOpen, onPlay, onCreate }: InstancesPageProps) {
+export function InstancesPage({
+  instances: all,
+  mcVersions,
+  canPlay,
+  launch,
+  running,
+  onStop,
+  loaded,
+  onOpen,
+  onPlay,
+  onCreate,
+}: InstancesPageProps) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | InstanceKind>("all");
   const q = query.trim().toLowerCase();
@@ -58,9 +69,7 @@ export function InstancesPage({ instances: all, mcVersions, canPlay, launch, run
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <div className="min-w-0">
-            <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
-              Instances
-            </h1>
+            <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">Instances</h1>
           </div>
           <div className="ml-auto">
             <CreateInstanceDialog mcVersions={mcVersions} existing={all} onCreate={onCreate} />
@@ -94,11 +103,7 @@ export function InstancesPage({ instances: all, mcVersions, canPlay, launch, run
           </Grid>
         </Section>
       ) : instances.length === 0 ? (
-        <Empty>
-          {kind === "server"
-            ? "No servers yet."
-            : "No instances yet."}
-        </Empty>
+        <Empty>{kind === "server" ? "No servers yet." : "No instances yet."}</Empty>
       ) : (
         <>
           {recent.length > 0 && (

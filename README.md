@@ -43,6 +43,7 @@ src-tauri/src/
   curseforge.rs            CurseForge search, mod install (+ required deps), modpack (manifest.json) install
   packs.rs                 Resource packs + shaders: install from Modrinth/CurseForge, list/remove from the folders
   updates.rs               Mod / resource pack / shader updates, and moving a modpack instance to another pack version
+  worlds.rs                World list (reads level.dat), .zip import, CurseForge maps
   forge.rs                 Forge/NeoForge versions + install (runs the installer's processors itself), game and server
 ```
 
@@ -65,8 +66,10 @@ instances/<name>/{merkava.json, mods/, config/, saves/, ...}   (folder is user-c
 - [x] Fabric/Quilt loader, game and server
 - [x] Modrinth search/install, `.mrpack` import
 - [x] CurseForge search/install and modpacks (files with third-party downloads turned off are listed for manual download)
-- [x] Forge (1.12.2+) and NeoForge, game and server
+- [x] Forge (1.7.10+) and NeoForge, game and server
 - [x] Updates for mods, resource packs, shaders and modpacks (keeps worlds, settings and your own mods; backs up first)
+- [x] Data packs (per world, or the server's world) and worlds (import a .zip, download CurseForge maps, play a world straight from the launcher on 1.20+)
+- [x] Extras: window size/fullscreen, join a server on launch, process priority, dedicated GPU preference, minimize/hide while playing, play time, crash hints
 
 ## CurseForge API key
 

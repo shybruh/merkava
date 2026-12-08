@@ -1,12 +1,15 @@
-//! Resource packs and shader packs: files in an instance's `resourcepacks/` and `shaderpacks/`
-//! folders. The folder is the list, so packs added by hand (or from in-game) show up too.
-//! `merkava.json` (`packs`) only remembers which project each installed file came from, for updates.
+//! Resource packs, shader packs and data packs: files in an instance's `resourcepacks/` and
+//! `shaderpacks/` folders, or a world's `datapacks/` folder. The folder is the list, so packs added
+//! by hand (or from in-game) show up too. `merkava.json` (`packs`) only remembers which project each
+//! installed file came from, for updates.
+
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use crate::curseforge;
-use crate::instances::{self, InstanceMeta};
+use crate::instances::{self, InstanceMeta, Kind};
 use crate::java::JavaState;
 use crate::minecraft::{self, Download};
 use crate::modrinth::{self as mr, err};
@@ -15,6 +18,8 @@ use crate::modrinth::{self as mr, err};
 pub enum PackKind {
     ResourcePack,
     Shader,
+    /// Lives inside one world
+    DataPack,
 }
 
 impl PackKind {
@@ -22,6 +27,7 @@ impl PackKind {
         match kind {
             "resourcepack" => Ok(Self::ResourcePack),
             "shader" => Ok(Self::Shader),
+            "datapack" => Ok(Self::DataPack),
             _ => Err(format!("Unknown pack kind {kind:?}")),
         }
     }
@@ -30,12 +36,33 @@ impl PackKind {
         match self {
             Self::ResourcePack => "resourcepack",
             Self::Shader => "shader",
+            Self::DataPack => "datapack",
         }
     }
-    pub fn folder(self) -> &'static str {
-        match self {
-            Self::ResourcePack => "resourcepacks",
-            Self::Shader => "shaderpacks",
+}
+
+/// The world a server runs (server.properties `level-name`, "world" by default)
+pub fn server_world(dir: &Path) -> String {
+    instances::server_property(dir, "level-name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "world".into())
+}
+
+/// The folder packs of this kind go in. Data packs need a world: one of the game's saves, or the
+/// server's own world (then `world` is ignored).
+pub fn pack_dir(dir: &Path, meta: &InstanceMeta, kind: PackKind, world: Option<&str>) -> Result<PathBuf, String> {
+    match kind {
+        PackKind::ResourcePack => Ok(dir.join("resourcepacks")),
+        PackKind::Shader => Ok(dir.join("shaderpacks")),
+        PackKind::DataPack if meta.kind == Kind::Server => {
+            let level = server_world(dir);
+            mr::safe_relative(&level).map(|l| dir.join(l).join("datapacks")).ok_or_else(|| format!("Unusual level-name {level:?}"))
+        }
+        PackKind::DataPack => {
+            let world = world.filter(|w| mr::file_name_ok(w)).ok_or("Pick a world for data packs")?;
+            let saves = dir.join("saves").join(world);
+            if !saves.is_dir() {
+                return Err(format!("There's no world called {world}"));
+            }
+            Ok(saves.join("datapacks"))
         }
     }
 }
@@ -79,18 +106,32 @@ pub struct PackInstallResult {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PackEntry {
-    /// "resourcepack" or "shader"
+    /// "resourcepack", "shader" or "datapack"
     pub kind: String,
     pub file_name: String,
     pub source: String,
     pub project_id: String,
     #[serde(default)]
     pub version_id: Option<String>,
+    /// The world a data pack is in
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world: Option<String>,
 }
 
 impl PackEntry {
-    pub fn new(kind: PackKind, file_name: &str, source: &str, project_id: &str, version_id: &str) -> Self {
-        Self { kind: kind.name().into(), file_name: file_name.into(), source: source.into(), project_id: project_id.into(), version_id: Some(version_id.into()) }
+    pub fn new(kind: PackKind, world: Option<&str>, file_name: &str, source: &str, project_id: &str, version_id: &str) -> Self {
+        Self {
+            kind: kind.name().into(),
+            file_name: file_name.into(),
+            source: source.into(),
+            project_id: project_id.into(),
+            version_id: Some(version_id.into()),
+            world: world.map(str::to_string),
+        }
+    }
+
+    fn is(&self, kind: PackKind, world: Option<&str>) -> bool {
+        self.kind == kind.name() && self.world.as_deref() == world
     }
 }
 
@@ -101,21 +142,31 @@ pub fn tracked(meta: &InstanceMeta) -> Vec<PackEntry> {
 /// Remember `entry`, replacing what was known about its file (and `replaces`, the file it updated).
 pub fn track(meta: &mut InstanceMeta, entry: PackEntry, replaces: Option<&str>) {
     let mut list = tracked(meta);
-    list.retain(|p| p.kind != entry.kind || (p.file_name != entry.file_name && Some(p.file_name.as_str()) != replaces));
+    list.retain(|p| p.kind != entry.kind || p.world != entry.world || (p.file_name != entry.file_name && Some(p.file_name.as_str()) != replaces));
     list.push(entry);
     meta.rest.insert("packs".into(), serde_json::to_value(list).unwrap_or_default());
 }
 
-fn untrack(meta: &mut InstanceMeta, kind: PackKind, file_name: &str) {
+fn untrack(meta: &mut InstanceMeta, kind: PackKind, world: Option<&str>, file_name: &str) {
     let mut list = tracked(meta);
     let before = list.len();
-    list.retain(|p| p.kind != kind.name() || p.file_name != file_name);
+    list.retain(|p| !p.is(kind, world) || p.file_name != file_name);
     if list.len() != before {
         meta.rest.insert("packs".into(), serde_json::to_value(list).unwrap_or_default());
     }
 }
 
-pub fn list_folder(dir: &std::path::Path) -> Result<Vec<InstalledPackFile>, String> {
+/// Tracked packs of this kind (in this world, for data packs)
+pub fn tracked_of(meta: &InstanceMeta, kind: PackKind, world: Option<&str>) -> Vec<PackEntry> {
+    tracked(meta).into_iter().filter(|p| p.is(kind, world)).collect()
+}
+
+/// Data packs are tracked per world; servers have just one, so no name is stored
+pub fn world_key<'a>(meta: &InstanceMeta, kind: PackKind, world: Option<&'a str>) -> Option<&'a str> {
+    (kind == PackKind::DataPack && meta.kind == Kind::Client).then_some(world).flatten()
+}
+
+pub fn list_folder(dir: &Path) -> Result<Vec<InstalledPackFile>, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -135,23 +186,31 @@ pub fn list_folder(dir: &std::path::Path) -> Result<Vec<InstalledPackFile>, Stri
     Ok(out)
 }
 
-/// Resource packs or shader packs in the instance's folder.
+fn target(app: &AppHandle, id: &str, kind: &str, world: Option<&str>) -> Result<(PathBuf, InstanceMeta, PackKind, PathBuf), String> {
+    let kind = PackKind::parse(kind)?;
+    let dir = instances::instance_path(app, id)?;
+    let meta = instances::read_meta(&dir)?;
+    let folder = pack_dir(&dir, &meta, kind, world)?;
+    Ok((dir, meta, kind, folder))
+}
+
+/// Packs of this kind (data packs: in `world`, or the server's world).
 #[tauri::command]
-pub fn packs_list(app: AppHandle, id: String, kind: String) -> Result<Vec<InstalledPackFile>, String> {
-    let kind = PackKind::parse(&kind)?;
-    list_folder(&instances::instance_path(&app, &id)?.join(kind.folder()))
+pub fn packs_list(app: AppHandle, id: String, kind: String, world: Option<String>) -> Result<Vec<InstalledPackFile>, String> {
+    let (_, _, _, folder) = target(&app, &id, &kind, world.as_deref())?;
+    list_folder(&folder)
 }
 
 #[tauri::command]
-pub fn pack_remove(app: AppHandle, id: String, kind: String, file_name: String) -> Result<Vec<InstalledPackFile>, String> {
-    let kind = PackKind::parse(&kind)?;
+pub fn pack_remove(app: AppHandle, id: String, kind: String, world: Option<String>, file_name: String) -> Result<Vec<InstalledPackFile>, String> {
+    let (_, meta, kind, folder) = target(&app, &id, &kind, world.as_deref())?;
     if !mr::file_name_ok(&file_name) {
         return Err(format!("Unsafe file name {file_name:?}"));
     }
-    let dir = instances::instance_path(&app, &id)?.join(kind.folder());
-    let path = dir.join(&file_name);
+    let path = folder.join(&file_name);
+    let key = world_key(&meta, kind, world.as_deref()).map(str::to_string);
     let _ = instances::modify_meta(&app, &id, |meta, _| {
-        untrack(meta, kind, &file_name);
+        untrack(meta, kind, key.as_deref(), &file_name);
         Ok(())
     });
     let result = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
@@ -160,10 +219,19 @@ pub fn pack_remove(app: AppHandle, id: String, kind: String, file_name: String) 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("Couldn't delete {file_name} (is the game running?): {e}")),
     }
-    list_folder(&dir)
+    list_folder(&folder)
 }
 
-/// Download the newest build of a resource pack or shader for the instance's Minecraft version.
+/// The newest file of a pack project for this instance, from either site
+pub async fn newest_file(client: &reqwest::Client, source: &str, project_id: &str, meta: &InstanceMeta, kind: PackKind) -> Result<PackFile, String> {
+    let mc = mr::text(meta, "mcVersion");
+    match source {
+        "curseforge" => curseforge::pack_file(client, project_id, mc).await,
+        _ => mr::pack_file(client, project_id, mc, kind, mr::text(meta, "loader")).await,
+    }
+}
+
+/// Download the newest build of a pack for the instance's Minecraft version.
 #[tauri::command]
 pub async fn pack_install(
     app: AppHandle,
@@ -172,22 +240,17 @@ pub async fn pack_install(
     source: String,
     project_id: String,
     kind: String,
+    world: Option<String>,
 ) -> Result<PackInstallResult, String> {
-    let kind = PackKind::parse(&kind)?;
-    let dir = instances::instance_path(&app, &id)?;
-    let meta = instances::read_meta(&dir)?;
+    let (_, meta, kind, folder) = target(&app, &id, &kind, world.as_deref())?;
     let mc = mr::text(&meta, "mcVersion").to_string();
-    let loader = mr::text(&meta, "loader").to_string();
-    let file = match source.as_str() {
-        "curseforge" => curseforge::pack_file(&state.client, &project_id, &mc).await?,
-        _ => mr::pack_file(&state.client, &project_id, &mc, kind, &loader).await?,
-    };
+    let file = newest_file(&state.client, &source, &project_id, &meta, kind).await?;
     if !mr::file_name_ok(&file.file_name) {
         return Err(format!("Unsafe file name {:?}", file.file_name));
     }
-    let folder = dir.join(kind.folder());
     minecraft::download_one(&state.client, &Download { url: file.url, path: folder.join(&file.file_name), sha1: file.sha1, size: file.size }).await?;
-    let entry = PackEntry::new(kind, &file.file_name, if source == "curseforge" { "curseforge" } else { "modrinth" }, &project_id, &file.version_id);
+    let source = if source == "curseforge" { "curseforge" } else { "modrinth" };
+    let entry = PackEntry::new(kind, world_key(&meta, kind, world.as_deref()), &file.file_name, source, &project_id, &file.version_id);
     instances::modify_meta(&app, &id, |meta, _| {
         track(meta, entry, None);
         Ok(())
@@ -220,6 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn data_packs_go_in_the_world() {
+        let dir = std::env::temp_dir().join("merkava-datapack-dir-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("saves/My World")).unwrap();
+        let meta: InstanceMeta = serde_json::from_value(serde_json::json!({ "id": "x", "kind": "client", "name": "x" })).unwrap();
+        assert_eq!(pack_dir(&dir, &meta, PackKind::DataPack, Some("My World")).unwrap(), dir.join("saves/My World/datapacks"));
+        assert!(pack_dir(&dir, &meta, PackKind::DataPack, Some("../evil")).is_err());
+        assert!(pack_dir(&dir, &meta, PackKind::DataPack, None).is_err());
+        let server: InstanceMeta = serde_json::from_value(serde_json::json!({ "id": "x", "kind": "server", "name": "x" })).unwrap();
+        std::fs::write(dir.join("server.properties"), "level-name=survival\n").unwrap();
+        assert_eq!(pack_dir(&dir, &server, PackKind::DataPack, None).unwrap(), dir.join("survival/datapacks"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     #[ignore = "network"]
     fn live_pack_files() {
         tauri::async_runtime::block_on(async {
@@ -228,6 +306,9 @@ mod tests {
             assert!(shader.exact && shader.file_name.ends_with(".zip"), "{}", shader.file_name);
             let rp = mr::pack_file(&client, "faithful-32x", "1.21.1", PackKind::ResourcePack, "fabric").await.unwrap();
             assert!(rp.file_name.ends_with(".zip"), "{}", rp.file_name);
+            // Terralith ships both a mod jar and a data pack: the data pack must win
+            let dp = mr::pack_file(&client, "terralith", "1.21.1", PackKind::DataPack, "fabric").await.unwrap();
+            assert!(dp.exact && dp.file_name.ends_with(".zip"), "{}", dp.file_name);
             // Fresh Animations only allows downloads from the CurseForge website
             let blocked = curseforge::pack_file(&client, "453763", "1.21.1").await.err().unwrap_or_default();
             assert!(blocked.contains("curseforge.com"), "{blocked}");

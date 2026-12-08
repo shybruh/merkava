@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatRelative, loaderLabel } from "@/lib/format";
+import { formatPlayTime, formatRelative, loaderLabel } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
 import type { Account, Instance } from "@/types";
 
@@ -31,12 +31,25 @@ interface InstancePageProps {
   /** `force` kills a server instead of asking it to save and stop */
   onStop: (force: boolean) => void;
   onBack: () => void;
-  onPlay: () => void;
+  /** `world` opens that world straight away */
+  onPlay: (world?: string) => void;
   onChange: (instance: Instance) => void;
   onDelete: (deleteFiles: boolean) => void;
 }
 
-export function InstancePage({ instance, instances, account, busy, launch, running, onStop, onBack, onPlay, onChange, onDelete }: InstancePageProps) {
+export function InstancePage({
+  instance,
+  instances,
+  account,
+  busy,
+  launch,
+  running,
+  onStop,
+  onBack,
+  onPlay,
+  onChange,
+  onDelete,
+}: InstancePageProps) {
   const isServer = instance.kind === "server";
   const [tab, setTab] = useState<Tab>("mods");
   const installing = instance.installing;
@@ -89,6 +102,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
                   : isServer
                     ? "Never started"
                     : "Never played"}
+                {!isServer && formatPlayTime(instance.playTimeMs) && ` · ${formatPlayTime(instance.playTimeMs)}`}
               </span>
             </div>
           </div>
@@ -111,7 +125,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
             <Button
               className="h-9 min-w-28 rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500"
               disabled={playBlocked}
-              onClick={onPlay}
+              onClick={() => onPlay()}
             >
               {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
               {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
@@ -138,7 +152,7 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
-          <TabsTrigger value="mods">{isServer ? "Mods" : "Content"}</TabsTrigger>
+          <TabsTrigger value="mods">Content</TabsTrigger>
           <TabsTrigger value="console">{isServer ? "Console" : "Log"}</TabsTrigger>
           <TabsTrigger value="java">Java</TabsTrigger>
           {isServer && <TabsTrigger value="server">Server</TabsTrigger>}
@@ -147,7 +161,12 @@ export function InstancePage({ instance, instances, account, busy, launch, runni
         </TabsList>
         <div className="pt-3">
           <TabsContent value="mods">
-            <ContentTab instance={instance} onChange={onChange} locked={running} />
+            <ContentTab
+              instance={instance}
+              onChange={onChange}
+              locked={running}
+              onPlayWorld={playBlocked || running ? undefined : (world) => onPlay(world)}
+            />
           </TabsContent>
           <TabsContent value="console">
             <ConsoleTab instance={instance} running={running} />

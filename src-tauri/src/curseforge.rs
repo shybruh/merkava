@@ -27,6 +27,8 @@ const CLASS_MODPACKS: u32 = 4471;
 const CLASS_RESOURCE_PACKS: u32 = 12;
 const CLASS_SHADERS: u32 = 6552;
 const CLASS_DATAPACKS: u32 = 6945;
+/// Downloadable maps
+const CLASS_WORLDS: u32 = 17;
 /// File dependency relation: required
 const REQUIRED: u32 = 3;
 
@@ -334,6 +336,8 @@ fn class_of(kind: &str) -> u32 {
         "modpack" => CLASS_MODPACKS,
         "resourcepack" => CLASS_RESOURCE_PACKS,
         "shader" => CLASS_SHADERS,
+        "datapack" => CLASS_DATAPACKS,
+        "world" => CLASS_WORLDS,
         _ => CLASS_MODS,
     }
 }

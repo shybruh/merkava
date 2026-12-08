@@ -9,7 +9,9 @@ mod minecraft;
 mod modrinth;
 mod packs;
 mod settings;
+mod share;
 mod updates;
+mod worlds;
 
 use tauri::Manager;
 
@@ -40,6 +42,10 @@ pub fn run() {
             settings::settings_get,
             settings::settings_set_instances_dir,
             settings::settings_set_java_defaults,
+            settings::settings_set_game,
+            share::instance_export,
+            share::mods_check,
+            instances::instance_duplicate,
             settings::validate_folder,
             java::java_list,
             java::java_required,
@@ -84,6 +90,10 @@ pub fn run() {
             updates::packs_check_updates,
             updates::packs_update,
             updates::modpack_update,
+            worlds::worlds_list,
+            worlds::world_delete,
+            worlds::world_import,
+            worlds::world_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

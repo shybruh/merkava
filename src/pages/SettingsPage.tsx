@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { JvmArgsField, MemoryFields } from "@/components/java/JavaFields";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
+import { GameplaySettings } from "@/components/settings/GameplaySettings";
 import { JavaManager } from "@/components/settings/JavaManager";
 import { StorageSettings } from "@/components/settings/StorageSettings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,8 +15,7 @@ export function SettingsPage() {
   const { settings, setJavaDefaults } = useLauncherSettings();
   const [section, setSection] = useState<Section>("appearance");
   const defaults = settings.javaDefaults;
-  const saveDefaults = (patch: Partial<JavaDefaults>) =>
-    setJavaDefaults({ ...defaults, ...patch }).catch((e) => toast.error(String(e)));
+  const saveDefaults = (patch: Partial<JavaDefaults>) => setJavaDefaults({ ...defaults, ...patch }).catch((e) => toast.error(String(e)));
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -24,7 +24,7 @@ export function SettingsPage() {
       <Tabs value={section} onValueChange={(v) => setSection(v as Section)}>
         <TabsList>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
-          <TabsTrigger value="game">Memory & JVM</TabsTrigger>
+          <TabsTrigger value="game">Game</TabsTrigger>
           <TabsTrigger value="java">Java</TabsTrigger>
           <TabsTrigger value="storage">Storage</TabsTrigger>
         </TabsList>
@@ -32,7 +32,8 @@ export function SettingsPage() {
           <TabsContent value="appearance">
             <AppearanceSettings />
           </TabsContent>
-          <TabsContent value="game">
+          <TabsContent value="game" className="space-y-4">
+            <GameplaySettings />
             <Card>
               <CardHeader>
                 <CardTitle>Memory & JVM arguments</CardTitle>

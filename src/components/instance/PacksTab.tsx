@@ -1,8 +1,9 @@
-// Resource packs or shaders of an instance: whatever is in its resourcepacks/ or shaderpacks/ folder.
-import { useCallback, useEffect, useState } from "react";
+// Resource packs, shaders or data packs of an instance: whatever is in its resourcepacks/ or
+// shaderpacks/ folder, or a world's datapacks/ folder.
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ArrowUpCircle, Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpCircle, Database, Folder, FolderOpen, Image, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { Skeleton } from "@/components/skeletons";
@@ -16,20 +17,37 @@ import {
   listPacks,
   removePack,
   updatePacks,
+  contentLabel,
   type PackFileInfo,
+  type PackKind,
   type PackUpdate,
 } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import type { Instance, Project } from "@/types";
 
-type PackKind = "resourcepack" | "shader";
+/** The folder on disk, relative to the instance (data packs: in `world`) */
+function folderOf(instance: Instance, kind: PackKind, world?: string) {
+  if (kind === "resourcepack") return "resourcepacks";
+  if (kind === "shader") return "shaderpacks";
+  return instance.kind === "server" ? "world\\datapacks" : `saves\\${world}\\datapacks`;
+}
 
-const folderOf: Record<PackKind, string> = { resourcepack: "resourcepacks", shader: "shaderpacks" };
+const kindIcon = { resourcepack: Image, shader: Sparkles, datapack: Database };
 
 /** Shaders need a shader loader mod; these are the usual ones */
 const SHADER_MODS = ["iris", "oculus", "optifine"];
 
-export function PacksTab({ instance, kind, locked }: { instance: Instance; kind: PackKind; locked?: boolean }) {
+interface PacksTabProps {
+  instance: Instance;
+  kind: PackKind;
+  locked?: boolean;
+  /** Data packs: the world they're in (game instances) */
+  world?: string;
+  /** Shown at the start of the toolbar (the world picker) */
+  toolbarStart?: ReactNode;
+}
+
+export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksTabProps) {
   const store = useInstances();
   const [files, setFiles] = useState<PackFileInfo[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -40,21 +58,23 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
   const [updates, setUpdates] = useState<Map<string, PackUpdate> | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState<Set<string>>(new Set());
-  const many = kind === "shader" ? "shaders" : "resource packs";
+  const many = contentLabel[kind].many;
+  const folder = folderOf(instance, kind, world);
+  const KindIcon = kindIcon[kind];
 
   const refresh = useCallback(
     async (quiet = false) => {
       setRefreshing(true);
       try {
-        setFiles(await listPacks(instance.id, kind));
+        setFiles(await listPacks(instance.id, kind, world));
       } catch (e) {
         setFiles((f) => f ?? []);
-        if (!quiet) toast.error(`Couldn't read the ${folderOf[kind]} folder`, { description: String(e) });
+        if (!quiet) toast.error(`Couldn't read the ${many} folder`, { description: String(e) });
       } finally {
         setRefreshing(false);
       }
     },
-    [instance.id, kind],
+    [instance.id, kind, world, many],
   );
 
   useEffect(() => {
@@ -66,7 +86,7 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
   async function checkUpdates() {
     setChecking(true);
     try {
-      const { updates: found, warning } = await checkPackUpdates(instance.id, kind);
+      const { updates: found, warning } = await checkPackUpdates(instance.id, kind, world);
       setUpdates(new Map(found.map((u) => [u.fileName, u])));
       if (warning) toast.warning(warning);
       if (found.length === 0)
@@ -81,7 +101,7 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
   async function update(names: string[]) {
     setUpdating((s) => new Set([...s, ...names]));
     try {
-      const result = await updatePacks(instance.id, kind, names);
+      const result = await updatePacks(instance.id, kind, names, world);
       setFiles(result.items);
       setUpdates((m) => {
         const next = new Map(m);
@@ -101,7 +121,7 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
 
   async function install(project: Project) {
     try {
-      const result = await installPack(instance.id, project, kind);
+      const result = await installPack(instance.id, project, kind, world);
       setFiles(result.files);
       setInstalledIds((s) => new Set(s).add(project.id));
       toast.success(`Added ${project.title}`, { description: result.warning ?? undefined });
@@ -112,7 +132,7 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
 
   async function remove(file: PackFileInfo) {
     try {
-      setFiles(await removePack(instance.id, kind, file.fileName));
+      setFiles(await removePack(instance.id, kind, file.fileName, world));
       toast(`Removed ${file.fileName}`);
     } catch (e) {
       toast.error(`Couldn't remove ${file.fileName}`, { description: String(e) });
@@ -139,6 +159,7 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
+        {toolbarStart}
         <span className="text-sm text-muted-foreground">
           {files === null ? " " : files.length > 0 ? `${files.length} installed` : `No ${many} installed`}
         </span>
@@ -154,10 +175,10 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Open ${folderOf[kind]} folder`}
-                title={`Open ${folderOf[kind]} folder`}
+                aria-label={`Open ${many} folder`}
+                title={`Open ${many} folder`}
                 onClick={() =>
-                  revealItemInDir(`${instance.path}\\${folderOf[kind]}`)
+                  revealItemInDir(`${instance.path}\\${folder}`)
                     .catch(() => revealItemInDir(instance.path))
                     .catch((e) => toast.error(String(e)))
                 }
@@ -222,10 +243,8 @@ export function PacksTab({ instance, kind, locked }: { instance: Instance; kind:
               <li key={f.fileName} className="flex items-center gap-3 px-4 py-2.5">
                 {f.folder ? (
                   <Folder className="size-4 shrink-0 text-muted-foreground" />
-                ) : kind === "shader" ? (
-                  <Sparkles className="size-4 shrink-0 text-muted-foreground" />
                 ) : (
-                  <Image className="size-4 shrink-0 text-muted-foreground" />
+                  <KindIcon className="size-4 shrink-0 text-muted-foreground" />
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium" title={f.fileName}>

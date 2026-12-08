@@ -75,7 +75,11 @@ export function ServerProperties({ instance, running }: { instance: Instance; ru
         </CardDescription>
         {isTauri() && (
           <CardAction>
-            <Button variant="ghost" size="sm" onClick={() => revealItemInDir(`${instance.path}\\server.properties`).catch((e) => toast.error(String(e)))}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => revealItemInDir(`${instance.path}\\server.properties`).catch((e) => toast.error(String(e)))}
+            >
               <FileText className="size-4" />
               Show file
             </Button>
@@ -95,7 +99,9 @@ export function ServerProperties({ instance, running }: { instance: Instance; ru
             ))}
           </div>
         ) : shown.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">{props.length === 0 ? "No server.properties yet." : "No matches."}</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            {props.length === 0 ? "No server.properties yet." : "No matches."}
+          </p>
         ) : (
           <ul className="divide-y rounded-lg border">
             {shown.map((p) => {

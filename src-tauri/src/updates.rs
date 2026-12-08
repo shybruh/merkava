@@ -224,11 +224,10 @@ async fn find_pack_updates(
     dir: &Path,
     meta: &InstanceMeta,
     kind: PackKind,
+    world: Option<&str>,
     only: Option<&HashSet<String>>,
 ) -> Result<(Vec<(String, Candidate)>, Option<String>), String> {
-    let mc = mr::text(meta, "mcVersion").to_string();
-    let loader = mr::text(meta, "loader").to_string();
-    let folder = dir.join(kind.folder());
+    let folder = packs::pack_dir(dir, meta, kind, world)?;
     let hashes: Vec<(String, String)> = tauri::async_runtime::spawn_blocking({
         let folder = folder.clone();
         let only = only.cloned();
@@ -244,7 +243,7 @@ async fn find_pack_updates(
     .await
     .map_err(err)?;
     let known = mr::versions_by_hash(client, &hashes.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>()).await?;
-    let tracked: Vec<PackEntry> = packs::tracked(meta).into_iter().filter(|p| p.kind == kind.name() && p.source == "curseforge").collect();
+    let tracked: Vec<PackEntry> = packs::tracked_of(meta, kind, packs::world_key(meta, kind, world)).into_iter().filter(|p| p.source == "curseforge").collect();
     let cf_ids: Vec<u64> = tracked.iter().filter_map(|p| p.version_id.as_deref()?.parse().ok()).collect();
     let cf_dates = curseforge::file_dates(client, &cf_ids).await.unwrap_or_default();
 
@@ -258,11 +257,7 @@ async fn find_pack_updates(
         } else {
             continue;
         };
-        let latest = match source {
-            "curseforge" => curseforge::pack_file(client, &project, &mc).await,
-            _ => mr::pack_file(client, &project, &mc, kind, &loader).await,
-        };
-        let latest = match latest {
+        let latest = match packs::newest_file(client, source, &project, meta, kind).await {
             Ok(f) => f,
             Err(e) => {
                 warning.get_or_insert(format!("{file_name}: {e}"));
@@ -292,11 +287,17 @@ async fn find_pack_updates(
 }
 
 #[tauri::command]
-pub async fn packs_check_updates(app: AppHandle, state: State<'_, JavaState>, id: String, kind: String) -> Result<UpdateCheck<PackUpdate>, String> {
+pub async fn packs_check_updates(
+    app: AppHandle,
+    state: State<'_, JavaState>,
+    id: String,
+    kind: String,
+    world: Option<String>,
+) -> Result<UpdateCheck<PackUpdate>, String> {
     let kind = PackKind::parse(&kind)?;
     let dir = instances::instance_path(&app, &id)?;
     let meta = instances::read_meta(&dir)?;
-    let (found, warning) = find_pack_updates(&state.client, &dir, &meta, kind, None).await?;
+    let (found, warning) = find_pack_updates(&state.client, &dir, &meta, kind, world.as_deref(), None).await?;
     let updates = found.into_iter().map(|(file_name, c)| PackUpdate { file_name, latest: c.version, new_file_name: c.file_name }).collect();
     Ok(UpdateCheck { updates, warning })
 }
@@ -337,8 +338,10 @@ fn follow_rename(dir: &Path, kind: PackKind, old: &str, new: &str) {
                 }
             }
         }
+        // The game enables data packs it hasn't seen before when the world loads
+        PackKind::DataPack => {}
         PackKind::Shader => {
-            let folder = dir.join(kind.folder());
+            let folder = dir.join("shaderpacks");
             let (old_settings, new_settings) = (folder.join(format!("{old}.txt")), folder.join(format!("{new}.txt")));
             if old_settings.is_file() && !new_settings.exists() {
                 let _ = std::fs::rename(old_settings, new_settings);
@@ -356,6 +359,7 @@ pub async fn packs_update(
     state: State<'_, JavaState>,
     id: String,
     kind: String,
+    world: Option<String>,
     file_names: Vec<String>,
 ) -> Result<UpdateResult<Vec<packs::InstalledPackFile>>, String> {
     let kind = PackKind::parse(&kind)?;
@@ -363,8 +367,9 @@ pub async fn packs_update(
     let dir = instances::instance_path(&app, &id)?;
     let meta = instances::read_meta(&dir)?;
     let only: HashSet<String> = file_names.into_iter().collect();
-    let (found, _) = find_pack_updates(client, &dir, &meta, kind, Some(&only)).await?;
-    let folder = dir.join(kind.folder());
+    let (found, _) = find_pack_updates(client, &dir, &meta, kind, world.as_deref(), Some(&only)).await?;
+    let folder = packs::pack_dir(&dir, &meta, kind, world.as_deref())?;
+    let world_key = packs::world_key(&meta, kind, world.as_deref()).map(str::to_string);
     let (mut updated, mut failed) = (Vec::new(), Vec::new());
     for (old, c) in found {
         let download = Download { url: c.url.clone(), path: folder.join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
@@ -374,7 +379,7 @@ pub async fn packs_update(
                     remove_if_exists(&folder.join(&old))?;
                 }
                 follow_rename(dir, kind, &old, &c.file_name);
-                packs::track(meta, PackEntry::new(kind, &c.file_name, c.source, &c.project_id, &c.version_id), Some(&old));
+                packs::track(meta, PackEntry::new(kind, world_key.as_deref(), &c.file_name, c.source, &c.project_id, &c.version_id), Some(&old));
                 Ok(())
             })
             .map(|_| ()),

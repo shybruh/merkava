@@ -35,9 +35,51 @@ export interface MinecraftVersion {
   releaseTime: string;
 }
 
-/** Resolves once the game/server process is running. Rejects with a readable message. */
-export const launchInstance = (id: string, account: Account | null) =>
-  invoke<void>("instance_launch", { id, account: account && { username: account.username, uuid: account.uuid } });
+/** Resolves once the game/server process is running. Rejects with a readable message.
+ *  `world` opens that world (a folder in saves/) straight away (Minecraft 1.20+). */
+export const launchInstance = (id: string, account: Account | null, world?: string) =>
+  invoke<void>("instance_launch", { id, account: account && { username: account.username, uuid: account.uuid }, world: world ?? null });
+
+/** Minecraft 1.20+ can open a world or server straight from the launcher */
+export function supportsQuickPlay(mcVersion: string): boolean {
+  const release = /^1\.(\d+)/.exec(mcVersion);
+  if (release) return Number(release[1]) >= 20;
+  return /^\d{2}\.\d/.test(mcVersion) || /^\d{2}w\d{2}/.test(mcVersion); // 26.x releases and snapshots
+}
+
+/** Why a game closed with an error, in plain words, from its last log lines */
+export function crashHint(log: string[]): string | null {
+  const text = log.join("\n");
+  const hints: [RegExp, string][] = [
+    [/OutOfMemoryError|Java heap space/i, "Minecraft ran out of memory. Give it more in the Java tab."],
+    [
+      /Could not reserve enough space|Invalid maximum heap size/i,
+      "Java couldn't get the memory it was asked for. Lower the maximum memory in the Java tab.",
+    ],
+    [
+      /UnsupportedClassVersionError|compiled by a more recent version of the Java Runtime/i,
+      "Something needs a newer Java. Set Java to Auto in the Java tab.",
+    ],
+    [
+      /DuplicateModsFoundException|Duplicate mods? found|duplicate mod/i,
+      "The same mod is installed twice. Remove one copy in the Content tab.",
+    ],
+    [
+      /Incompatible mods? found|requires (?:any )?version|Missing or unsupported mandatory dependencies/i,
+      "A mod is missing another mod it needs, or needs a different version. Check the Content tab.",
+    ],
+    [
+      /Mixin(?:ApplyError| apply failed|TransformerError)|mixin\.transformer/i,
+      "A mod failed to load. Often two mods that don't work together, or a mod for another version.",
+    ],
+    [
+      /GLFW error 65542|Pixel format not accelerated|does not appear to support OpenGL|OpenGL.*not supported/i,
+      "Your graphics driver couldn't start the game. Update your graphics driver.",
+    ],
+    [/EXCEPTION_ACCESS_VIOLATION/i, "Java crashed in native code, usually a graphics driver or a shader/performance mod."],
+  ];
+  return hints.find(([re]) => re.test(text))?.[1] ?? null;
+}
 
 /** Servers save and stop; games (or `force`) are closed straight away. */
 export const stopInstance = (id: string, force = false) => invoke<void>("instance_stop", { id, force });

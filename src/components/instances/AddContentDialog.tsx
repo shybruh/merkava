@@ -27,10 +27,12 @@ interface AddContentDialogProps {
   onInstall: (project: Project) => Promise<void>;
 }
 
-/** Browse Modrinth / CurseForge for mods, resource packs or shaders and install them. */
+/** Browse Modrinth / CurseForge for mods, packs or worlds and install them. Worlds are CurseForge-only. */
 export function AddContentDialog({ instance, kind, installed, onInstall }: AddContentDialogProps) {
   const [open, setOpen] = useState(false);
-  const [source, setSource] = useState<ModSource>("modrinth");
+  // Modrinth has no maps
+  const onlyCurseForge = kind === "world";
+  const [source, setSource] = useState<ModSource>(onlyCurseForge ? "curseforge" : "modrinth");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("relevance");
   const [category, setCategory] = useState("");
@@ -89,6 +91,7 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
           </DialogTitle>
           <DialogDescription>
             {target}
+            {onlyCurseForge && " · from CurseForge"}
             {isMod && isServer && source === "modrinth" && ", server-compatible"}.{isMod && " Dependencies are installed too."}
             {isMod && isServer && source === "curseforge" && " CurseForge doesn't mark client-only mods."}
           </DialogDescription>
@@ -114,12 +117,14 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
             category={category}
             onCategoryChange={setCategory}
           />
-          <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)}>
-            <TabsList>
-              <TabsTrigger value="modrinth">Modrinth</TabsTrigger>
-              <TabsTrigger value="curseforge">CurseForge</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          {!onlyCurseForge && (
+            <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)}>
+              <TabsList>
+                <TabsTrigger value="modrinth">Modrinth</TabsTrigger>
+                <TabsTrigger value="curseforge">CurseForge</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          )}
         </div>
 
         <ScrollArea className="-mx-4 min-h-0 flex-1">
@@ -186,7 +191,15 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                             ) : (
                               <Download className="size-4" />
                             )}
-                            {busy ? "Installing" : isInstalled ? "Installed" : "Install"}
+                            {busy
+                              ? kind === "world"
+                                ? "Adding"
+                                : "Installing"
+                              : isInstalled
+                                ? "Installed"
+                                : kind === "world"
+                                  ? "Add"
+                                  : "Install"}
                           </Button>
                         </div>
                       </CardContent>

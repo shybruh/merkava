@@ -26,12 +26,29 @@ impl Default for JavaDefaults {
     }
 }
 
+/// Launcher-wide game options (Settings → Game).
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameOptions {
+    /// Ask Windows to run Java on the dedicated graphics card (laptops with two GPUs)
+    pub prefer_dedicated_gpu: bool,
+    /// What the launcher window does when a game starts: "keep", "minimize" or "hide"
+    pub after_launch: String,
+}
+
+impl Default for GameOptions {
+    fn default() -> Self {
+        Self { prefer_dedicated_gpu: false, after_launch: "keep".into() }
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 struct StoredSettings {
     /// Custom instances folder; `None` means the default `<data>/instances`
     instances_dir: Option<PathBuf>,
     java_defaults: JavaDefaults,
+    game: GameOptions,
 }
 
 /// What the frontend sees: paths already resolved.
@@ -42,6 +59,7 @@ pub struct SettingsView {
     pub default_instances_dir: String,
     pub is_default_instances_dir: bool,
     pub java_defaults: JavaDefaults,
+    pub game: GameOptions,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -84,12 +102,15 @@ pub fn java_defaults(app: &AppHandle) -> Result<JavaDefaults, String> {
     Ok(load(app)?.java_defaults)
 }
 
+pub fn game_options(app: &AppHandle) -> Result<GameOptions, String> {
+    Ok(load(app)?.game)
+}
+
 fn default_instances_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("instances"))
 }
 
 /// Folder new instances are created in. Used by instance creation/launch code.
-#[allow(dead_code)] // wired up once instance creation moves to Rust
 pub fn instances_dir(app: &AppHandle) -> Result<PathBuf, String> {
     match load(app)?.instances_dir {
         Some(dir) => Ok(dir),
@@ -105,6 +126,7 @@ fn view(app: &AppHandle, stored: &StoredSettings) -> Result<SettingsView, String
         instances_dir: current.to_string_lossy().into_owned(),
         default_instances_dir: default.to_string_lossy().into_owned(),
         java_defaults: stored.java_defaults.clone(),
+        game: stored.game.clone(),
     })
 }
 
@@ -146,6 +168,17 @@ pub fn settings_set_java_defaults(app: AppHandle, defaults: JavaDefaults) -> Res
     validate_memory(defaults.min_memory_mb, defaults.max_memory_mb)?;
     let mut stored = load(&app)?;
     stored.java_defaults = defaults;
+    save(&app, &stored)?;
+    view(&app, &stored)
+}
+
+#[tauri::command]
+pub fn settings_set_game(app: AppHandle, game: GameOptions) -> Result<SettingsView, String> {
+    if !["keep", "minimize", "hide"].contains(&game.after_launch.as_str()) {
+        return Err(format!("Unknown launcher behaviour {:?}", game.after_launch));
+    }
+    let mut stored = load(&app)?;
+    stored.game = game;
     save(&app, &stored)?;
     view(&app, &stored)
 }

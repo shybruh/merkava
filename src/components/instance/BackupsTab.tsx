@@ -36,8 +36,12 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
     setWorking("backup");
     try {
       const made = await store.backup(instance.id, scope, false);
-      if (made) toast.success(scope === "worlds" ? "World backup created" : "Full backup created", { description: formatBytes(made.sizeBytes) });
-      else toast(`No ${isServer ? "world" : "worlds"} to back up yet`, { description: `${isServer ? "Start the server" : "Play"} once to create one.` });
+      if (made)
+        toast.success(scope === "worlds" ? "World backup created" : "Full backup created", { description: formatBytes(made.sizeBytes) });
+      else
+        toast(`No ${isServer ? "world" : "worlds"} to back up yet`, {
+          description: `${isServer ? "Start the server" : "Play"} once to create one.`,
+        });
     } catch (e) {
       toast.error("Backup failed", { description: String(e) });
     } finally {
@@ -73,9 +77,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
       <Card>
         <CardHeader>
           <CardTitle>Automatic backups</CardTitle>
-          <CardDescription>
-            Before every {isServer ? "start" : "launch"}. Manual backups are kept.
-          </CardDescription>
+          <CardDescription>Before every {isServer ? "start" : "launch"}. Manual backups are kept.</CardDescription>
         </CardHeader>
         <CardContent className="flex items-center gap-4">
           <Switch
@@ -93,7 +95,11 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
             onValueChange={(v) => {
               if (!v) return;
               const keep = Number(v);
-              onChange({ ...instance, backupSettings: { ...instance.backupSettings, keep }, backups: withRetention(instance.backups, keep) });
+              onChange({
+                ...instance,
+                backupSettings: { ...instance.backupSettings, keep },
+                backups: withRetention(instance.backups, keep),
+              });
             }}
           >
             <SelectTrigger className="w-36">
@@ -112,9 +118,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
 
       <div className="flex items-center gap-3">
         <h3 className="font-medium">Backups</h3>
-        <span className="text-sm text-muted-foreground">
-          {backups.length ? `${backups.length} · ${formatBytes(total)}` : "None yet"}
-        </span>
+        <span className="text-sm text-muted-foreground">{backups.length ? `${backups.length} · ${formatBytes(total)}` : "None yet"}</span>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button className="ml-auto" disabled={!!working || busy} />}>
             {working ? <Loader2 className="size-4 animate-spin" /> : <Archive className="size-4" />}
@@ -139,9 +143,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
       </div>
 
       {backups.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No backups yet.
-        </div>
+        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No backups yet.</div>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
           {backups.map((b) => (
@@ -180,7 +182,10 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
         title="Delete this backup?"
-        description={deleting && `The backup from ${new Date(deleting.createdAt).toLocaleString()} (${formatBytes(deleting.sizeBytes)}) will be permanently deleted.`}
+        description={
+          deleting &&
+          `The backup from ${new Date(deleting.createdAt).toLocaleString()} (${formatBytes(deleting.sizeBytes)}) will be permanently deleted.`
+        }
         confirmLabel="Delete backup"
         destructive
         onConfirm={() => deleting && remove(deleting)}

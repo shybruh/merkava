@@ -250,7 +250,7 @@ pub async fn modrinth_search(
     category: Option<String>,
 ) -> Result<SearchPage, String> {
     let project_type = match kind.as_str() {
-        "modpack" | "resourcepack" | "shader" => kind.as_str(),
+        "modpack" | "resourcepack" | "shader" | "datapack" => kind.as_str(),
         _ => "mod",
     };
     let mut facets: Vec<Vec<String>> = vec![vec![format!("project_type:{project_type}")]];
@@ -338,7 +338,8 @@ pub async fn modrinth_categories(state: State<'_, JavaState>, kind: String) -> R
     let all: Vec<ApiCategory> = minecraft::get_json(&state.client, &format!("{API}/tag/category")).await.map_err(|e| format!("Modrinth: {e}"))?;
     let mut out: Vec<Category> = all
         .into_iter()
-        .filter(|c| c.project_type == kind)
+        // Data packs use the mod categories
+        .filter(|c| c.project_type == if kind == "datapack" { "mod" } else { kind.as_str() })
         .map(|c| {
             let group = match c.header.as_str() {
                 "categories" => String::new(),
@@ -845,6 +846,31 @@ pub(crate) async fn versions_by_hash(client: &reqwest::Client, hashes: &[String]
     Ok(found.into_iter().map(|(h, v)| (h, KnownFile { project_id: v.project_id, version_id: v.id, date: v.date_published })).collect())
 }
 
+/// A file Modrinth hosts, for linking to it from an exported `.mrpack`
+pub(crate) struct HostedFile {
+    pub url: String,
+    pub sha512: String,
+    pub size: u64,
+}
+
+/// Files (by sha1) Modrinth has, with their CDN link. Files it doesn't know are left out.
+pub(crate) async fn hosted_by_hash(client: &reqwest::Client, hashes: &[String]) -> Result<HashMap<String, HostedFile>, String> {
+    if hashes.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let found: HashMap<String, ApiVersion> = post_json(client, "version_files", json!({ "hashes": hashes, "algorithm": "sha1" })).await?;
+    let mut out = HashMap::new();
+    for (hash, version) in found {
+        let file = version.files.into_iter().find(|f| f.hashes.get("sha1").is_some_and(|h| h.eq_ignore_ascii_case(&hash)));
+        if let Some(f) = file {
+            if let (true, Some(sha512)) = (f.url.starts_with("https://cdn.modrinth.com/"), f.hashes.get("sha512")) {
+                out.insert(hash, HostedFile { url: f.url, sha512: sha512.clone(), size: f.size });
+            }
+        }
+    }
+    Ok(out)
+}
+
 async fn post_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, path: &str, body: Value) -> Result<T, String> {
     let resp = client.post(format!("{API}/{path}")).json(&body).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("Modrinth: {e}"))?;
     resp.json().await.map_err(|e| format!("Modrinth: {e}"))
@@ -903,11 +929,14 @@ pub(crate) async fn pack_file(client: &reqwest::Client, project: &str, mc: &str,
     let preferred = match (kind, loader) {
         (crate::packs::PackKind::Shader, "fabric" | "quilt") => "iris",
         (crate::packs::PackKind::Shader, _) => "optifine",
+        (crate::packs::PackKind::DataPack, _) => "datapack",
         _ => "minecraft",
     };
-    let rank = |v: &ApiVersion| (!v.game_versions.iter().any(|g| g == mc), !v.loaders.iter().any(|l| l == preferred));
+    // Many data packs also ship as mods: only the data pack builds will do
+    let usable = |v: &&ApiVersion| kind != crate::packs::PackKind::DataPack || v.loaders.iter().any(|l| l == "datapack");
+    let rank = |v: &&ApiVersion| (!v.game_versions.iter().any(|g| g == mc), !v.loaders.iter().any(|l| l == preferred));
     // Modrinth lists versions newest first; min_by_key keeps the first of equal rank
-    let version = versions.iter().min_by_key(|v| rank(v)).ok_or("This project has no files")?;
+    let version = versions.iter().filter(usable).min_by_key(rank).ok_or("This project has no data pack download")?;
     let file = primary_file(version).ok_or("That version has no files")?;
     Ok(crate::packs::PackFile {
         url: file.url.clone(),

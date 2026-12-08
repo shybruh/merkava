@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "sonner";
 import { Backdrop } from "@/components/layout/Backdrop";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -10,6 +11,7 @@ import { defaultServer, makeInstance } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
 import {
   IDLE_LAUNCH,
+  crashHint,
   launchInstance as launchInstanceCommand,
   minecraftVersions,
   onInstanceExited,
@@ -19,6 +21,7 @@ import {
   type LaunchState,
 } from "@/lib/launch";
 import { useAccounts } from "@/lib/accounts";
+import { useLauncherSettings } from "@/lib/launcher-settings";
 import { mockMcVersions } from "@/lib/mock-data";
 import { installModpackFiles, onPackProgress, versionLoader, type BlockedFile } from "@/lib/projects";
 import { InstancePage } from "@/pages/InstancePage";
@@ -49,6 +52,9 @@ export default function App() {
   instancesRef.current = instances;
   const reloadRef = useRef(store.reload);
   reloadRef.current = store.reload;
+  const { settings } = useLauncherSettings();
+  /** Games whose start minimized/hid the launcher; it comes back when the last one closes */
+  const tuckedAway = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -66,13 +72,22 @@ export default function App() {
       });
       const exited = instancesRef.current.find((i) => i.id === id);
       const name = exited?.name ?? "The instance";
-      // A stopped server's console may have changed server.properties (e.g. /whitelist on)
-      if (exited?.kind === "server") reloadRef.current(id).catch(console.error);
+      // Play time was added up (games), or the console may have changed server.properties
+      reloadRef.current(id).catch(console.error);
+      if (tuckedAway.current.delete(id) && tuckedAway.current.size === 0) {
+        const win = getCurrentWindow();
+        win
+          .show()
+          .then(() => win.unminimize())
+          .then(() => win.setFocus())
+          .catch(console.error);
+      }
       if (code === 0 || stopped) {
         toast(`${name} closed`);
       } else {
+        const hint = crashHint(log);
         toast.error(`${name} crashed${code !== null ? ` (exit code ${code})` : ""}`, {
-          description: log.slice(-6).join("\n") || undefined,
+          description: [hint, ...log.slice(hint ? -4 : -6)].filter(Boolean).join("\n") || undefined,
           duration: 15000,
           classNames: {
             description: "whitespace-pre-line break-all font-mono text-[11px]",
@@ -218,7 +233,7 @@ export default function App() {
     }
   }
 
-  async function launchInstance(instance: Instance) {
+  async function launchInstance(instance: Instance, world?: string) {
     if (busy || running.has(instance.id) || !canLaunch(instance)) return;
     const isServer = instance.kind === "server";
     const progress = (value: number, message: string) => setLaunch({ instanceId: instance.id, progress: value, message });
@@ -260,14 +275,24 @@ export default function App() {
         }));
     });
     try {
-      await launchInstanceCommand(instance.id, activeAccount);
+      await launchInstanceCommand(instance.id, activeAccount, world);
       setRunning((r) => new Set(r).add(instance.id));
+      const after = settings.game.afterLaunch;
+      if (!isServer && after !== "keep") {
+        tuckedAway.current.add(instance.id);
+        const win = getCurrentWindow();
+        (after === "hide" ? win.hide() : win.minimize()).catch(console.error);
+      }
       store.save(instance.id, (i) => ({
         ...i,
         lastPlayed: new Date().toISOString(),
       }));
       toast.success(
-        isServer ? `${instance.name} is starting on port ${instance.server?.port}` : `Minecraft ${instance.mcVersion} is starting`,
+        isServer
+          ? `${instance.name} is starting on port ${instance.server?.port}`
+          : world
+            ? `Opening ${world} in Minecraft ${instance.mcVersion}`
+            : `Minecraft ${instance.mcVersion} is starting`,
       );
     } catch (e) {
       toast.error(`Couldn't start ${instance.name}`, {
@@ -335,7 +360,7 @@ export default function App() {
                   launch={launch.instanceId === opened.id ? launch : null}
                   onStop={(force) => stopInstance(opened, force)}
                   onBack={() => setOpenId(null)}
-                  onPlay={() => launchInstance(opened)}
+                  onPlay={(world) => launchInstance(opened, world)}
                   onChange={updateInstance}
                   onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
                 />

@@ -7,7 +7,8 @@
 //! launchers do. Game installs go into the shared `libraries/` and `versions/` folders; server
 //! installs go into the server's own folder (Forge's start scripts expect `libraries/` there).
 //!
-//! Forge for Minecraft 1.12.2 and newer works. Older installers use a different format.
+//! Older Forge (Minecraft 1.7.10 – 1.12.2's early builds) ships a different installer: one profile
+//! (`install` + `versionInfo`), the Forge jar inside, and no processors. See `install_legacy`.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -61,11 +62,13 @@ impl Side {
 
 // ---------- versions ----------
 
+/// The oldest Minecraft version Merkava installs Forge for
+pub const OLDEST_FORGE: &str = "1.7.10";
 const FORGE_MAVEN: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge";
 const NEO_MAVEN: &str = "https://maven.neoforged.net/releases/net/neoforged";
 
 /// Numbers in a version, for sorting: "47.4.10" > "47.4.9"
-fn version_key(v: &str) -> Vec<u64> {
+pub(crate) fn version_key(v: &str) -> Vec<u64> {
     v.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(0)).collect()
 }
 
@@ -93,6 +96,8 @@ pub async fn versions(client: &reqwest::Client, flavor: Flavor, mc: &str) -> Res
     }
     let mut out: Vec<LoaderVersion> = Vec::new();
     match flavor {
+        // Forge for 1.6.x and older refuses to start from a modern launcher, so it isn't offered
+        Flavor::Forge if version_key(mc) < version_key(OLDEST_FORGE) => {}
         Flavor::Forge => {
             let xml = client.get(format!("{FORGE_MAVEN}/maven-metadata.xml")).send().await.and_then(|r| r.error_for_status()).map_err(err)?.text().await.map_err(err)?;
             #[derive(Deserialize, Default)]
@@ -181,7 +186,7 @@ struct InstallProfile {
     processors: Vec<Processor>,
     #[serde(default)]
     libraries: Vec<Library>,
-    /// Only in pre-1.12.2 installers, which Merkava doesn't support
+    /// Only in old installers (see `install_legacy`)
     #[serde(default)]
     install: Option<Value>,
 }
@@ -353,7 +358,7 @@ pub async fn install(client: &reqwest::Client, layout: &Layout, job: Install<'_>
     let profile_bytes = read_entry(&mut archive, "install_profile.json").ok_or_else(|| format!("The {label} installer has no install profile"))?;
     let profile: InstallProfile = serde_json::from_slice(&profile_bytes).map_err(|e| format!("The {label} install profile couldn't be read: {e}"))?;
     if profile.install.is_some() {
-        return Err(format!("{label} for Minecraft {} is too old for Merkava. 1.12.2 and newer work.", job.mc));
+        return install_legacy(client, &job, &mut archive, &profile_bytes, &root, &libraries, progress).await;
     }
     let version_text = read_entry(&mut archive, profile.json.as_deref().unwrap_or("version.json")).ok_or_else(|| format!("The {label} installer has no version file"))?;
     let version_libs: VersionLibraries = serde_json::from_slice(&version_text).map_err(|e| format!("{label}'s version file couldn't be read: {e}"))?;
@@ -488,6 +493,135 @@ pub async fn install(client: &reqwest::Client, layout: &Layout, job: Install<'_>
     }
 }
 
+// ---------- old installers ----------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyProfile {
+    install: LegacyInstall,
+    version_info: LegacyVersionInfo,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyInstall {
+    /// Maven name of the Forge jar, e.g. net.minecraftforge:forge:1.7.10-10.13.4.1614-1.7.10
+    path: String,
+    /// The Forge jar's name inside the installer
+    file_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyVersionInfo {
+    main_class: String,
+    #[serde(default)]
+    minecraft_arguments: Option<String>,
+    #[serde(default)]
+    libraries: Vec<LegacyLibrary>,
+}
+
+#[derive(Deserialize)]
+struct LegacyLibrary {
+    name: String,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    checksums: Vec<String>,
+    #[serde(default)]
+    serverreq: Option<bool>,
+    #[serde(default)]
+    clientreq: Option<bool>,
+    /// Native-library entries copied from vanilla (1.6.x): vanilla's own entries already cover them
+    #[serde(default)]
+    natives: Option<Value>,
+}
+
+/// The repository a legacy library comes from. Forge's old maven address moved to maven.minecraftforge.net.
+fn legacy_repo(url: Option<&str>) -> String {
+    match url {
+        Some(u) if u.contains("minecraftforge.net") => "https://maven.minecraftforge.net/".into(),
+        Some(u) if !u.is_empty() => u.replacen("http://", "https://", 1),
+        _ => "https://libraries.minecraft.net/".into(),
+    }
+}
+
+/// Old Forge: put the Forge jar from the installer in place and download its libraries. Games
+/// get a profile whose argument string replaces vanilla's; servers run the Forge jar with -jar.
+async fn install_legacy(
+    client: &reqwest::Client,
+    job: &Install<'_>,
+    archive: &mut zip::ZipArchive<std::fs::File>,
+    profile_bytes: &[u8],
+    root: &Path,
+    libraries: &Path,
+    progress: impl Fn(String, Option<f64>),
+) -> Result<Installed, String> {
+    let profile: LegacyProfile = serde_json::from_slice(profile_bytes).map_err(|e| format!("The old Forge install profile couldn't be read: {e}"))?;
+    let forge_rel = minecraft::maven_path(&profile.install.path).ok_or_else(|| format!("Bad library name {}", profile.install.path))?;
+    let forge_jar = read_entry(archive, &profile.install.file_path).ok_or_else(|| format!("The Forge installer is missing {}", profile.install.file_path))?;
+    if !crate::modrinth::file_name_ok(&profile.install.file_path) {
+        return Err(format!("Unsafe file name {:?}", profile.install.file_path));
+    }
+
+    let server = job.side == Side::Server;
+    let mut plan = Vec::new();
+    let mut profile_libs = Vec::new();
+    for lib in &profile.version_info.libraries {
+        let Some(rel) = minecraft::maven_path(&lib.name) else { continue };
+        if lib.natives.is_some() {
+            continue;
+        }
+        if rel == forge_rel {
+            // Inside the installer, not downloaded. Listed with no URL so the launch doesn't fetch it.
+            profile_libs.push(serde_json::json!({ "name": lib.name, "downloads": { "artifact": { "path": rel, "url": "" } } }));
+            continue;
+        }
+        let wanted = if server { lib.serverreq == Some(true) } else { lib.clientreq != Some(false) };
+        if !wanted {
+            continue;
+        }
+        let repo = legacy_repo(lib.url.as_deref());
+        // Several checksums means any of a few builds is fine; then don't insist on one
+        let sha1 = (lib.checksums.len() == 1).then(|| lib.checksums[0].clone());
+        plan.push(Download { url: format!("{}{rel}", repo), path: libraries.join(&rel), sha1: sha1.clone(), size: 0 });
+        profile_libs.push(serde_json::json!({ "name": lib.name, "url": repo, "sha1": sha1 }));
+    }
+    if server {
+        let a = job.vanilla.downloads.server.as_ref().ok_or_else(|| format!("Minecraft {} has no official server", job.mc))?;
+        // Old Forge server jars find the vanilla server by this name, next to them
+        plan.push(Download { url: a.url.clone(), path: root.join(format!("minecraft_server.{}.jar", job.mc)), sha1: a.sha1.clone(), size: a.size });
+    }
+    // Old profiles don't give sizes, so count files
+    minecraft::download_missing(client, plan, |files, total, _, _| {
+        progress(format!("Downloading Forge libraries ({files}/{total})…"), Some(files as f64 / total.max(1) as f64 * 95.0));
+    })
+    .await
+    .map_err(|e| format!("Couldn't download Forge's libraries: {e}"))?;
+
+    let write = |path: &Path| -> Result<(), String> {
+        std::fs::create_dir_all(path.parent().ok_or("Bad path")?).map_err(err)?;
+        std::fs::write(path, &forge_jar).map_err(err)
+    };
+    if server {
+        write(&root.join(&profile.install.file_path))?;
+        let launch = vec!["-jar".to_string(), profile.install.file_path.clone()];
+        let marker = ServerMarker { loader: marker_name(job.flavor, job.version), launch: launch.clone() };
+        std::fs::write(root.join(SERVER_MARKER), serde_json::to_string_pretty(&marker).map_err(err)?).map_err(err)?;
+        return Ok(Installed::Server { launch });
+    }
+    let jar_path = libraries.join(&forge_rel);
+    if file_sha1(&jar_path) != Some(minecraft::sha1_hex(&forge_jar)) {
+        write(&jar_path)?;
+    }
+    let profile = serde_json::json!({
+        "mainClass": profile.version_info.main_class,
+        "minecraftArguments": profile.version_info.minecraft_arguments,
+        "libraries": profile_libs,
+    });
+    Ok(Installed::Client(serde_json::from_value(profile).map_err(|e| format!("Old Forge profile: {e}"))?))
+}
+
 pub enum Installed {
     /// Put this on top of the vanilla version
     Client(LoaderProfile),
@@ -533,6 +667,13 @@ mod tests {
         assert_eq!(resolve_arg("{ROOT}/run.bat", Path::new("L"), &data), "C:/srv/run.bat");
         assert_eq!(resolve_arg("--side={SIDE}", Path::new("L"), &data), "--side=client");
         assert!(resolve_arg("[net.minecraft:client:1.20.1-1:srg]", Path::new("L"), &data).ends_with("client-1.20.1-1-srg.jar"));
+    }
+
+    #[test]
+    fn legacy_repositories() {
+        assert_eq!(legacy_repo(Some("http://files.minecraftforge.net/maven/")), "https://maven.minecraftforge.net/");
+        assert_eq!(legacy_repo(None), "https://libraries.minecraft.net/");
+        assert_eq!(legacy_repo(Some("http://repo.maven.apache.org/maven2/")), "https://repo.maven.apache.org/maven2/");
     }
 
     #[test]

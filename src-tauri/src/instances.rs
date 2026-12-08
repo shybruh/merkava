@@ -23,7 +23,7 @@ const FORMAT_VERSION: u32 = 1;
 /// `path` comes from the registry, `backups` from the backups folder, `installing` is UI-only.
 const RUNTIME_FIELDS: [&str; 3] = ["path", "backups", "installing"];
 /// Fields only the backend changes once an instance exists (see `crate::modrinth`)
-const BACKEND_FIELDS: [&str; 1] = ["mods"];
+const BACKEND_FIELDS: [&str; 2] = ["mods", "playTimeMs"];
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -302,6 +302,12 @@ fn unescape_property(value: &str) -> String {
 }
 
 /// `key=value` pairs of a `.properties` file, in file order (comments and blank lines skipped).
+/// One value from a server's server.properties, if the file has it.
+pub fn server_property(dir: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("server.properties")).ok()?;
+    parse_properties(&text).into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
 fn parse_properties(text: &str) -> Vec<(String, String)> {
     text.lines()
         .map(str::trim_start)
@@ -542,9 +548,136 @@ pub async fn instance_delete(
     .map_err(err)?
 }
 
+/// `Fabric Survival!` -> `fabric-survival` (same as `folderName` in src/lib/launcher-settings.tsx)
+fn folder_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.trim_matches('-').to_string();
+    if out.is_empty() { "instance".into() } else { out }
+}
+
+/// `base`, or `base-2`, `base-3` … whichever doesn't exist yet
+fn free_folder(parent: &Path, base: &str) -> PathBuf {
+    let mut dir = parent.join(base);
+    let mut n = 2;
+    while dir.exists() {
+        dir = parent.join(format!("{base}-{n}"));
+        n += 1;
+    }
+    dir
+}
+
+/// Copy a folder, leaving out top-level entries named in `skip`.
+fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("Can't create {}: {e}", to.display()))?;
+    for entry in std::fs::read_dir(from).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let name = entry.file_name();
+        if skip.iter().any(|s| name.to_string_lossy().eq_ignore_ascii_case(s)) {
+            continue;
+        }
+        let kind = entry.file_type().map_err(err)?;
+        let target = to.join(&name);
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target, &[])?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target).map_err(|e| format!("Couldn't copy {}: {e}", entry.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Lowest port from 25565 up that no other server instance uses
+fn free_port(registry: &Registry) -> u16 {
+    let used: HashSet<u16> = registry
+        .instances
+        .iter()
+        .filter_map(|e| read_meta(&e.path).ok())
+        .filter_map(|m| m.server.map(|s| s.port))
+        .collect();
+    (25565..=u16::MAX).find(|p| !used.contains(p)).unwrap_or(25565)
+}
+
+fn new_id() -> String {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:x}-{:x}", nanos, std::process::id())
+}
+
+/// Copy an instance into a new one next to the instances folder: mods, configs, packs and
+/// (optionally) worlds. Logs, crash reports and play time aren't copied; servers get a free port.
+#[tauri::command]
+pub async fn instance_duplicate(app: AppHandle, store: State<'_, InstanceStore>, id: String, name: String, copy_worlds: bool) -> Result<InstanceView, String> {
+    let from = instance_path(&app, &id)?;
+    let mut meta = read_meta(&from)?;
+    meta.id = new_id();
+    meta.name = name;
+    meta.rest.remove("playTimeMs");
+    meta.rest.remove("lastPlayed");
+    meta.validate()?;
+    let parent = settings::instances_dir(&app)?;
+    let dir = free_folder(&parent, &folder_name(&meta.name));
+
+    let mut skip = vec!["logs", "crash-reports", META_FILE];
+    let level = server_property(&from, "level-name").unwrap_or_else(|| "world".into());
+    if !copy_worlds {
+        match meta.kind {
+            Kind::Client => skip.push("saves"),
+            Kind::Server => skip.extend([level.as_str(), "world_nether", "world_the_end"]),
+        }
+    }
+    let (src, dst) = (from.clone(), dir.clone());
+    let skip: Vec<String> = skip.into_iter().map(String::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let skip: Vec<&str> = skip.iter().map(String::as_str).collect();
+        copy_tree(&src, &dst, &skip)
+    })
+    .await
+    .map_err(err)?
+    .inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&dir);
+    })?;
+
+    let _guard = store.lock.lock().map_err(err)?;
+    let data = settings::data_dir(&app)?;
+    let mut registry = read_registry(&data)?;
+    if let Some(server) = meta.server.as_mut() {
+        server.port = free_port(&registry);
+        write_server_files(&dir, server)?;
+    }
+    write_meta(&dir, &meta)?;
+    registry.instances.push(RegistryEntry { id: meta.id.clone(), path: dir.clone() });
+    write_registry(&data, &registry)?;
+    view(&app, meta, &dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_names_and_copies() {
+        assert_eq!(folder_name("Fabric Survival! (copy)"), "fabric-survival-copy");
+        assert_eq!(folder_name("!!!"), "instance");
+        let dir = temp("copy-tree");
+        std::fs::create_dir_all(dir.join("from/saves/w")).unwrap();
+        std::fs::create_dir_all(dir.join("from/config")).unwrap();
+        std::fs::create_dir_all(dir.join("from/logs")).unwrap();
+        std::fs::write(dir.join("from/config/a.toml"), "x").unwrap();
+        std::fs::write(dir.join("from/saves/w/level.dat"), "x").unwrap();
+        copy_tree(&dir.join("from"), &dir.join("to"), &["logs", "SAVES"]).unwrap();
+        assert!(dir.join("to/config/a.toml").is_file());
+        assert!(!dir.join("to/saves").exists());
+        assert!(!dir.join("to/logs").exists());
+        std::fs::create_dir_all(dir.join("taken")).unwrap();
+        assert_eq!(free_folder(&dir, "taken"), dir.join("taken-2"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join("merkava-instances-test").join(name);

@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -110,6 +110,113 @@ struct JavaSettings {
     java_home: String,
 }
 
+/// Per-instance game options (`game` in merkava.json; see `GameSettings` in src/types.ts).
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct GameSettings {
+    width: Option<u32>,
+    height: Option<u32>,
+    fullscreen: bool,
+    /// "host" or "host:port", joined as soon as the game opens
+    join_server: String,
+    /// "normal", "above" or "high"
+    priority: String,
+}
+
+/// `host[:port]`; IPv6 addresses need brackets (`[::1]:25565`).
+fn split_address(addr: &str) -> Result<(String, u16), String> {
+    let bad = || format!("{addr:?} isn't a server address Merkava understands");
+    if let Some(rest) = addr.strip_prefix('[') {
+        let (host, after) = rest.split_once(']').ok_or_else(bad)?;
+        let port = match after.strip_prefix(':') {
+            Some(p) => p.parse().map_err(|_| bad())?,
+            None if after.is_empty() => 25565,
+            None => return Err(bad()),
+        };
+        return Ok((host.to_string(), port));
+    }
+    match addr.split_once(':') {
+        Some((host, port)) if !port.contains(':') && !host.is_empty() => Ok((host.to_string(), port.parse().map_err(|_| bad())?)),
+        Some(_) => Err(bad()),
+        None => Ok((addr.to_string(), 25565)),
+    }
+}
+
+/// Window size and where to go once the game is open (a world, or a server).
+fn extra_game_args(game: &GameSettings, quick_play: bool, world: Option<&str>) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = Vec::new();
+    if game.fullscreen {
+        args.push("--fullscreen".into());
+    } else if let (Some(w), Some(h)) = (game.width.filter(|w| *w > 0), game.height.filter(|h| *h > 0)) {
+        args.extend(["--width".into(), w.to_string(), "--height".into(), h.to_string()]);
+    }
+    if let Some(world) = world {
+        if !quick_play {
+            return Err("Opening a world straight from Merkava needs Minecraft 1.20 or newer".into());
+        }
+        args.extend(["--quickPlaySingleplayer".into(), world.into()]);
+    } else if !game.join_server.trim().is_empty() {
+        let (host, port) = split_address(game.join_server.trim())?;
+        if quick_play {
+            let host = if host.contains(':') { format!("[{host}]") } else { host };
+            args.extend(["--quickPlayMultiplayer".into(), format!("{host}:{port}")]);
+        } else {
+            args.extend(["--server".into(), host, "--port".into(), port.to_string()]);
+        }
+    }
+    Ok(args)
+}
+
+/// Windows process priority for the game/server.
+fn priority_flags(priority: &str) -> u32 {
+    match priority {
+        "above" => 0x0000_8000, // ABOVE_NORMAL_PRIORITY_CLASS
+        "high" => 0x0000_0080,  // HIGH_PRIORITY_CLASS
+        _ => 0,
+    }
+}
+
+/// Windows' per-app graphics preference (Settings → Display → Graphics), keyed by exe path.
+/// Merkava remembers which entries it made, so turning the option off only removes those.
+#[cfg(windows)]
+fn set_gpu_preference(app: &AppHandle, java: &Path, dedicated: bool) {
+    use std::os::windows::process::CommandExt;
+    const KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let reg = |args: &[&str]| {
+        Command::new("reg").args(args).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success())
+    };
+    let Ok(data) = settings::data_dir(app) else { return };
+    let list_file = data.join("gpu-preferences.txt");
+    let mut ours: Vec<String> = std::fs::read_to_string(&list_file).unwrap_or_default().lines().map(String::from).collect();
+    let exe = java.to_string_lossy().into_owned();
+    if dedicated {
+        if reg(&["add", KEY, "/v", &exe, "/t", "REG_SZ", "/d", "GpuPreference=2;", "/f"]) && !ours.contains(&exe) {
+            ours.push(exe);
+        }
+    } else if !ours.is_empty() {
+        ours.retain(|path| !reg(&["delete", KEY, "/v", path, "/f"]));
+    } else {
+        return;
+    }
+    let _ = std::fs::write(&list_file, ours.join("\n"));
+}
+
+#[cfg(not(windows))]
+fn set_gpu_preference(_: &AppHandle, _: &Path, _: bool) {}
+
+/// Adds a finished session to the instance's play time.
+fn add_play_time(app: &AppHandle, id: &str, played: Duration) {
+    let result = instances::modify_meta(app, id, |meta, _| {
+        let total = meta.rest.get("playTimeMs").and_then(Value::as_u64).unwrap_or(0) + played.as_millis() as u64;
+        meta.rest.insert("playTimeMs".into(), total.into());
+        Ok(())
+    });
+    if let Err(e) = result {
+        eprintln!("[launch] couldn't save play time for {id}: {e}");
+    }
+}
+
 fn text_field<'a>(meta: &'a InstanceMeta, key: &str) -> Option<&'a str> {
     meta.rest.get(key).and_then(Value::as_str)
 }
@@ -163,7 +270,7 @@ fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: Lo
     });
 }
 
-fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], dir: &Path) -> Result<(), String> {
+fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], dir: &Path, priority: u32) -> Result<(), String> {
     let mut cmd = Command::new(java);
     cmd.args(args)
         .current_dir(dir)
@@ -174,8 +281,10 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(CREATE_NO_WINDOW | priority);
     }
+    #[cfg(not(windows))]
+    let _ = priority;
     let mut child = cmd.spawn().map_err(|e| format!("Couldn't start Java ({}): {e}", java.display()))?;
 
     let tail: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
@@ -197,6 +306,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
 
     // Watch for the process to end
     let (app, id) = (app.clone(), id.to_string());
+    let started = Instant::now();
     std::thread::spawn(move || {
         let status = loop {
             match child.lock().unwrap().try_wait() {
@@ -217,6 +327,9 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
             let tail = tail.lock().unwrap();
             tail.iter().skip(tail.len().saturating_sub(CRASH_LINES)).cloned().collect()
         };
+        if kind == Kind::Client {
+            add_play_time(&app, &id, started.elapsed());
+        }
         if kind == Kind::Server {
             if let Err(e) = instances::sync_from_properties(&app, &id) {
                 eprintln!("[launch] couldn't read back server.properties for {id}: {e}");
@@ -227,7 +340,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
     Ok(())
 }
 
-async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Option<LaunchAccount>) -> Result<(), String> {
+async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Option<LaunchAccount>, world: Option<String>) -> Result<(), String> {
     let dir = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&dir)?;
     let mc_version = text_field(&meta, "mcVersion").ok_or("This instance has no Minecraft version")?.to_string();
@@ -254,6 +367,13 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     // Merkava managed the whitelist), so write the managed keys before every start
     if let Some(server) = &meta.server {
         instances::write_server_files(&dir, server)?;
+    }
+
+    let game: GameSettings = meta.rest.get("game").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    if let Some(w) = &world {
+        if meta.kind != Kind::Client || !crate::modrinth::file_name_ok(w) || !dir.join("saves").join(w).join("level.dat").is_file() {
+            return Err(format!("There's no world {w:?} in this instance"));
+        }
     }
 
     let java: JavaSettings = meta
@@ -367,7 +487,7 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
                 );
             })
             .await?;
-            minecraft::client_args(&ClientLaunch {
+            let mut args = minecraft::client_args(&ClientLaunch {
                 layout: &layout,
                 version: &version,
                 game_dir: &dir,
@@ -376,7 +496,9 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
                 min_memory_mb: min_mb,
                 max_memory_mb: max_mb,
                 extra_jvm_args: &jvm_args,
-            })
+            });
+            args.extend(extra_game_args(&game, minecraft::supports_quick_play(&version), world.as_deref())?);
+            args
         }
         None => {
             if let Some(launch) = forge_server {
@@ -405,7 +527,10 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
 
     // 4. Start
     emit_progress(app, id, if meta.kind == Kind::Server { "Starting server…" } else { "Starting Minecraft…" }, Some(100.0));
-    spawn(app, id, meta.kind, &java_exe, &args, &dir)
+    if meta.kind == Kind::Client {
+        set_gpu_preference(app, &java_exe, settings::game_options(app).map(|g| g.prefer_dedicated_gpu).unwrap_or(false));
+    }
+    spawn(app, id, meta.kind, &java_exe, &args, &dir, priority_flags(&game.priority))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -432,6 +557,7 @@ pub async fn instance_launch(
     launch_state: State<'_, LaunchState>,
     id: String,
     account: Option<LaunchAccount>,
+    world: Option<String>,
 ) -> Result<(), String> {
     if launch_state.running.lock().unwrap().contains_key(&id) {
         return Err("It's already running".into());
@@ -440,7 +566,7 @@ pub async fn instance_launch(
         return Err("It's already starting".into());
     }
     let _guard = StartingGuard { set: &launch_state.starting, id: id.clone() };
-    launch(&app, &java_state, &id, account).await
+    launch(&app, &java_state, &id, account, world).await
 }
 
 /// Servers are asked to save and stop (like typing `stop`); `force` or a game client is killed.
@@ -507,5 +633,26 @@ mod tests {
         assert!(readable_line(r#"<log4j:Event logger="hes" level="INFO">"#).is_none());
         assert!(readable_line("  </log4j:Event>").is_none());
         assert_eq!(readable_line("[12:00:00] [Server thread/INFO]: Done (3.2s)!").unwrap(), "[12:00:00] [Server thread/INFO]: Done (3.2s)!");
+    }
+
+    #[test]
+    fn server_addresses() {
+        assert_eq!(split_address("play.example.net").unwrap(), ("play.example.net".into(), 25565));
+        assert_eq!(split_address("1.2.3.4:25570").unwrap(), ("1.2.3.4".into(), 25570));
+        assert_eq!(split_address("[::1]:25566").unwrap(), ("::1".into(), 25566));
+        assert!(split_address("host:port").is_err());
+        assert!(split_address("::1").is_err());
+    }
+
+    #[test]
+    fn game_args_for_window_and_joining() {
+        let game = GameSettings { width: Some(1280), height: Some(720), join_server: "mc.example.net:25570".into(), ..Default::default() };
+        assert_eq!(extra_game_args(&game, true, None).unwrap(), ["--width", "1280", "--height", "720", "--quickPlayMultiplayer", "mc.example.net:25570"]);
+        assert_eq!(extra_game_args(&game, false, None).unwrap()[4..], ["--server", "mc.example.net", "--port", "25570"]);
+        // A world wins over the server, and needs quick play
+        assert_eq!(extra_game_args(&game, true, Some("New World")).unwrap()[4..], ["--quickPlaySingleplayer", "New World"]);
+        assert!(extra_game_args(&game, false, Some("New World")).is_err());
+        let full = GameSettings { fullscreen: true, width: Some(800), height: Some(600), ..Default::default() };
+        assert_eq!(extra_game_args(&full, true, None).unwrap(), ["--fullscreen"]);
     }
 }

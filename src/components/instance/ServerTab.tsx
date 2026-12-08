@@ -60,7 +60,11 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
           <TextField id="motd" label="MOTD" value={server.motd} onCommit={(motd) => update({ motd })} />
           <div className="grid gap-2">
             <Label>Difficulty</Label>
-            <Select items={difficulties} value={server.difficulty} onValueChange={(v) => v && update({ difficulty: v as ServerSettings["difficulty"] })}>
+            <Select
+              items={difficulties}
+              value={server.difficulty}
+              onValueChange={(v) => v && update({ difficulty: v as ServerSettings["difficulty"] })}
+            >
               <SelectTrigger className="w-48">
                 <SelectValue />
               </SelectTrigger>
@@ -81,7 +85,13 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
             checked={server.onlineMode}
             onChange={(onlineMode) => update({ onlineMode })}
           />
-          <ToggleRow id="pvp" label="PvP" description="Players can damage each other." checked={server.pvp} onChange={(pvp) => update({ pvp })} />
+          <ToggleRow
+            id="pvp"
+            label="PvP"
+            description="Players can damage each other."
+            checked={server.pvp}
+            onChange={(pvp) => update({ pvp })}
+          />
           <ToggleRow
             id="whitelist"
             label="Whitelist"
@@ -93,7 +103,6 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
       </Card>
 
       <ServerProperties instance={instance} running={running} />
-
     </div>
   );
 }
@@ -110,7 +119,15 @@ function ToggleRow(props: { id: string; label: string; description: string; chec
   );
 }
 
-function NumberField(props: { id: string; label: string; value: number; min: number; max: number; hint?: string; onCommit: (v: number) => void }) {
+function NumberField(props: {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  hint?: string;
+  onCommit: (v: number) => void;
+}) {
   const [draft, setDraft] = useState(String(props.value));
   useEffect(() => setDraft(String(props.value)), [props.value]);
   const n = Number(draft);

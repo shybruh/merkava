@@ -8,12 +8,21 @@ export interface JavaDefaults {
   jvmArgs: string;
 }
 
+/** Mirrors `GameOptions` in src-tauri/src/settings.rs */
+export interface GameOptions {
+  /** Ask Windows to use the dedicated graphics card for Minecraft */
+  preferDedicatedGpu: boolean;
+  /** What the launcher window does when a game starts */
+  afterLaunch: "keep" | "minimize" | "hide";
+}
+
 /** Mirrors `SettingsView` in src-tauri/src/settings.rs */
 export interface LauncherSettings {
   instancesDir: string;
   defaultInstancesDir: string;
   isDefaultInstancesDir: boolean;
   javaDefaults: JavaDefaults;
+  game: GameOptions;
 }
 
 const BROWSER_FALLBACK: LauncherSettings = {
@@ -21,6 +30,7 @@ const BROWSER_FALLBACK: LauncherSettings = {
   defaultInstancesDir: String.raw`C:\Users\you\AppData\Roaming\com.merkava.launcher\instances`,
   isDefaultInstancesDir: true,
   javaDefaults: { minMemoryMb: 512, maxMemoryMb: 4096, jvmArgs: "" },
+  game: { preferDedicatedGpu: false, afterLaunch: "keep" },
 };
 
 interface LauncherSettingsContextValue {
@@ -30,6 +40,7 @@ interface LauncherSettingsContextValue {
   /** Pass `null` to reset to the default folder */
   setInstancesDir: (path: string | null) => Promise<void>;
   setJavaDefaults: (defaults: JavaDefaults) => Promise<void>;
+  setGameOptions: (game: GameOptions) => Promise<void>;
 }
 
 const LauncherSettingsContext = createContext<LauncherSettingsContextValue | null>(null);
@@ -58,8 +69,19 @@ export function LauncherSettingsProvider({ children }: { children: ReactNode }) 
     [editable],
   );
 
+  const setGameOptions = useCallback(
+    async (game: GameOptions) => {
+      if (!editable) {
+        setSettings((s) => ({ ...s, game }));
+        return;
+      }
+      setSettings(await invoke<LauncherSettings>("settings_set_game", { game }));
+    },
+    [editable],
+  );
+
   return (
-    <LauncherSettingsContext.Provider value={{ settings, editable, setInstancesDir, setJavaDefaults }}>
+    <LauncherSettingsContext.Provider value={{ settings, editable, setInstancesDir, setJavaDefaults, setGameOptions }}>
       {children}
     </LauncherSettingsContext.Provider>
   );
