@@ -20,6 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # On a version tag, check CHANGELOG.md has notes for it before spending time on the build
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force notes | Out-Null
+          ./scripts/release-notes.ps1 -Version "${{ github.ref_name }}" | Out-File -Encoding utf8 notes/release.md
+          Get-Content notes/release.md
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -67,5 +76,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
+          name: Merkava ${{ github.ref_name }}
+          body_path: notes/release.md
+          # Adds a "Full Changelog" compare link (and any merged pull requests) below the notes
           generate_release_notes: true
           files: out/*

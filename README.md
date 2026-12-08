@@ -13,7 +13,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 ![Installer size](https://img.shields.io/badge/installer-~3%20MB-EB76C5)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Privacy](#privacy) · [Building](#building-from-source) · [Roadmap](#roadmap)
+[Download](#download) · [Features](#features) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source) · [Roadmap](#roadmap)
 
 </div>
 
@@ -150,7 +150,7 @@ For GitHub Actions, add the key as a repository secret named `CURSEFORGE_API_KEY
 
 ### Continuous builds
 
-Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.2.0` also creates a draft release with both files attached.
+Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.2.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`.
 
 <details>
 <summary><b>Project layout</b></summary>
