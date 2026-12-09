@@ -2,6 +2,7 @@
 // one Minecraft skin when shown or exported. Saved in localStorage as PNG data URLs.
 import { inferModelType, loadSkinToCanvas } from "skinview-utils";
 import { allFaces, faceAt, type PartName, type SkinModel } from "@/lib/skins/geometry";
+import { removeOrphanRefs } from "@/lib/skins/references";
 
 export const SKIN_SIZE = 64;
 
@@ -312,4 +313,5 @@ export function saveDocs(docs: SkinDoc[]) {
   } catch {
     throw new Error("There's no room left to save skins. Delete some you don't need.");
   }
+  removeOrphanRefs(docs.map((d) => d.id));
 }

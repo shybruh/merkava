@@ -1,8 +1,10 @@
 mod accounts;
+mod app_update;
 mod backups;
 mod curseforge;
 mod drop;
 mod elyby;
+mod microsoft;
 mod forge;
 mod imports;
 mod instances;
@@ -35,14 +37,28 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::PendingUpdate::default())
+        .setup(|_| {
+            app_update::clean_up_old_exe();
+            Ok(())
+        })
         .manage(java::JavaState::new())
         .manage(instances::InstanceStore::default())
         .manage(launch::LaunchState::default())
         .invoke_handler(tauri::generate_handler![
             get_data_dir,
+            app_update::app_update_kind,
+            app_update::app_update_check,
+            app_update::app_update_install,
             accounts::accounts_list,
             accounts::account_add_offline,
             elyby::account_add_elyby,
+            microsoft::account_add_microsoft_start,
+            microsoft::account_add_microsoft_poll,
+            microsoft::microsoft_wardrobe,
+            microsoft::microsoft_upload_skin,
+            microsoft::microsoft_set_cape,
             accounts::account_remove,
             accounts::account_set_active,
             settings::settings_get,

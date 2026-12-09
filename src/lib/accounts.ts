@@ -78,6 +78,9 @@ export function useAccounts() {
           ? invoke<AccountsState>("account_add_elyby", { login: login.trim(), password, code: code?.trim() || null })
           : Promise.reject("Ely.by sign-in works in the desktop app"),
       ),
+    /** One check of a Microsoft device code: the new state once signed in, `null` while waiting */
+    pollMicrosoft: (deviceCode: string) =>
+      invoke<AccountsState | null>("account_add_microsoft_poll", { deviceCode }).then((s) => (s && setState(s), s)),
     remove: (uuid: string) => apply(change("account_remove", { uuid })),
     setActive: (uuid: string) => apply(change("account_set_active", { uuid })),
   };

@@ -3,7 +3,8 @@
 //! Offline accounts are a name and the UUID Minecraft itself gives an offline player with that
 //! name; they work in single player and on servers with `online-mode=false`. Ely.by accounts
 //! (see elyby.rs) also keep an access token, which never leaves the backend.
-//! Microsoft accounts come once the app has an approved client ID.
+//! Microsoft accounts (see microsoft.rs) keep a Microsoft refresh token and a Minecraft token,
+//! which never leave the backend either.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
@@ -42,6 +43,9 @@ pub struct Accounts {
     /// Ely.by access tokens by account uuid. Stripped before accounts go to the frontend.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub tokens: HashMap<String, String>,
+    /// Microsoft sign-ins by account uuid. Stripped before accounts go to the frontend.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub microsoft: HashMap<String, MicrosoftTokens>,
     /// Identifies this install to Ely.by's auth server (made on first sign-in)
     #[serde(skip_serializing_if = "Option::is_none")]
     client_token: Option<String>,
@@ -51,6 +55,7 @@ impl Accounts {
     /// Without tokens, for the frontend
     pub fn public(mut self) -> Self {
         self.tokens.clear();
+        self.microsoft.clear();
         self.client_token = None;
         self
     }
@@ -59,6 +64,20 @@ impl Accounts {
     pub fn client_token(&mut self) -> String {
         self.client_token.get_or_insert_with(random_hex).clone()
     }
+}
+
+/// A Microsoft account's sign-in (see microsoft.rs)
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MicrosoftTokens {
+    /// Renews the sign-in without asking the player again
+    pub refresh_token: String,
+    pub mc_token: String,
+    /// When `mc_token` runs out, in Unix seconds
+    pub mc_expires: u64,
+    /// Xbox user id, passed to the game
+    #[serde(default)]
+    pub xuid: String,
 }
 
 /// 32 random hex digits (std's hasher seeds come from the OS's random source)
@@ -137,6 +156,7 @@ pub fn account_remove(app: AppHandle, uuid: String) -> Result<Accounts, String> 
     if state.active.as_deref() == Some(uuid.as_str()) {
         state.active = state.accounts.first().map(|a| a.uuid.clone());
     }
+    state.microsoft.remove(&uuid);
     if let Some(token) = state.tokens.remove(&uuid) {
         let client_token = state.client_token();
         crate::elyby::invalidate(token, client_token);

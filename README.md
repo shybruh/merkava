@@ -60,11 +60,13 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 | `Merkava_x.y.z_x64-setup.exe` | Installer (Start menu shortcut, uninstaller) |
 | `Merkava.exe` | Portable, runs from anywhere |
 
+Merkava tells you when a new version is out and updates itself in one click, the installed copy and the portable one alike. Every update is checked against Merkava's signing key before it's installed.
+
 > [!NOTE]
 > The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
 
 > [!IMPORTANT]
-> Microsoft sign-in isn't available yet (it's waiting on Mojang's approval). For now you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
+> Microsoft sign-in is built in but only starts working once Mojang approves Merkava for Minecraft sign-in. Until then you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
 
 ## Features
 
@@ -96,6 +98,7 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 - Java managed for you: the right version is downloaded automatically, or you can pick your own
 
 ### Accounts
+- **Microsoft** sign-in with a code on Microsoft's own page (your password never reaches Merkava), staying signed in between games. Upload skins and switch capes from the Skins page. Works once Mojang approves the app
 - **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
 - Offline accounts for single player and LAN
 
@@ -113,9 +116,13 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 - 32 downloads at a time, biggest files first, streamed straight to disk with live speed
 - Every file is checked against its SHA-1, and stalled connections are retried automatically
 
+### Updates
+- Checks for a new Merkava when it starts (you can turn that off in Settings → About) and offers it in a corner card with what's new
+- One click downloads it, checks its signature, installs it and restarts. The portable `Merkava.exe` replaces itself where it is
+
 ## Privacy
 
-Merkava has **no accounts system, no analytics and no telemetry**. It doesn't phone home.
+Merkava has **no accounts system, no analytics and no telemetry**. The only thing it does on its own is check GitHub for a new version of Merkava, and you can turn that off.
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
 - Your settings, your instances and their files, backups, and the game files it downloads
@@ -134,6 +141,8 @@ Merkava has **no accounts system, no analytics and no telemetry**. It doesn't ph
 | Ely.by (`authserver.ely.by`) | Signing in, and checking or refreshing the sign-in before a game starts. In game, skins and server sign-in go to Ely.by too |
 | authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by (only with an Ely.by account or server) |
 | Mojang (`api.mojang.com`, `sessionserver.mojang.com`, `textures.minecraft.net`), Ely.by (`skinsystem.ely.by`) | Only when you import a player's skin by name on the Skins page |
+| GitHub (`github.com`, `objects.githubusercontent.com`) | Checking for a new Merkava (`latest.json` of the newest release) and downloading it when you choose to update. Can be turned off in Settings → About |
+| Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes. Your password goes to Microsoft's own page, never to Merkava |
 
 Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.
 
@@ -158,9 +167,21 @@ CurseForge needs an API key, which is built into the app at compile time. Put it
 
 For GitHub Actions, add the key as a repository secret named `CURSEFORGE_API_KEY`.
 
+### Update signing key
+
+Updates are signed, and Merkava only installs a download that matches the public key in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Make a key pair once, with a password, and keep the private key out of the repo:
+
+```powershell
+pnpm tauri signer generate -w "$env:USERPROFILE\.tauri\merkava.key"
+```
+
+Put the contents of `merkava.key.pub` in `tauri.conf.json`, and add two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (the contents of `merkava.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Losing the private key means existing copies can't update to builds signed with a new one, so back it up.
+
 ### Continuous builds
 
 Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.3.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
+
+Tagged builds are signed for the updater and also attach `latest.json` (made by `scripts/latest-json.ps1`), which lists the new version, its notes, and the setup and portable exe with their signatures. Running copies read it from the newest **published** release, so nobody is offered an update until you publish the draft.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -203,8 +224,7 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 - [x] Ely.by accounts with skins
 - [x] Custom themes and in-app mod details
 - [x] Skin editor and skin library
-- [ ] Microsoft sign-in (waiting on Mojang's approval)
-- [ ] Microsoft skins and capes (needs Microsoft sign-in)
+- [x] Microsoft sign-in, skin upload and capes (built; working once Mojang approves the app)
 - [ ] Self-update
 - [ ] Code-signed builds
 

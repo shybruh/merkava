@@ -1011,6 +1011,8 @@ pub struct Player {
     pub uuid: String,
     pub access_token: String,
     pub user_type: String,
+    /// Xbox user id ("0" without a Microsoft account)
+    pub xuid: String,
 }
 
 pub struct ClientLaunch<'a> {
@@ -1050,7 +1052,7 @@ pub fn client_args(l: &ClientLaunch) -> Vec<String> {
         ("auth_uuid", l.player.uuid.clone()),
         ("auth_access_token", l.player.access_token.clone()),
         ("auth_session", l.player.access_token.clone()),
-        ("auth_xuid", "0".into()),
+        ("auth_xuid", l.player.xuid.clone()),
         ("clientid", "0".into()),
         ("user_type", l.player.user_type.clone()),
         ("user_properties", "{}".into()),
@@ -1267,7 +1269,7 @@ white-list=false
             .await
             .unwrap();
             println!("files ready in {:.0?}", started.elapsed());
-            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() };
             (
                 client_args(&ClientLaunch {
                     layout: &layout,
@@ -1378,7 +1380,7 @@ white-list=false
                 let v = load_version(&client, &layout, id, Some(&url)).await.unwrap();
                 let index = load_asset_index(&client, &layout, &v.asset_index).await.unwrap();
                 let plan = plan_client(&layout, &v, &index);
-                let player = Player { name: "Steve".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+                let player = Player { name: "Steve".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() };
                 let args = client_args(&ClientLaunch {
                     layout: &layout,
                     version: &v,

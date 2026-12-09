@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -474,6 +475,7 @@ export default function App() {
           onSelect: (a) => accountStore.setActive(a.uuid).catch((e) => toast.error(String(e))),
           onAddOffline: accountStore.addOffline,
           onAddElyby: accountStore.addElyby,
+          onPollMicrosoft: accountStore.pollMicrosoft,
           onRemove: (a) =>
             accountStore
               .remove(a.uuid)
@@ -556,6 +558,7 @@ export default function App() {
         onClose={() => setModWarning(null)}
         onPlayAnyway={() => modWarning && launchInstance(modWarning.instance, modWarning.world, true)}
       />
+      <UpdatePrompt />
       <BlockedFilesDialog
         instance={instances.find((i) => i.id === blocked?.instanceId) ?? null}
         files={blocked?.files ?? []}

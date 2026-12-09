@@ -1396,7 +1396,7 @@ mod tests {
             println!("fabric loader {lv}");
             let version = apply_loader(vanilla, load_loader_profile(&client, &layout, Loader::Fabric, "1.21.4", &lv).await.unwrap());
             let assets = prepare_client(&client, &layout, &version, &game_dir, |_, _, _, _| {}).await.unwrap();
-            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() };
             client_args(&ClientLaunch { layout: &layout, version: &version, game_dir: &game_dir, game_assets: &assets, player: &player, min_memory_mb: 512, max_memory_mb: 3072, extra_jvm_args: "" })
         });
         let mut child = std::process::Command::new(&java).args(&args).current_dir(&game_dir).stdout(std::process::Stdio::null()).spawn().unwrap();

@@ -1,5 +1,17 @@
-import { useState } from "react";
-import { Check, ChevronsUpDown, KeyRound, LogIn, Trash2, UserRound, UserRoundPlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Check,
+  ChevronsUpDown,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  LoaderCircle,
+  LogIn,
+  RotateCcw,
+  Trash2,
+  UserRound,
+  UserRoundPlus,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
 import { ELYBY_NEEDS_2FA, validUsername } from "@/lib/accounts";
+import { startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
 
 export interface AccountMenuProps {
@@ -27,14 +40,17 @@ export interface AccountMenuProps {
   onAddOffline: (username: string) => Promise<unknown>;
   /** Rejects with a readable message, or ELYBY_NEEDS_2FA when a code is needed */
   onAddElyby: (login: string, password: string, code?: string) => Promise<unknown>;
+  /** One check of a Microsoft device code: something once signed in, `null` while waiting */
+  onPollMicrosoft: (deviceCode: string) => Promise<unknown>;
   onRemove: (account: Account) => void;
 }
 
 const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : a.type === "elyby" ? "Ely.by" : "Offline");
 
-export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, onAddElyby, onRemove }: AccountMenuProps) {
+export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, onAddElyby, onPollMicrosoft, onRemove }: AccountMenuProps) {
   const [adding, setAdding] = useState(false);
   const [addingEly, setAddingEly] = useState(false);
+  const [addingMs, setAddingMs] = useState(false);
 
   return (
     <>
@@ -66,17 +82,17 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
               <DropdownMenuSeparator />
             </>
           )}
-          <DropdownMenuItem onClick={() => setAdding(true)}>
-            <UserRoundPlus className="size-4" />
-            Add offline account
+          <DropdownMenuItem onClick={() => setAddingMs(true)}>
+            <LogIn className="size-4" />
+            Add Microsoft account
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setAddingEly(true)}>
             <KeyRound className="size-4" />
             Add Ely.by account
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => toast.info("Microsoft sign-in isn't available yet")}>
-            <LogIn className="size-4" />
-            Add Microsoft account
+          <DropdownMenuItem onClick={() => setAdding(true)}>
+            <UserRoundPlus className="size-4" />
+            Add offline account
           </DropdownMenuItem>
           {activeAccount && (
             <DropdownMenuItem variant="destructive" onClick={() => onRemove(activeAccount)}>
@@ -89,6 +105,7 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
 
       <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
       <AddElybyDialog open={addingEly} onOpenChange={setAddingEly} onAdd={onAddElyby} />
+      <AddMicrosoftDialog open={addingMs} onOpenChange={setAddingMs} onPoll={onPollMicrosoft} />
     </>
   );
 }
@@ -290,6 +307,128 @@ function AddElybyDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Microsoft's device code sign-in: show a short code, the player enters it at microsoft.com/link
+ * (in their own browser, where they may already be signed in), and the launcher checks back
+ * until they're done. Merkava never sees the password.
+ */
+function AddMicrosoftDialog({
+  open,
+  onOpenChange,
+  onPoll,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPoll: (deviceCode: string) => Promise<unknown>;
+}) {
+  const [code, setCode] = useState<DeviceCode | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  /** Bumped to start over; also stops the old checks */
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false;
+    let timer: number | undefined;
+    setCode(null);
+    setError(null);
+    setExpired(false);
+
+    startMicrosoftSignIn()
+      .then((c) => {
+        if (stopped) return;
+        setCode(c);
+        const deadline = Date.now() + c.expiresIn * 1000;
+        const check = () => {
+          if (stopped) return;
+          if (Date.now() > deadline) return setExpired(true);
+          onPoll(c.deviceCode)
+            .then((done) => {
+              if (stopped) return;
+              if (done) {
+                toast.success("Signed in with Microsoft");
+                onOpenChange(false);
+              } else timer = window.setTimeout(check, c.interval * 1000);
+            })
+            .catch((e) => !stopped && setError(String(e)));
+        };
+        timer = window.setTimeout(check, c.interval * 1000);
+      })
+      .catch((e) => !stopped && setError(String(e)));
+
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function copyAndOpen() {
+    if (!code) return;
+    navigator.clipboard.writeText(code.userCode).catch(() => {});
+    openExternal(code.verificationUri);
+  }
+
+  const failed = error || expired;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Add Microsoft account</DialogTitle>
+          <DialogDescription>
+            Sign in on Microsoft's own page in your browser. Merkava never sees your password, and keeps you signed in.
+          </DialogDescription>
+        </DialogHeader>
+
+        {failed ? (
+          <div className="grid gap-3">
+            <p className="text-sm text-destructive">{error ?? "The code expired before the sign-in finished."}</p>
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+              <RotateCcw className="size-4" />
+              Try again
+            </Button>
+          </div>
+        ) : !code ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+            <LoaderCircle className="size-4 animate-spin" />
+            Getting a code from Microsoft…
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            <ol className="grid list-decimal gap-1 pl-5 text-sm text-muted-foreground">
+              <li>
+                Go to <span className="text-foreground">{code.verificationUri.replace(/^https?:\/\/(www\.)?/, "")}</span>
+              </li>
+              <li>Enter this code and sign in with the account that owns Minecraft</li>
+            </ol>
+            <button
+              type="button"
+              title="Copy"
+              onClick={() => navigator.clipboard.writeText(code.userCode).then(() => toast("Copied"))}
+              className="group flex items-center justify-center gap-3 rounded-xl border border-border bg-white/4 py-4 font-mono text-2xl font-semibold tracking-[0.3em] hover:bg-white/7"
+            >
+              {code.userCode}
+              <Copy className="size-4 text-muted-foreground group-hover:text-foreground" />
+            </button>
+            <Button onClick={copyAndOpen}>
+              <ExternalLink className="size-4" />
+              Copy code and open the page
+            </Button>
+            <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <LoaderCircle className="size-3 animate-spin" />
+              Waiting for you to finish signing in…
+            </p>
+          </div>
+        )}
+
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

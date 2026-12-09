@@ -358,15 +358,15 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         (Kind::Client, Some(a)) if a.kind == "elyby" => {
             emit_progress(app, id, "Signing in to Ely.by…", None);
             let s = crate::elyby::session(app, &java_state.client, &a.uuid).await?;
-            Some(Player { name: s.name, uuid: s.uuid, access_token: s.access_token, user_type: "mojang".into() })
+            Some(Player { name: s.name, uuid: s.uuid, access_token: s.access_token, user_type: "mojang".into(), xuid: "0".into() })
         }
-        (Kind::Client, Some(a)) => Some(Player {
-            name: a.username,
-            uuid: a.uuid.replace('-', ""),
-            // TODO: real Microsoft sign-in. Without a token, single player works but online servers refuse the login.
-            access_token: "0".into(),
-            user_type: "msa".into(),
-        }),
+        (Kind::Client, Some(a)) if a.kind == "microsoft" => {
+            emit_progress(app, id, "Signing in to Microsoft…", None);
+            let s = crate::microsoft::session(app, &java_state.client, &a.uuid).await?;
+            Some(Player { name: s.name, uuid: s.uuid, access_token: s.access_token, user_type: "msa".into(), xuid: s.xuid })
+        }
+        // Offline: single player and servers with online-mode=false
+        (Kind::Client, Some(a)) => Some(Player { name: a.username, uuid: a.uuid.replace('-', ""), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() }),
         (Kind::Server, _) => None,
     };
     if meta.kind == Kind::Server && !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {

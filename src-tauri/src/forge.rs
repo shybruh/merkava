@@ -798,7 +798,7 @@ mod tests {
             let version = apply_loader(vanilla, profile);
             println!("main class {}, {} libraries", version.main_class, version.libraries.len());
             let assets = prepare_client(&client, &layout, &version, &game_dir, |_, _, _, _| {}).await.unwrap();
-            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into() };
+            let player = Player { name: "MerkavaTest".into(), uuid: "0".repeat(32), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() };
             client_args(&ClientLaunch { layout: &layout, version: &version, game_dir: &game_dir, game_assets: &assets, player: &player, min_memory_mb: 1024, max_memory_mb: 4096, extra_jvm_args: "" })
         });
         if std::env::var("MERKAVA_TEST_INSTALL_ONLY").is_ok() {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, FileImage, Pencil, Plus, Shirt, Trash2, UserRound } from "lucide-react";
+import { Check, Copy, Download, FileImage, LoaderCircle, Pencil, Plus, RotateCcw, Shirt, Trash2, Upload, UserRound } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -24,9 +24,11 @@ import {
   readSkinImage,
   saveDocs,
   starterPixels,
+  toPng,
   type SkinDoc,
 } from "@/lib/skins/document";
 import type { SkinModel } from "@/lib/skins/geometry";
+import { getWardrobe, setCape, uploadSkin, type Wardrobe } from "@/lib/microsoft";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/types";
 
@@ -38,6 +40,8 @@ export function SkinsPage({ account }: { account: Account | null }) {
   const [creating, setCreating] = useState(false);
   const [fromPlayer, setFromPlayer] = useState(false);
   const [deleting, setDeleting] = useState<SkinDoc | null>(null);
+  const microsoft = account?.type === "microsoft" ? account : null;
+  const wardrobe = useWardrobe(microsoft?.uuid ?? null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -175,7 +179,15 @@ export function SkinsPage({ account }: { account: Account | null }) {
         {current ? (
           <>
             <div className="relative h-80 shrink-0">
-              <SkinViewer3D skin={currentSkin} model={current.model} animation="walk" autoRotate zoom={0.68} className="absolute inset-0" />
+              <SkinViewer3D
+                skin={currentSkin}
+                model={current.model}
+                cape={wardrobe.data?.capes.find((c) => c.active)?.png}
+                animation="walk"
+                autoRotate
+                zoom={0.68}
+                className="absolute inset-0"
+              />
             </div>
             <div className="space-y-4 overflow-y-auto border-t p-4">
               <div>
@@ -217,13 +229,32 @@ export function SkinsPage({ account }: { account: Account | null }) {
                   <Trash2 className="size-4" />
                 </Button>
               </div>
-              <WearIt account={account} />
-              <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
-                <div className="text-sm font-medium">Capes</div>
-                <p className="text-xs text-muted-foreground">
-                  Switching between the capes your account owns comes with Microsoft sign-in, which is waiting on Mojang's approval.
-                </p>
-              </section>
+              {microsoft ? (
+                <>
+                  <UseOnAccount
+                    uuid={microsoft.uuid}
+                    name={microsoft.username}
+                    doc={current}
+                    wardrobe={wardrobe}
+                    onImport={(png, slim) =>
+                      readSkinImage(png)
+                        .then(({ pixels }) =>
+                          add(makeDoc(`${microsoft.username}'s skin`, slim ? "slim" : "classic", [newLayer("Skin", pixels)]), false),
+                        )
+                        .catch((e) => toast.error(String(e)))
+                    }
+                  />
+                  <Capes uuid={microsoft.uuid} wardrobe={wardrobe} />
+                </>
+              ) : (
+                <>
+                  <WearIt account={account} />
+                  <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
+                    <div className="text-sm font-medium">Capes</div>
+                    <p className="text-xs text-muted-foreground">Sign in with a Microsoft account to switch between the capes it owns.</p>
+                  </section>
+                </>
+              )}
             </div>
           </>
         ) : (
@@ -295,16 +326,10 @@ function WearIt({ account }: { account: Account | null }) {
         </Button>
       </>
     );
-  } else if (account?.type === "microsoft") {
-    body = (
-      <p className="text-xs text-muted-foreground">
-        Uploading straight to your Minecraft account comes with Microsoft sign-in. For now, export the PNG and upload it on minecraft.net.
-      </p>
-    );
   } else {
     body = (
       <p className="text-xs text-muted-foreground">
-        Offline accounts can't show a skin to other players. Sign in with an Ely.by account to wear this one in game.
+        Offline accounts can't show a skin to other players. Sign in with a Microsoft or Ely.by account to wear this one in game.
       </p>
     );
   }
@@ -313,6 +338,175 @@ function WearIt({ account }: { account: Account | null }) {
       <div className="text-sm font-medium">Wear it in game</div>
       {body}
     </section>
+  );
+}
+
+interface WardrobeState {
+  data: Wardrobe | null;
+  error: string | null;
+  loading: boolean;
+  reload: () => void;
+  set: (w: Wardrobe) => void;
+}
+
+/** The Microsoft account's current skin and capes, loaded from Minecraft */
+function useWardrobe(uuid: string | null): WardrobeState {
+  const [data, setData] = useState<Wardrobe | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setData(null);
+    setError(null);
+    if (!uuid) return;
+    let stale = false;
+    setLoading(true);
+    getWardrobe(uuid)
+      .then((w) => !stale && setData(w))
+      .catch((e) => !stale && setError(String(e)))
+      .finally(() => !stale && setLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [uuid, attempt]);
+  return { data, error, loading, reload: () => setAttempt((n) => n + 1), set: setData };
+}
+
+/** Upload the selected skin to the Microsoft account, or bring the account's skin into the library */
+function UseOnAccount({
+  uuid,
+  name,
+  doc,
+  wardrobe,
+  onImport,
+}: {
+  uuid: string;
+  name: string;
+  doc: SkinDoc;
+  wardrobe: WardrobeState;
+  onImport: (png: string, slim: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function upload() {
+    setBusy(true);
+    try {
+      const w = await uploadSkin(uuid, toPng(doc.layers), doc.model === "slim");
+      wardrobe.set(w);
+      toast.success(`${name} is now wearing ${doc.name || "this skin"}`, { description: "Rejoin a world or server to see it." });
+    } catch (e) {
+      toast.error("Couldn't change the skin", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      <div className="text-sm font-medium">Wear it in game</div>
+      <p className="text-xs text-muted-foreground">Upload this skin to {name}. It shows in game for you and everyone else.</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="xs" onClick={upload} disabled={busy}>
+          {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+          Use on {name}
+        </Button>
+        {wardrobe.data?.skin && (
+          <Button size="xs" variant="outline" onClick={() => onImport(wardrobe.data!.skin!, wardrobe.data!.slim)}>
+            <Download className="size-3.5" />
+            Copy current skin here
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The capes the Microsoft account owns; click one to wear it */
+function Capes({ uuid, wardrobe }: { uuid: string; wardrobe: WardrobeState }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function wear(id: string | null) {
+    setBusy(id ?? "none");
+    try {
+      wardrobe.set(await setCape(uuid, id));
+    } catch (e) {
+      toast.error("Couldn't change the cape", { description: String(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+  const capes = wardrobe.data?.capes ?? [];
+  const none = !capes.some((c) => c.active);
+  return (
+    <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      <div className="text-sm font-medium">Capes</div>
+      {wardrobe.loading ? (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <LoaderCircle className="size-3.5 animate-spin" />
+          Loading your capes…
+        </p>
+      ) : wardrobe.error ? (
+        <div className="space-y-2">
+          <p className="text-xs text-destructive">{wardrobe.error}</p>
+          <Button size="xs" variant="outline" onClick={wardrobe.reload}>
+            <RotateCcw className="size-3.5" />
+            Try again
+          </Button>
+        </div>
+      ) : capes.length === 0 ? (
+        <p className="text-xs text-muted-foreground">This account doesn't own any capes.</p>
+      ) : (
+        <div className="grid grid-cols-4 gap-1.5">
+          <CapeTile label="No cape" active={none} busy={busy === "none"} onClick={() => wear(null)} />
+          {capes.map((c) => (
+            <CapeTile key={c.id} label={c.name} png={c.png} active={c.active} busy={busy === c.id} onClick={() => wear(c.id)} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CapeTile({
+  label,
+  png,
+  active,
+  busy,
+  onClick,
+}: {
+  label: string;
+  png?: string;
+  active: boolean;
+  busy: boolean;
+  onClick: () => void;
+}) {
+  // The front of a cape is the 10×16 area at (1, 1) of its 64×32 texture
+  const s = 3;
+  return (
+    <button
+      type="button"
+      title={label}
+      onClick={onClick}
+      disabled={busy || active}
+      className={cn(
+        "relative grid h-16 place-items-center rounded-md border bg-background/40 transition-colors",
+        active ? "border-primary ring-1 ring-primary/50" : "hover:border-foreground/30",
+      )}
+    >
+      {png ? (
+        <span
+          className="block [image-rendering:pixelated]"
+          style={{
+            width: 10 * s,
+            height: 16 * s,
+            backgroundImage: `url(${png})`,
+            backgroundSize: `${64 * s}px auto`,
+            backgroundPosition: `-${s}px -${s}px`,
+          }}
+        />
+      ) : (
+        <span className="text-[10px] text-muted-foreground">None</span>
+      )}
+      {busy && <LoaderCircle className="absolute size-4 animate-spin" />}
+      {active && !busy && <Check className="absolute right-0.5 top-0.5 size-3 text-primary" />}
+    </button>
   );
 }
 

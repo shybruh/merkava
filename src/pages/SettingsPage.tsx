@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { JvmArgsField, MemoryFields } from "@/components/java/JavaFields";
+import { AboutSettings } from "@/components/settings/AboutSettings";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { GameplaySettings } from "@/components/settings/GameplaySettings";
 import { JavaManager } from "@/components/settings/JavaManager";
@@ -9,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLauncherSettings, type JavaDefaults } from "@/lib/launcher-settings";
 
-type Section = "appearance" | "game" | "java" | "storage";
+type Section = "appearance" | "game" | "java" | "storage" | "about";
 
 export function SettingsPage() {
   const { settings, setJavaDefaults } = useLauncherSettings();
@@ -27,6 +28,7 @@ export function SettingsPage() {
           <TabsTrigger value="game">Game</TabsTrigger>
           <TabsTrigger value="java">Java</TabsTrigger>
           <TabsTrigger value="storage">Storage</TabsTrigger>
+          <TabsTrigger value="about">About</TabsTrigger>
         </TabsList>
         <div className="pt-3">
           <TabsContent value="appearance">
@@ -54,6 +56,9 @@ export function SettingsPage() {
           </TabsContent>
           <TabsContent value="storage">
             <StorageSettings />
+          </TabsContent>
+          <TabsContent value="about">
+            <AboutSettings />
           </TabsContent>
         </div>
       </Tabs>

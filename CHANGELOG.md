@@ -17,6 +17,20 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+### Added
+- **Merkava updates itself.** A few seconds after it starts, Merkava checks GitHub for a newer release and offers it in a card in the corner, with what's new. *Update and restart* downloads it, checks its signature, installs it and opens the new version; the portable `Merkava.exe` replaces itself where it is. You can also check by hand, or turn the check off, in the new **Settings → About**.
+- **Microsoft accounts.** *Add Microsoft account* shows a short code. Enter it at microsoft.com/link in your own browser and sign in there, so Merkava never sees your password. You stay signed in, and the sign-in renews itself before each game. It works once Mojang approves Merkava for Minecraft sign-in; until then it says so.
+- **Skins and capes on your Microsoft account.** On the Skins page, *Use on* uploads the selected skin to your account, *Copy current skin here* brings the one you're wearing into the library, and you can switch between the capes you own (or wear none), shown on the 3D player.
+
+### Changed
+- **The skin editor is laid out like Blender and Photoshop.** It has three panes, *3D view*, *Texture* and *References*: open or close any of them from the bar at the top, drag the gap between two to resize them (double-click it to even them out), and maximise one with its header button, a double-click on its header or Ctrl+Space. The side panel can be hidden, and its Colour, Model and Layers sections fold away. The layout is remembered.
+- **Reference pictures.** Paste a picture (Ctrl+V), drop one anywhere in the editor, or choose one, and it goes on the References board. Drag pictures around, resize them from the corner, delete them with Delete, and scroll or drag the board to look around. Alt+click a picture (or use the pick-colour tool) to take a colour from it. Each skin keeps its own pictures.
+- **The skin editor's 3D view works like Blender's.** The player stands on a grid floor with red and green axis lines. Middle-drag (or drag off the model) orbits, Shift-drag or right-drag pans, and the wheel zooms towards the pointer. 1, 3 and 7 (numpad or number row) jump to the front, side and top views, Ctrl gives the opposite side, 4/6/8/2 orbit in steps, and Home resets. The same views are buttons in the corner.
+- **Zoom and move the flat texture.** Scroll to zoom in on the pixel under the pointer, drag with the middle or right button (or hold Space) to move around, and press Home or click the zoom level to fit it again. +/- buttons are in the corner too.
+- **Eyedropper.** Hold Alt with any tool to pick a colour from the skin without switching tools, or use the new pipette next to the colour to pick from anywhere on your screen.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
@@ -61,6 +75,7 @@ The first public release.
 - Dark, Glass and Amethyst themes
 - Offline accounts
 
+[0.4.0]: https://github.com/shybruh/merkava/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shybruh/merkava/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shybruh/merkava/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shybruh/merkava/releases/tag/v0.1.0
