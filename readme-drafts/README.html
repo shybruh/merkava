@@ -1,0 +1,270 @@
+<!doctype html><html><head><meta charset="utf-8"><base href="/"><title>README</title><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.8.1/github-markdown-dark.min.css"><style>body{background:#0d1117;margin:0}.markdown-body{box-sizing:border-box;max-width:1012px;margin:0 auto;padding:32px 45px}</style></head><body><article class="markdown-body"><div align="center" dir="auto">
+<a target="_blank" rel="noopener noreferrer" href="branding/merkava-mark.svg"><img src="branding/merkava-mark.svg" width="112" alt="Merkava logo" style="max-width: 100%;"></a>
+<h1 dir="auto">Merkava</h1>
+<p dir="auto"><strong>A fast, lightweight Minecraft launcher for Windows.</strong><br>
+Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Games and servers side by side.</p>
+<p dir="auto"><a href="https://github.com/shybruh/merkava/actions/workflows/build.yml"><img src="https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg" alt="Build" style="max-width: 100%;"></a> <a target="_blank" rel="noopener noreferrer nofollow" href="https://camo.githubusercontent.com/7b0e84378564d8694e8f34b9ba723010daf44927c453874ab8ec1a787d205811/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f706c6174666f726d2d57696e646f7773253230313025323025374325323031312d383835424435"><img src="https://camo.githubusercontent.com/7b0e84378564d8694e8f34b9ba723010daf44927c453874ab8ec1a787d205811/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f706c6174666f726d2d57696e646f7773253230313025323025374325323031312d383835424435" alt="Platform" data-canonical-src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5" style="max-width: 100%;"></a> <a target="_blank" rel="noopener noreferrer nofollow" href="https://camo.githubusercontent.com/dbf7b0602d056dd580ed37ad9858a311b2909bc7aaeff0477c13b390b9146321/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f54617572692d322d394237374434"><img src="https://camo.githubusercontent.com/dbf7b0602d056dd580ed37ad9858a311b2909bc7aaeff0477c13b390b9146321/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f54617572692d322d394237374434" alt="Tauri" data-canonical-src="https://img.shields.io/badge/Tauri-2-9B77D4" style="max-width: 100%;"></a> <a target="_blank" rel="noopener noreferrer nofollow" href="https://camo.githubusercontent.com/7b9e2aaf1820e6e0ab09faa767cb128f1c1ae50c4283f57440f409d656f4c7d6/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f696e7374616c6c65722d7e342532304d422d454237364335"><img src="https://camo.githubusercontent.com/7b9e2aaf1820e6e0ab09faa767cb128f1c1ae50c4283f57440f409d656f4c7d6/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f696e7374616c6c65722d7e342532304d422d454237364335" alt="Installer size" data-canonical-src="https://img.shields.io/badge/installer-~4%20MB-EB76C5" style="max-width: 100%;"></a> <a href="LICENSE"><img src="https://camo.githubusercontent.com/008354ea28775371175d5d58ddeb5f01a3fb3c5a9dc04033e18348e8af293989/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f6c6963656e73652d47504c2d2d332e302d354634373842" alt="License: GPL-3.0" data-canonical-src="https://img.shields.io/badge/license-GPL--3.0-5F478B" style="max-width: 100%;"></a></p>
+<p dir="auto"><a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#privacy">Privacy</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="#building-from-source">Building</a> · <a href="#roadmap">Roadmap</a></p>
+</div>
+<hr>
+<h2 dir="auto">Why Merkava</h2>
+<ul dir="auto">
+<li><strong>Small and quick.</strong> A ~4 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.</li>
+<li><strong>One place for everything.</strong> Play modded instances and host servers for your friends from the same window.</li>
+<li><strong>Doesn't break your stuff.</strong> Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.</li>
+<li><strong>Make it yours.</strong> Paint your own skin in a built-in 3D skin editor, and theme the whole launcher, from one accent colour to every single colour and corner.</li>
+</ul>
+<h2 dir="auto">Screenshots</h2>
+<p align="center" dir="auto">
+  <a target="_blank" rel="noopener noreferrer" href="docs/screenshots/instance-mods.png"><img src="docs/screenshots/instance-mods.png" alt="An instance's mods, with Optimise and update checks" width="100%" style="max-width: 100%;"></a>
+</p>
+<markdown-accessiblity-table><table role="table">
+  <tbody><tr>
+    <td width="50%"><a target="_blank" rel="noopener noreferrer" href="docs/screenshots/add-mods.png"><img src="docs/screenshots/add-mods.png" alt="Adding mods from Modrinth" style="max-width: 100%;"></a></td>
+    <td width="50%"><a target="_blank" rel="noopener noreferrer" href="docs/screenshots/modpacks.png"><img src="docs/screenshots/modpacks.png" alt="Browsing modpacks" style="max-width: 100%;"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Modrinth and CurseForge search, dependencies included</sub></td>
+    <td align="center"><sub>Modpacks as a game or a server</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a target="_blank" rel="noopener noreferrer" href="docs/screenshots/instances.png"><img src="docs/screenshots/instances.png" alt="Instances page" style="max-width: 100%;"></a></td>
+    <td width="50%"><a target="_blank" rel="noopener noreferrer" href="docs/screenshots/settings-appearance.png"><img src="docs/screenshots/settings-appearance.png" alt="Appearance settings" style="max-width: 100%;"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Games and servers in one list</sub></td>
+    <td align="center"><sub>Dark, Glass, Amethyst, or a theme you make</sub></td>
+  </tr>
+</tbody></table></markdown-accessiblity-table>
+<p align="center" dir="auto">
+  <a target="_blank" rel="noopener noreferrer" href="docs/screenshots/skin-editor.png"><img src="docs/screenshots/skin-editor.png" alt="The skin editor" width="100%" style="max-width: 100%;"></a>
+  <br><sub>Skin editor: 3D view, flat texture and reference pictures</sub>
+</p>
+<h2 dir="auto">Download</h2>
+<p dir="auto">Grab the latest build from <strong><a href="https://github.com/shybruh/merkava/releases">Releases</a></strong>:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">Merkava_x.y.z_x64-setup.exe</code></td>
+<td>Installer (Start menu shortcut, uninstaller)</td>
+</tr>
+<tr>
+<td><code class="notranslate">Merkava.exe</code></td>
+<td>Portable, runs from anywhere</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Merkava tells you when a new version is out and updates itself in one click, the installed copy and the portable one alike. Every update is checked against Merkava's signing key before it's installed.</p>
+<div class="markdown-alert markdown-alert-note" dir="auto"><p class="markdown-alert-title" dir="auto"><svg data-component="Octicon" class="octicon octicon-info mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Note</p><p dir="auto">The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click <strong>More info → Run anyway</strong>.</p>
+</div>
+<div class="markdown-alert markdown-alert-important" dir="auto"><p class="markdown-alert-title" dir="auto"><svg data-component="Octicon" class="octicon octicon-report mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>Important</p><p dir="auto"><strong>Microsoft sign-in is waiting on Mojang.</strong> It's built in, but only starts working once Mojang approves Merkava for Minecraft sign-in. Until then you can play with an <strong><a href="https://ely.by" rel="nofollow">Ely.by</a> account</strong> (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with <code class="notranslate">online-mode=false</code>).</p>
+</div>
+<h2 dir="auto">Features</h2>
+<h3 dir="auto">Instances</h3>
+<ul dir="auto">
+<li>Vanilla, <strong>Fabric</strong>, <strong>Quilt</strong>, <strong>Forge</strong> (1.7.10+) and <strong>NeoForge</strong>, for games and dedicated servers</li>
+<li>Search, sort, pin and group instances; duplicate them; drag and drop files straight onto them</li>
+<li><strong>Import</strong> from Prism / MultiMC, CurseForge, Modrinth App, the vanilla launcher or any folder</li>
+<li>Play time tracking and plain-English crash hints</li>
+</ul>
+<h3 dir="auto">Mods and content</h3>
+<ul dir="auto">
+<li>Search and install from <strong>Modrinth</strong> and <strong>CurseForge</strong>, with required dependencies resolved and downloaded in parallel</li>
+<li>Mod details inside the app: description, screenshots, versions that fit your instance, and dependencies</li>
+<li>Modpacks (<code class="notranslate">.mrpack</code> and CurseForge zips) from the browser or a local file</li>
+<li>Resource packs, shaders, data packs and worlds (including CurseForge maps)</li>
+<li>Updates for mods, packs and modpacks, with a backup first</li>
+<li><strong>Optimise:</strong> one click adds the well-known performance mods that have a build for your version</li>
+<li>A mod check before launch catches duplicates, mods for the wrong loader and missing dependencies</li>
+<li>Export any instance as a <code class="notranslate">.mrpack</code> to share it</li>
+</ul>
+<h3 dir="auto">Servers</h3>
+<ul dir="auto">
+<li>One-click Fabric, Quilt, Forge, NeoForge and vanilla servers</li>
+<li>Live console, <code class="notranslate">server.properties</code> editor, EULA handling and automatic free ports</li>
+<li>Optional Ely.by sign-in for players, so friends with Ely.by accounts can join with online mode on</li>
+<li>Backups before launch, with retention</li>
+</ul>
+<h3 dir="auto">Game options</h3>
+<ul dir="auto">
+<li>Window size or fullscreen, join a server on launch, open a world straight from the launcher (1.20+)</li>
+<li>Process priority, dedicated GPU preference, minimize or hide the launcher while playing</li>
+<li>Java managed for you: the right version is downloaded automatically, or you can pick your own</li>
+</ul>
+<h3 dir="auto">Accounts</h3>
+<ul dir="auto">
+<li><strong>Microsoft</strong> sign-in with a code on Microsoft's own page (your password never reaches Merkava), staying signed in between games. Upload skins and switch capes from the Skins page. <strong>Pending Mojang's approval</strong></li>
+<li><strong>Ely.by</strong> sign-in (two-factor codes supported), with Ely.by skins in game through <a href="https://github.com/yushijinhun/authlib-injector">authlib-injector</a></li>
+<li>Offline accounts for single player and LAN</li>
+</ul>
+<h3 dir="auto">Skins</h3>
+<ul dir="auto">
+<li>A <strong>skin editor</strong> in panes you open, close, resize and maximise: a 3D view, the flat texture and a reference board</li>
+<li><strong>3D view</strong> works like Blender: orbit, pan, zoom to the pointer, grid floor, front/side/top views on 1, 3 and 7</li>
+<li><strong>Texture</strong> zooms down to the pixel and drags around</li>
+<li><strong>References:</strong> paste (Ctrl+V) or drop pictures, move and resize them, Alt+click to take colours from them</li>
+<li><strong>Eyedropper:</strong> hold Alt with any tool, or pick a colour from anywhere on screen</li>
+<li>Layers (show/hide, opacity, reorder, merge, import a PNG as a layer), pencil, eraser, fill, colour picker, shade and noise tools, 1–3 pixel brushes, mirror painting and undo</li>
+<li>Paint the base or the outer layer; classic or slim arms</li>
+<li>A skin library: start from a plain figure or a blank canvas, import a PNG or any player's skin by name (Minecraft or Ely.by), export PNGs</li>
+</ul>
+<h3 dir="auto">Looks</h3>
+<ul dir="auto">
+<li>Dark, Glass (Windows Mica/Acrylic) and <strong>Amethyst</strong> themes</li>
+<li><strong>Custom themes</strong>: a simple editor (accent, surface, a soft background gradient, corner roundness) and an advanced one for every colour, applied live. Share them with Export and Import.</li>
+</ul>
+<h3 dir="auto">Downloads</h3>
+<ul dir="auto">
+<li>32 downloads at a time, biggest files first, streamed straight to disk with live speed</li>
+<li>Every file is checked against its SHA-1, and stalled connections are retried automatically</li>
+</ul>
+<h3 dir="auto">Updates</h3>
+<ul dir="auto">
+<li>Checks for a new Merkava when it starts (you can turn that off in Settings → About) and offers it in a corner card with what's new</li>
+<li>One click downloads it, checks its signature, installs it and restarts. The portable <code class="notranslate">Merkava.exe</code> replaces itself where it is</li>
+</ul>
+<h2 dir="auto">Privacy</h2>
+<p dir="auto">Merkava has <strong>no accounts system, no analytics and no telemetry</strong>. The only thing it does on its own is check GitHub for a new version of Merkava, and you can turn that off.</p>
+<p dir="auto"><strong>What it stores, all on your PC</strong> (in <code class="notranslate">%APPDATA%\com.merkava.launcher\</code> and your instances folder):</p>
+<ul dir="auto">
+<li>Your settings, your instances and their files, backups, and the game files it downloads</li>
+<li>Account names and UUIDs (<code class="notranslate">accounts.json</code>). For Ely.by accounts, also the sign-in token Ely.by gives back; for Microsoft accounts, the tokens that keep you signed in. <strong>Your password is never saved:</strong> Ely.by gets it once, when you sign in, and a Microsoft password only goes to Microsoft's own page.</li>
+</ul>
+<p dir="auto"><strong>Who it talks to, and only when you use the feature that needs it:</strong></p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Service</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mojang (<code class="notranslate">piston-meta.mojang.com</code>, <code class="notranslate">piston-data.mojang.com</code>, <code class="notranslate">libraries.minecraft.net</code>, <code class="notranslate">resources.download.minecraft.net</code>)</td>
+<td>Minecraft versions, game files and assets</td>
+</tr>
+<tr>
+<td>Modrinth (<code class="notranslate">api.modrinth.com</code>, <code class="notranslate">cdn.modrinth.com</code>)</td>
+<td>Search, mods, packs, modpacks, update checks, identifying mod files by hash</td>
+</tr>
+<tr>
+<td>CurseForge (<code class="notranslate">api.curseforge.com</code> and its download CDN)</td>
+<td>Search, mods, packs, modpacks, maps</td>
+</tr>
+<tr>
+<td>Fabric (<code class="notranslate">meta.fabricmc.net</code>), Quilt (<code class="notranslate">meta.quiltmc.org</code>)</td>
+<td>Loader versions and libraries</td>
+</tr>
+<tr>
+<td>Forge (<code class="notranslate">maven.minecraftforge.net</code>), NeoForge (<code class="notranslate">maven.neoforged.net</code>)</td>
+<td>Loader installers and libraries</td>
+</tr>
+<tr>
+<td>Adoptium (<code class="notranslate">api.adoptium.net</code>)</td>
+<td>Downloading Java when you don't have the right version</td>
+</tr>
+<tr>
+<td>Ely.by (<code class="notranslate">authserver.ely.by</code>)</td>
+<td>Signing in, and checking or refreshing the sign-in before a game starts. In game, skins and server sign-in go to Ely.by too</td>
+</tr>
+<tr>
+<td>authlib-injector (<code class="notranslate">authlib-injector.yushi.moe</code>)</td>
+<td>Downloading the helper that connects the game to Ely.by (only with an Ely.by account or server)</td>
+</tr>
+<tr>
+<td>Mojang (<code class="notranslate">api.mojang.com</code>, <code class="notranslate">sessionserver.mojang.com</code>, <code class="notranslate">textures.minecraft.net</code>), Ely.by (<code class="notranslate">skinsystem.ely.by</code>)</td>
+<td>Only when you import a player's skin by name on the Skins page</td>
+</tr>
+<tr>
+<td>GitHub (<code class="notranslate">github.com</code>, <code class="notranslate">objects.githubusercontent.com</code>)</td>
+<td>Checking for a new Merkava (<code class="notranslate">latest.json</code> of the newest release) and downloading it when you choose to update. Can be turned off in Settings → About</td>
+</tr>
+<tr>
+<td>Microsoft (<code class="notranslate">login.microsoftonline.com</code>), Xbox Live (<code class="notranslate">user.auth.xboxlive.com</code>, <code class="notranslate">xsts.auth.xboxlive.com</code>), Minecraft (<code class="notranslate">api.minecraftservices.com</code>, <code class="notranslate">textures.minecraft.net</code>)</td>
+<td>Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes. Your password goes to Microsoft's own page, never to Merkava</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Requests carry a <code class="notranslate">Merkava/&lt;version&gt;</code> user agent and nothing that identifies you. Update checks and mod identification send the <strong>SHA-1 hashes</strong> of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.</p>
+<p dir="auto"><strong>Changes outside its own folders:</strong></p>
+<ul dir="auto">
+<li>Turning on <em>Prefer dedicated GPU</em> adds an entry for Java under <code class="notranslate">HKCU\Software\Microsoft\DirectX\UserGpuPreferences</code>. Merkava keeps track of the entries it adds.</li>
+<li>Deleting a world moves it to the Recycle Bin. Deleting an instance only removes its files if you tick that option.</li>
+</ul>
+<h2 dir="auto">Building from source</h2>
+<p dir="auto"><strong>You need:</strong> <a href="https://nodejs.org" rel="nofollow">Node 20+</a>, <a href="https://pnpm.io" rel="nofollow">pnpm</a>, <a href="https://rustup.rs" rel="nofollow">Rust (stable)</a>, and the <a href="https://v2.tauri.app/start/prerequisites/" rel="nofollow">Tauri prerequisites for Windows</a> (WebView2 and the MSVC build tools).</p>
+<div class="highlight highlight-source-powershell" dir="auto"><pre class="notranslate">pnpm install
+pnpm tauri dev      <span class="pl-c"><span class="pl-c">#</span> run the desktop app with hot reload</span>
+pnpm dev            <span class="pl-c"><span class="pl-c">#</span> UI only, in a browser at http://localhost:1420 (backend calls won't work)</span>
+pnpm tauri build    <span class="pl-c"><span class="pl-c">#</span> release build: installer in src-tauri/target/release/bundle/nsis</span></pre></div>
+<h3 dir="auto">CurseForge API key</h3>
+<p dir="auto">CurseForge needs an API key, which is built into the app at compile time. Put it in <code class="notranslate">src-tauri/curseforge.key</code> (git-ignored) or set <code class="notranslate">CURSEFORGE_API_KEY</code> before building. Without one the app still builds, and the CurseForge tabs show an error instead of results.</p>
+<p dir="auto">For GitHub Actions, add the key as a repository secret named <code class="notranslate">CURSEFORGE_API_KEY</code>.</p>
+<h3 dir="auto">Update signing key</h3>
+<p dir="auto">Updates are signed, and Merkava only installs a download that matches the public key in <code class="notranslate">src-tauri/tauri.conf.json</code> (<code class="notranslate">plugins.updater.pubkey</code>). Make a key pair once, with a password, and keep the private key out of the repo:</p>
+<div class="highlight highlight-source-powershell" dir="auto"><pre class="notranslate">pnpm tauri signer generate <span class="pl-k">-</span>w <span class="pl-s"><span class="pl-pds">"</span><span class="pl-smi">$<span class="pl-c1">env:</span>USERPROFILE</span>\.tauri\merkava.key<span class="pl-pds">"</span></span></pre></div>
+<p dir="auto">Put the contents of <code class="notranslate">merkava.key.pub</code> in <code class="notranslate">tauri.conf.json</code>, and add two repository secrets: <code class="notranslate">TAURI_SIGNING_PRIVATE_KEY</code> (the contents of <code class="notranslate">merkava.key</code>) and <code class="notranslate">TAURI_SIGNING_PRIVATE_KEY_PASSWORD</code>. Losing the private key means existing copies can't update to builds signed with a new one, so back it up.</p>
+<h3 dir="auto">Continuous builds</h3>
+<p dir="auto">Every push and pull request is built on GitHub Actions (<code class="notranslate">.github/workflows/build.yml</code>), and the installer and portable exe are uploaded as artifacts. Pushing a tag like <code class="notranslate">v0.4.0</code> also creates a draft release with both files attached and that version's notes from <a href="CHANGELOG.md">CHANGELOG.md</a> as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in <code class="notranslate">package.json</code>. Push the version bump first, then tag: a tag marks the commit you're on when you make it.</p>
+<p dir="auto">Tagged builds are signed for the updater and also attach <code class="notranslate">latest.json</code> (made by <code class="notranslate">scripts/latest-json.ps1</code>), which lists the new version, its notes, and the setup and portable exe with their signatures. Running copies read it from the newest <strong>published</strong> release, so nobody is offered an update until you publish the draft.</p>
+<details>
+<summary><b>Project layout</b></summary>
+<pre class="notranslate"><code class="notranslate">src/                        React 19 + TypeScript + Tailwind v4 + shadcn/ui (Base UI)
+  App.tsx                   page switching and app state (no router)
+  pages/                    Instances, instance detail, Modpacks, Skins, Settings
+  components/               UI, split by area (instance/, instances/, skins/, settings/, layout/, ui/)
+  lib/                      typed bindings for the Rust commands
+src-tauri/src/              Rust backend
+  minecraft.rs              version JSONs, downloads (SHA-1 checked), launch arguments, Fabric/Quilt
+  forge.rs                  Forge and NeoForge install (runs the installer's processors itself)
+  launch.rs                 starting and stopping games and servers, logs, play time, GPU preference
+  instances.rs              instance registry, per-instance merkava.json, duplicate, import
+  modrinth.rs, curseforge.rs  search, installs with dependencies, modpacks
+  packs.rs, worlds.rs       resource packs, shaders, data packs, worlds and maps
+  updates.rs                mod, pack and modpack updates
+  share.rs                  .mrpack export and the pre-launch mod check
+  imports.rs                importing from other launchers and local modpack files
+  drop.rs                   sorting dropped files into an instance
+  perf.rs                   "Optimise"
+  backups.rs                zip backups, restore and retention
+  java.rs                   Java detection and Adoptium downloads
+  accounts.rs               saved accounts
+  elyby.rs                  Ely.by sign-in and authlib-injector
+  microsoft.rs              Microsoft sign-in, skins and capes
+  skins.rs                  importing skins by player name
+  app_update.rs             Merkava self-update (installer and portable)
+  settings.rs               launcher settings
+</code></pre>
+<p dir="auto">Data lives in <code class="notranslate">%APPDATA%\com.merkava.launcher\</code>: shared <code class="notranslate">assets/</code>, <code class="notranslate">libraries/</code>, <code class="notranslate">versions/</code> and <code class="notranslate">runtimes/</code>, plus <code class="notranslate">settings.json</code>, <code class="notranslate">accounts.json</code>, <code class="notranslate">instances.json</code> and <code class="notranslate">backups/</code>. Instances live in <code class="notranslate">instances/</code> there unless you choose another folder.</p>
+</details>
+<h2 dir="auto">Roadmap</h2>
+<ul class="contains-task-list">
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Vanilla, Fabric, Quilt, Forge and NeoForge: games and servers</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Modrinth and CurseForge: mods, packs, shaders, modpacks, maps</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Updates, backups, worlds and data packs</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Import from other launchers, <code class="notranslate">.mrpack</code> export, drag and drop</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Faster parallel downloads</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Ely.by accounts with skins</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Custom themes and in-app mod details</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Skin editor and skin library</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Microsoft sign-in, skin upload and capes (built; waiting on Mojang's approval)</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Self-update</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked=""> Skin editor panes, reference pictures and Blender-style 3D view</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task"> Code-signed builds</li>
+</ul>
+<h2 dir="auto">License</h2>
+<p dir="auto">Merkava is free software under the <a href="LICENSE">GNU General Public License v3.0</a> or later. You can use, change and share it; if you distribute a modified version, its source must be available under the same license.</p>
+<h2 dir="auto">Disclaimer</h2>
+<p dir="auto">Merkava is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.</p>
+<hr>
+<div align="center" dir="auto">
+<sub>
+<b>AI disclosure:</b> Merkava was built with help from AI models, Claude Opus 5.5 (Anthropic) and Qwen 3.8 (Alibaba), used for writing code and documentation.
+</sub>
+</div></article></body></html>

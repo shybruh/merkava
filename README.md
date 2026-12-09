@@ -7,11 +7,7 @@
 **A fast, lightweight Minecraft launcher for Windows.**
 Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Games and servers side by side.
 
-[![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5)
-![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4)
-![Installer size](https://img.shields.io/badge/installer-~3%20MB-EB76C5)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
+[![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5) ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4) ![Installer size](https://img.shields.io/badge/installer-~4%20MB-EB76C5) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
 [Download](#download) · [Features](#features) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source) · [Roadmap](#roadmap)
 
@@ -21,7 +17,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 
 ## Why Merkava
 
-- **Small and quick.** A ~3 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
+- **Small and quick.** A ~4 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
 - **One place for everything.** Play modded instances and host servers for your friends from the same window.
 - **Doesn't break your stuff.** Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.
 - **Make it yours.** Paint your own skin in a built-in 3D skin editor, and theme the whole launcher, from one accent colour to every single colour and corner.
@@ -51,6 +47,11 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
   </tr>
 </table>
 
+<p align="center">
+  <img src="docs/screenshots/skin-editor.png" alt="The skin editor" width="100%" />
+  <br /><sub>Skin editor: 3D view, flat texture and reference pictures</sub>
+</p>
+
 ## Download
 
 Grab the latest build from **[Releases](https://github.com/shybruh/merkava/releases)**:
@@ -66,7 +67,7 @@ Merkava tells you when a new version is out and updates itself in one click, the
 > The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
 
 > [!IMPORTANT]
-> Microsoft sign-in is built in but only starts working once Mojang approves Merkava for Minecraft sign-in. Until then you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
+> **Microsoft sign-in is waiting on Mojang.** It's built in, but only starts working once Mojang approves Merkava for Minecraft sign-in. Until then you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
 
 ## Features
 
@@ -98,12 +99,16 @@ Merkava tells you when a new version is out and updates itself in one click, the
 - Java managed for you: the right version is downloaded automatically, or you can pick your own
 
 ### Accounts
-- **Microsoft** sign-in with a code on Microsoft's own page (your password never reaches Merkava), staying signed in between games. Upload skins and switch capes from the Skins page. Works once Mojang approves the app
+- **Microsoft** sign-in with a code on Microsoft's own page (your password never reaches Merkava), staying signed in between games. Upload skins and switch capes from the Skins page. **Pending Mojang's approval**
 - **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
 - Offline accounts for single player and LAN
 
 ### Skins
-- A **skin editor** with a 3D model you paint on directly and a flat texture view side by side
+- A **skin editor** in panes you open, close, resize and maximise: a 3D view, the flat texture and a reference board
+- **3D view** works like Blender: orbit, pan, zoom to the pointer, grid floor, front/side/top views on 1, 3 and 7
+- **Texture** zooms down to the pixel and drags around
+- **References:** paste (Ctrl+V) or drop pictures, move and resize them, Alt+click to take colours from them
+- **Eyedropper:** hold Alt with any tool, or pick a colour from anywhere on screen
 - Layers (show/hide, opacity, reorder, merge, import a PNG as a layer), pencil, eraser, fill, colour picker, shade and noise tools, 1–3 pixel brushes, mirror painting and undo
 - Paint the base or the outer layer; classic or slim arms
 - A skin library: start from a plain figure or a blank canvas, import a PNG or any player's skin by name (Minecraft or Ely.by), export PNGs
@@ -126,7 +131,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
 - Your settings, your instances and their files, backups, and the game files it downloads
-- Account names and UUIDs (`accounts.json`). For Ely.by accounts, also the sign-in token Ely.by gives back. **Your password is never saved:** it's sent to Ely.by once, when you sign in.
+- Account names and UUIDs (`accounts.json`). For Ely.by accounts, also the sign-in token Ely.by gives back; for Microsoft accounts, the tokens that keep you signed in. **Your password is never saved:** Ely.by gets it once, when you sign in, and a Microsoft password only goes to Microsoft's own page.
 
 **Who it talks to, and only when you use the feature that needs it:**
 
@@ -179,7 +184,7 @@ Put the contents of `merkava.key.pub` in `tauri.conf.json`, and add two reposito
 
 ### Continuous builds
 
-Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.3.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
+Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.4.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
 
 Tagged builds are signed for the updater and also attach `latest.json` (made by `scripts/latest-json.ps1`), which lists the new version, its notes, and the setup and portable exe with their signatures. Running copies read it from the newest **published** release, so nobody is offered an update until you publish the draft.
 
@@ -189,8 +194,8 @@ Tagged builds are signed for the updater and also attach `latest.json` (made by 
 ```
 src/                        React 19 + TypeScript + Tailwind v4 + shadcn/ui (Base UI)
   App.tsx                   page switching and app state (no router)
-  pages/                    Instances, instance detail, Modpacks, Settings
-  components/               UI, split by area (instance/, instances/, settings/, layout/, ui/)
+  pages/                    Instances, instance detail, Modpacks, Skins, Settings
+  components/               UI, split by area (instance/, instances/, skins/, settings/, layout/, ui/)
   lib/                      typed bindings for the Rust commands
 src-tauri/src/              Rust backend
   minecraft.rs              version JSONs, downloads (SHA-1 checked), launch arguments, Fabric/Quilt
@@ -206,7 +211,11 @@ src-tauri/src/              Rust backend
   perf.rs                   "Optimise"
   backups.rs                zip backups, restore and retention
   java.rs                   Java detection and Adoptium downloads
+  accounts.rs               saved accounts
   elyby.rs                  Ely.by sign-in and authlib-injector
+  microsoft.rs              Microsoft sign-in, skins and capes
+  skins.rs                  importing skins by player name
+  app_update.rs             Merkava self-update (installer and portable)
   settings.rs               launcher settings
 ```
 
@@ -224,8 +233,9 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 - [x] Ely.by accounts with skins
 - [x] Custom themes and in-app mod details
 - [x] Skin editor and skin library
-- [x] Microsoft sign-in, skin upload and capes (built; working once Mojang approves the app)
-- [ ] Self-update
+- [x] Microsoft sign-in, skin upload and capes (built; waiting on Mojang's approval)
+- [x] Self-update
+- [x] Skin editor panes, reference pictures and Blender-style 3D view
 - [ ] Code-signed builds
 
 ## License

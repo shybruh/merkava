@@ -66,9 +66,17 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     set(info ? { kind: "available", info } : { kind: "none", checkedAt: Date.now() });
     return info;
   } catch (e) {
-    set({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+    set({ kind: "error", message: checkError(e) });
     return null;
   }
+}
+
+/** The updater plugin's errors are written for developers; say what they mean instead. */
+function checkError(e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (/valid release JSON/i.test(message)) return "The newest release has no update information yet. Try again later.";
+  if (/error sending request|dns|connect|timed out/i.test(message)) return "Couldn't reach GitHub. Check your internet connection.";
+  return message;
 }
 
 /** Download, install and restart. Only returns if something went wrong. */
