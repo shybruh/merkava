@@ -115,8 +115,97 @@ export async function searchProjects(o: SearchOptions): Promise<SearchPage> {
     : invoke<SearchPage>("modrinth_search", { ...args, server: o.server ?? null });
 }
 
+/** A project's page, for the mod details panel */
+export interface ProjectDetails {
+  id: string;
+  source: ModSource;
+  title: string;
+  author: string;
+  /** One-line summary */
+  description: string;
+  /** The long description from the site. Untrusted: render with renderProjectBody */
+  body: string;
+  bodyFormat: "markdown" | "html";
+  iconUrl: string | null;
+  downloads: number;
+  followers: number | null;
+  categories: string[];
+  license: string | null;
+  links: { label: string; url: string }[];
+  gallery: { url: string; title: string | null }[];
+  published: string | null;
+  updated: string | null;
+  /** "required", "optional" or "unsupported" (Modrinth only) */
+  clientSide: string | null;
+  serverSide: string | null;
+  url: string;
+}
+
+const detailsCache = new Map<string, Promise<ProjectDetails>>();
+
+/** Cached for the session, so reopening a mod is instant */
+export function projectDetails(source: ModSource, id: string): Promise<ProjectDetails> {
+  const key = `${source}:${id}`;
+  let details = detailsCache.get(key);
+  if (!details) {
+    details = isTauri()
+      ? invoke<ProjectDetails>(source === "curseforge" ? "curseforge_project" : "modrinth_project", { projectId: id })
+      : previewDelay().then(() => mockDetails(source, id));
+    details.catch(() => detailsCache.delete(key));
+    detailsCache.set(key, details);
+  }
+  return details;
+}
+
+function mockDetails(source: ModSource, id: string): ProjectDetails {
+  const p = [...mockMods, ...mockModpacks].find((m) => m.id === id) ?? {
+    title: id.replace(/-/g, " ").replace(/(^| )\w/g, (c) => c.toUpperCase()),
+    author: "someone",
+    description: "A library other mods use.",
+    downloads: 90_000_000,
+  };
+  return {
+    id,
+    source,
+    title: p.title,
+    author: p.author,
+    description: p.description,
+    body: `## About
+
+${p.description}
+
+**Works great with** other performance mods. See the [wiki](https://example.com) for details.
+
+- Faster chunk rendering
+- Smoother frame times
+- Lower memory use
+
+> Preview text: the desktop app shows the real description.
+
+\`\`\`
+config/${id}.json
+\`\`\``,
+    bodyFormat: "markdown",
+    iconUrl: null,
+    downloads: p.downloads,
+    followers: 12_400,
+    categories: ["Optimization", "Utility"],
+    license: "MIT",
+    links: [
+      { label: "Source code", url: "https://example.com" },
+      { label: "Issues", url: "https://example.com" },
+    ],
+    gallery: [],
+    published: "2024-02-11T00:00:00Z",
+    updated: "2026-11-30T00:00:00Z",
+    clientSide: "required",
+    serverSide: "optional",
+    url: `https://modrinth.com/mod/${id}`,
+  };
+}
+
 /** Newest first */
-export async function projectVersions(project: Project): Promise<ProjectVersion[]> {
+export async function projectVersions(project: Pick<Project, "id" | "source">): Promise<ProjectVersion[]> {
   if (!isTauri()) return previewDelay().then(() => mockPackVersions(project));
   const command = project.source === "curseforge" ? "curseforge_versions" : "modrinth_versions";
   return invoke<ProjectVersion[]>(command, { projectId: project.id });
@@ -167,7 +256,8 @@ export async function installModpackFiles(instanceId: string, source: ModSource,
 }
 
 /** Fills a freshly created instance from a modpack file on disk (.mrpack or CurseForge zip) */
-export const installModpackFromFile = (instanceId: string, path: string) => invoke<PackInstallResult>("modpack_install_file", { id: instanceId, path });
+export const installModpackFromFile = (instanceId: string, path: string) =>
+  invoke<PackInstallResult>("modpack_install_file", { id: instanceId, path });
 
 export const onPackProgress = (fn: (p: { id: string; message: string; percent: number }) => void): Promise<UnlistenFn> =>
   listen<{ id: string; message: string; percent: number }>("modpack://progress", (e) => fn(e.payload));
@@ -242,7 +332,13 @@ export async function installPack(instanceId: string, project: Project, kind: Pa
     previewPacks[key] = [...(previewPacks[key] ?? []).filter((f) => f.fileName !== fileName), { fileName, size: 4_200_000, folder: false }];
     return { fileName, warning: null, files: previewPacks[key]! };
   }
-  return invoke<PackFileInstallResult>("pack_install", { id: instanceId, source: project.source, projectId: project.id, kind, world: world ?? null });
+  return invoke<PackFileInstallResult>("pack_install", {
+    id: instanceId,
+    source: project.source,
+    projectId: project.id,
+    kind,
+    world: world ?? null,
+  });
 }
 
 export async function removePack(instanceId: string, kind: PackKind, fileName: string, world?: string): Promise<PackFileInfo[]> {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Download, ExternalLink, Loader2, Search, Server } from "lucide-react";
 import { LoadMore } from "@/components/LoadMore";
+import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { InstallModpackDialog, type ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ProjectCardSkeleton } from "@/components/skeletons";
 import { ProjectIcon } from "@/components/ProjectIcon";
@@ -36,6 +37,7 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
   const [category, setCategory] = useState("");
   const debounced = useDebounced(query.trim());
   const [installing, setInstalling] = useState<Modpack | null>(null);
+  const [viewing, setViewing] = useState<DetailsTarget | null>(null);
 
   const search = useProjectSearch({ source, kind: "modpack", query: debounced, sort, category: category || undefined });
   const { results: packs, loading, loadingMore, error } = search;
@@ -102,9 +104,23 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
                   <Card key={pack.id} className="transition-colors hover:bg-white/8">
                     <CardContent className="flex h-full flex-col gap-3">
                       <div className="flex gap-3">
-                        <ProjectIcon project={pack} className="size-14 text-lg" />
+                        <button
+                          type="button"
+                          onClick={() => setViewing(pack)}
+                          title="View details"
+                          className="shrink-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ProjectIcon project={pack} className="size-14 text-lg" />
+                        </button>
                         <div className="min-w-0">
-                          <div className="truncate font-medium">{pack.title}</div>
+                          <button
+                            type="button"
+                            onClick={() => setViewing(pack)}
+                            title="View details"
+                            className="block max-w-full truncate rounded text-left font-medium outline-none hover:underline hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {pack.title}
+                          </button>
                           <div className="text-xs text-muted-foreground">by {pack.author}</div>
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {mc && <Badge variant="secondary">{mc}</Badge>}
@@ -156,6 +172,15 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
         </div>
       </ScrollArea>
 
+      <ModDetailsDialog
+        target={viewing}
+        onClose={() => setViewing(null)}
+        matchLoader={false}
+        onInstall={async (p) => {
+          setViewing(null);
+          setInstalling(packs.find((x) => x.id === p.id) ?? p);
+        }}
+      />
       <InstallModpackDialog pack={installing} existing={instances} onClose={() => setInstalling(null)} onInstall={onInstall} />
     </>
   );

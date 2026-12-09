@@ -1,4 +1,20 @@
-import { Boxes, Check, Clock, FolderInput, FolderPlus, Loader2, MoreHorizontal, Package, Pin, PinOff, Play, Server, Square } from "lucide-react";
+import {
+  Boxes,
+  Check,
+  Clock,
+  FolderInput,
+  FolderPlus,
+  Loader2,
+  MoreHorizontal,
+  Package,
+  Pencil,
+  Pin,
+  PinOff,
+  Play,
+  Server,
+  Square,
+  Trash2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,9 +49,27 @@ interface InstanceCardProps {
   onGroup?: (group: string | undefined) => void;
   /** Asks for a new group's name */
   onNewGroup?: () => void;
+  /** Asks for a new name */
+  onRename?: () => void;
+  /** Asks before deleting */
+  onDelete?: () => void;
 }
 
-export function InstanceCard({ instance, launch, running, onStop, onOpen, onPlay, playDisabled, groups = [], onPin, onGroup, onNewGroup }: InstanceCardProps) {
+export function InstanceCard({
+  instance,
+  launch,
+  running,
+  onStop,
+  onOpen,
+  onPlay,
+  playDisabled,
+  groups = [],
+  onPin,
+  onGroup,
+  onNewGroup,
+  onRename,
+  onDelete,
+}: InstanceCardProps) {
   const isServer = instance.kind === "server";
   const installing = instance.installing;
   // Install and launch progress share the same footer slot
@@ -105,6 +139,22 @@ export function InstanceCard({ instance, launch, running, onStop, onOpen, onPlay
                   {instance.group && <DropdownMenuItem onClick={() => onGroup?.(undefined)}>Remove from group</DropdownMenuItem>}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
+              {onRename && (
+                <DropdownMenuItem onClick={onRename}>
+                  <Pencil className="size-4" />
+                  Rename…
+                </DropdownMenuItem>
+              )}
+              {onDelete && (
+                <>
+                  <DropdownMenuSeparator />
+                  {/* Not while it's running or installing: its files are in use */}
+                  <DropdownMenuItem variant="destructive" disabled={running || !!installing || !!launch} onClick={onDelete}>
+                    <Trash2 className="size-4" />
+                    Delete…
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

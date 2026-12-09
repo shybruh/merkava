@@ -353,6 +353,103 @@ struct CfCategory {
 }
 
 /// CurseForge's categories for a kind of project, A to Z.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CfModPage {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    download_count: f64,
+    #[serde(default)]
+    thumbs_up_count: Option<u64>,
+    #[serde(default)]
+    authors: Vec<CfAuthor>,
+    #[serde(default)]
+    logo: Option<CfLogo>,
+    #[serde(default)]
+    links: Option<CfPageLinks>,
+    #[serde(default)]
+    categories: Vec<CfCategoryName>,
+    #[serde(default)]
+    screenshots: Vec<CfScreenshot>,
+    #[serde(default)]
+    date_released: Option<String>,
+    #[serde(default)]
+    date_modified: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct CfPageLinks {
+    #[serde(default)]
+    website_url: Option<String>,
+    #[serde(default)]
+    wiki_url: Option<String>,
+    #[serde(default)]
+    issues_url: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CfCategoryName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CfScreenshot {
+    #[serde(default)]
+    title: Option<String>,
+    url: String,
+}
+
+/// A CurseForge mod's page, for the details panel
+#[tauri::command]
+pub async fn curseforge_project(state: State<'_, JavaState>, project_id: String) -> Result<mr::ProjectDetails, String> {
+    project_details(&state.client, &project_id).await
+}
+
+pub(crate) async fn project_details(client: &reqwest::Client, project_id: &str) -> Result<mr::ProjectDetails, String> {
+    let id: u64 = project_id.parse().map_err(|_| format!("Not a CurseForge project id: {project_id}"))?;
+    let (page_path, description_path) = (format!("/mods/{id}"), format!("/mods/{id}/description"));
+    let (page, description) =
+        futures_util::join!(get::<Wrapped<CfModPage>>(client, &page_path), get::<Wrapped<String>>(client, &description_path));
+    let m = page.map_err(|e| format!("Couldn't load the mod from CurseForge: {e}"))?.data;
+    let links = m.links.unwrap_or_default();
+    let url = links.website_url.clone().filter(|u| u.starts_with("https://")).unwrap_or_else(|| format!("https://www.curseforge.com/minecraft/mc-mods/{id}"));
+    Ok(mr::ProjectDetails {
+        id: m.id.to_string(),
+        source: "curseforge",
+        title: m.name,
+        author: m.authors.first().map(|a| a.name.clone()).unwrap_or_default(),
+        description: m.summary,
+        body: description.map(|d| d.data).unwrap_or_default(),
+        body_format: "html",
+        icon_url: m.logo.map(|l| l.thumbnail_url).filter(|u| u.starts_with("https://")),
+        downloads: m.download_count as u64,
+        followers: m.thumbs_up_count,
+        categories: m.categories.into_iter().map(|c| c.name).collect(),
+        license: None,
+        links: [mr::web_link("Source code", links.source_url), mr::web_link("Issues", links.issues_url), mr::web_link("Wiki", links.wiki_url)]
+            .into_iter()
+            .flatten()
+            .collect(),
+        gallery: m
+            .screenshots
+            .into_iter()
+            .filter(|s| s.url.starts_with("https://"))
+            .map(|s| mr::GalleryImage { url: s.url, title: s.title.filter(|t| !t.is_empty()) })
+            .collect(),
+        published: m.date_released,
+        updated: m.date_modified,
+        client_side: None,
+        server_side: None,
+        url,
+    })
+}
+
 #[tauri::command]
 pub async fn curseforge_categories(state: State<'_, JavaState>, kind: String) -> Result<Vec<mr::Category>, String> {
     let page: Wrapped<Vec<CfCategory>> = get(&state.client, &format!("/categories?gameId={MINECRAFT}&classId={}", class_of(&kind))).await?;
@@ -374,12 +471,32 @@ pub async fn curseforge_versions(state: State<'_, JavaState>, project_id: String
     let mut files = page.data;
     files.retain(|f| f.is_server_pack != Some(true));
     files.sort_by(|a, b| b.file_date.cmp(&a.file_date));
+    let mut ids: Vec<u64> = files.iter().flat_map(|f| f.dependencies.iter().map(|d| d.mod_id)).collect();
+    ids.sort();
+    ids.dedup();
+    let titles = if ids.is_empty() { HashMap::new() } else { mods_by_id(&state.client, &ids).await.unwrap_or_default() };
     Ok(files
         .into_iter()
         .map(|f| {
             let mut game_versions = sorted_versions(f.game_versions.iter());
             game_versions.reverse(); // newest first: the picker shows [0] as "Minecraft x"
             VersionInfo {
+                dependencies: f
+                    .dependencies
+                    .iter()
+                    .filter_map(|d| {
+                        // 1 embedded, 2 optional, 3 required, 4 tool, 5 incompatible, 6 include
+                        let kind = match d.relation_type {
+                            1 | 6 => "embedded",
+                            2 => "optional",
+                            3 => "required",
+                            5 => "incompatible",
+                            _ => return None,
+                        };
+                        let title = titles.get(&d.mod_id).map(|m| m.name.clone()).unwrap_or_else(|| d.mod_id.to_string());
+                        Some(mr::VersionDependency { id: d.mod_id.to_string(), title, kind })
+                    })
+                    .collect(),
                 id: f.id.to_string(),
                 name: f.display_name.clone(),
                 version_number: f.display_name.clone(),
@@ -952,6 +1069,19 @@ mod tests {
             for m in installed.mods.iter().filter(|m| m.source == "curseforge" && !blocked_names.contains(m.file_name.as_ref().unwrap())) {
                 assert!(dir.join("mods").join(m.file_name.as_ref().unwrap()).exists(), "{} missing", m.title);
             }
+        });
+    }
+
+    #[test]
+    #[ignore = "live: CurseForge (needs the API key)"]
+    fn live_project_details() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            // JEI
+            let d = project_details(&client(), "238222").await.unwrap();
+            println!("{} by {} | {} downloads | links {:?} | gallery {} | body {} chars | {:?}", d.title, d.author, d.downloads, d.links.iter().map(|l| &l.label).collect::<Vec<_>>(), d.gallery.len(), d.body.len(), d.categories);
+            assert!(d.title.contains("Just Enough Items"));
+            assert!(d.body.contains('<'));
         });
     }
 }

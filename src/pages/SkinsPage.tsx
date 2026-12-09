@@ -1,0 +1,484 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Download, FileImage, Pencil, Plus, Shirt, Trash2, UserRound } from "lucide-react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { openExternal } from "@/components/instances/fields";
+import { SkinEditor } from "@/components/skins/SkinEditor";
+import { SkinViewer3D } from "@/components/skins/SkinViewer3D";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  blankPixels,
+  cloneLayers,
+  downloadPng,
+  fileToDataUrl,
+  flatten,
+  frontView,
+  loadDocs,
+  newLayer,
+  readSkinImage,
+  saveDocs,
+  starterPixels,
+  type SkinDoc,
+} from "@/lib/skins/document";
+import type { SkinModel } from "@/lib/skins/geometry";
+import { cn } from "@/lib/utils";
+import type { Account } from "@/types";
+
+/** Make, edit and keep skins; see them on a 3D player. */
+export function SkinsPage({ account }: { account: Account | null }) {
+  const [docs, setDocs] = useState<SkinDoc[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [fromPlayer, setFromPlayer] = useState(false);
+  const [deleting, setDeleting] = useState<SkinDoc | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    loadDocs().then((d) => {
+      setDocs(d);
+      setSelected(d[0]?.id ?? null);
+    });
+  }, []);
+
+  function commit(next: SkinDoc[]) {
+    setDocs(next);
+    try {
+      saveDocs(next);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const upsert = (doc: SkinDoc) =>
+    setDocsAndSave((list) => (list.some((d) => d.id === doc.id) ? list.map((d) => (d.id === doc.id ? doc : d)) : [doc, ...list]));
+  function setDocsAndSave(fn: (list: SkinDoc[]) => SkinDoc[]) {
+    setDocs((list) => {
+      const next = fn(list ?? []);
+      try {
+        saveDocs(next);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      }
+      return next;
+    });
+  }
+
+  function add(doc: SkinDoc, edit = true) {
+    upsert(doc);
+    setSelected(doc.id);
+    if (edit) setEditing(doc.id);
+  }
+
+  async function importFile(file: File) {
+    try {
+      const { pixels, model, scaled } = await readSkinImage(await fileToDataUrl(file));
+      const name = file.name.replace(/\.png$/i, "").slice(0, 40) || "Imported skin";
+      add(makeDoc(name, model, [newLayer("Skin", pixels)]), false);
+      toast.success(`Added ${name}`, { description: scaled ? "It was an HD skin, so it was scaled to 64×64." : undefined });
+    } catch (e) {
+      toast.error("Couldn't import that file", { description: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  const editingDoc = docs?.find((d) => d.id === editing);
+  const current = docs?.find((d) => d.id === selected) ?? null;
+  const currentSkin = useMemo(() => (current ? flatten(current.layers) : null), [current]);
+  if (editingDoc) {
+    return (
+      <div className="h-full min-h-0 px-5 py-4">
+        <SkinEditor key={editingDoc.id} doc={editingDoc} onChange={upsert} onClose={() => setEditing(null)} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 gap-4 px-5 py-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight">Skins</h1>
+          <div className="ml-auto flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+                <Download className="size-4" />
+                Import
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => fileInput.current?.click()}>
+                  <FileImage className="size-4" />
+                  From a PNG file…
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFromPlayer(true)}>
+                  <UserRound className="size-4" />
+                  From a player's name…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importFile(f);
+                e.target.value = "";
+              }}
+            />
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus className="size-4" />
+              New skin
+            </Button>
+          </div>
+        </div>
+
+        <ScrollArea className="min-h-0 flex-1">
+          {docs === null ? null : docs.length === 0 ? (
+            <div className="grid place-items-center rounded-xl border border-dashed p-12 text-center">
+              <div className="max-w-sm space-y-3">
+                <Shirt className="mx-auto size-8 text-muted-foreground" />
+                <p className="font-medium">No skins yet</p>
+                <p className="text-sm text-muted-foreground">
+                  Paint one from a starter figure or a blank canvas, or import a PNG or any player's skin.
+                </p>
+                <Button size="sm" onClick={() => setCreating(true)}>
+                  <Plus className="size-4" />
+                  New skin
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 pb-2">
+              {docs.map((d) => (
+                <SkinCard
+                  key={d.id}
+                  doc={d}
+                  selected={d.id === current?.id}
+                  onSelect={() => setSelected(d.id)}
+                  onEdit={() => {
+                    setSelected(d.id);
+                    setEditing(d.id);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </ScrollArea>
+      </div>
+
+      <aside className="panel flex w-80 shrink-0 flex-col overflow-hidden rounded-[20px]">
+        {current ? (
+          <>
+            <div className="relative h-80 shrink-0">
+              <SkinViewer3D skin={currentSkin} model={current.model} animation="walk" autoRotate zoom={0.68} className="absolute inset-0" />
+            </div>
+            <div className="space-y-4 overflow-y-auto border-t p-4">
+              <div>
+                <div className="truncate font-medium">{current.name || "Untitled"}</div>
+                <div className="text-xs text-muted-foreground">
+                  {current.model === "slim" ? "Slim arms" : "Classic arms"} · {current.layers.length} layer
+                  {current.layers.length === 1 ? "" : "s"}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" onClick={() => setEditing(current.id)}>
+                  <Pencil className="size-4" />
+                  Edit
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => downloadPng(current)}>
+                  <Download className="size-4" />
+                  PNG
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    add(
+                      {
+                        ...current,
+                        id: crypto.randomUUID(),
+                        name: `${current.name} copy`,
+                        layers: cloneLayers(current.layers),
+                        updated: new Date().toISOString(),
+                      },
+                      false,
+                    )
+                  }
+                >
+                  <Copy className="size-4" />
+                  Duplicate
+                </Button>
+                <Button size="icon-sm" variant="ghost" aria-label="Delete skin" title="Delete skin" onClick={() => setDeleting(current)}>
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              <WearIt account={account} />
+              <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
+                <div className="text-sm font-medium">Capes</div>
+                <p className="text-xs text-muted-foreground">
+                  Switching between the capes your account owns comes with Microsoft sign-in, which is waiting on Mojang's approval.
+                </p>
+              </section>
+            </div>
+          </>
+        ) : (
+          <div className="grid flex-1 place-items-center p-6 text-center text-sm text-muted-foreground">Pick a skin to see it in 3D.</div>
+        )}
+      </aside>
+
+      <NewSkinDialog open={creating} onOpenChange={setCreating} onCreate={(doc) => add(doc)} />
+      <PlayerDialog open={fromPlayer} onOpenChange={setFromPlayer} onImport={(doc) => add(doc, false)} />
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title={`Delete ${deleting?.name || "this skin"}?`}
+        description="Export it as a PNG first if you want to keep a copy. This can't be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => {
+          if (!deleting) return;
+          const rest = (docs ?? []).filter((d) => d.id !== deleting.id);
+          commit(rest);
+          setSelected(rest[0]?.id ?? null);
+          setDeleting(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function makeDoc(name: string, model: SkinModel, layers = [newLayer("Base")]): SkinDoc {
+  return { id: crypto.randomUUID(), name, model, layers, updated: new Date().toISOString() };
+}
+
+function SkinCard({ doc, selected, onSelect, onEdit }: { doc: SkinDoc; selected: boolean; onSelect: () => void; onEdit: () => void }) {
+  const thumb = useMemo(() => frontView(doc.layers, doc.model).toDataURL(), [doc]);
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      onDoubleClick={onEdit}
+      aria-pressed={selected}
+      title="Double-click to edit"
+      className={cn(
+        "group overflow-hidden rounded-xl border bg-card text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        selected ? "border-primary ring-2 ring-primary/40" : "hover:border-foreground/30",
+      )}
+    >
+      <div className="grid h-36 place-items-center bg-[radial-gradient(circle_at_50%_30%,rgb(255_255_255/6%),transparent_70%)]">
+        <img src={thumb} alt="" className="h-28 [image-rendering:pixelated]" style={{ aspectRatio: "1 / 2" }} />
+      </div>
+      <div className="border-t px-3 py-2">
+        <div className="truncate text-sm font-medium">{doc.name || "Untitled"}</div>
+        <div className="text-xs text-muted-foreground">{doc.model === "slim" ? "Slim" : "Classic"}</div>
+      </div>
+    </button>
+  );
+}
+
+/** How to get the skin into the game with the account that's signed in */
+function WearIt({ account }: { account: Account | null }) {
+  let body: React.ReactNode;
+  if (account?.type === "elyby") {
+    body = (
+      <>
+        <p className="text-xs text-muted-foreground">
+          Export the PNG, then upload it on your Ely.by profile. It shows in game for you and for other players using Ely.by.
+        </p>
+        <Button size="xs" variant="outline" onClick={() => openExternal("https://ely.by/")}>
+          Open Ely.by
+        </Button>
+      </>
+    );
+  } else if (account?.type === "microsoft") {
+    body = (
+      <p className="text-xs text-muted-foreground">
+        Uploading straight to your Minecraft account comes with Microsoft sign-in. For now, export the PNG and upload it on minecraft.net.
+      </p>
+    );
+  } else {
+    body = (
+      <p className="text-xs text-muted-foreground">
+        Offline accounts can't show a skin to other players. Sign in with an Ely.by account to wear this one in game.
+      </p>
+    );
+  }
+  return (
+    <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      <div className="text-sm font-medium">Wear it in game</div>
+      {body}
+    </section>
+  );
+}
+
+function NewSkinDialog({
+  open,
+  onOpenChange,
+  onCreate,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onCreate: (doc: SkinDoc) => void;
+}) {
+  const [name, setName] = useState("");
+  const [model, setModel] = useState<SkinModel>("classic");
+  const [start, setStart] = useState<"starter" | "blank">("starter");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New skin</DialogTitle>
+          <DialogDescription>You can change all of this later.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="skin-name">Name</Label>
+            <Input id="skin-name" value={name} maxLength={40} placeholder="My skin" onChange={(e) => setName(e.target.value)} />
+          </div>
+          <Choice
+            label="Arms"
+            value={model}
+            onChange={setModel}
+            options={[
+              { value: "classic", title: "Classic", hint: "4 pixels wide" },
+              { value: "slim", title: "Slim", hint: "3 pixels wide" },
+            ]}
+          />
+          <Choice
+            label="Start from"
+            value={start}
+            onChange={setStart}
+            options={[
+              { value: "starter", title: "A plain figure", hint: "Hair, face and clothes to paint over" },
+              { value: "blank", title: "Nothing", hint: "An empty canvas" },
+            ]}
+          />
+        </div>
+        <DialogFooter>
+          <Button
+            onClick={() => {
+              const base = newLayer("Base", start === "starter" ? starterPixels(model) : blankPixels());
+              onCreate(makeDoc(name.trim() || "My skin", model, [base, newLayer("Details")]));
+              onOpenChange(false);
+              setName("");
+            }}
+          >
+            Create and edit
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PlayerDialog({
+  open,
+  onOpenChange,
+  onImport,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onImport: (doc: SkinDoc) => void;
+}) {
+  const [name, setName] = useState("");
+  const [source, setSource] = useState<"mojang" | "elyby">("mojang");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (!isTauri()) throw new Error("Importing by name works in the desktop app.");
+      const skin = await invoke<{ png: string; slim: boolean }>("skin_from_player", { source, name: name.trim() });
+      const { pixels, model } = await readSkinImage(skin.png);
+      onImport(makeDoc(name.trim(), skin.slim ? "slim" : model, [newLayer("Skin", pixels)]));
+      toast.success(`Added ${name.trim()}'s skin`);
+      onOpenChange(false);
+      setName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Import a player's skin</DialogTitle>
+          <DialogDescription>Copies the skin someone wears now, to use as a starting point.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim() && !busy) run();
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="player-name">Player name</Label>
+            <Input id="player-name" value={name} maxLength={16} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+          </div>
+          <Choice
+            label="From"
+            value={source}
+            onChange={setSource}
+            options={[
+              { value: "mojang", title: "Minecraft", hint: "Microsoft accounts" },
+              { value: "elyby", title: "Ely.by", hint: "Ely.by accounts" },
+            ]}
+          />
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="submit" disabled={!name.trim() || busy}>
+              {busy ? "Looking…" : "Import"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Choice<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; title: string; hint: string }[];
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "rounded-lg border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              value === o.value ? "border-primary bg-primary/10" : "hover:bg-muted/50",
+            )}
+          >
+            <div className="text-sm font-medium">{o.title}</div>
+            <div className="text-xs text-muted-foreground">{o.hint}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

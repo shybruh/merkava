@@ -291,3 +291,103 @@
 .theme-glass [data-slot="select-scroll-down-button"] {
   background-color: oklch(0.235 0 0);
 }
+
+/* A mod's long description (ModDetailsDialog). Sanitized HTML from Modrinth or CurseForge. */
+.project-body {
+  font-size: 0.875rem;
+  line-height: 1.65;
+  color: color-mix(in oklab, var(--foreground) 88%, transparent);
+  overflow-wrap: anywhere;
+}
+.project-body > :first-child {
+  margin-top: 0;
+}
+.project-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+.project-body h1 {
+  font-size: 1.35rem;
+}
+.project-body h2 {
+  font-size: 1.15rem;
+}
+.project-body :is(h3, h4, h5, h6) {
+  font-size: 1rem;
+}
+.project-body :is(p, ul, ol, blockquote, pre, table, details) {
+  margin: 0.75em 0;
+}
+.project-body :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.project-body ul {
+  list-style: disc;
+}
+.project-body ol {
+  list-style: decimal;
+}
+.project-body li + li {
+  margin-top: 0.25em;
+}
+.project-body a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--primary) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.project-body a:hover {
+  text-decoration-color: currentColor;
+}
+.project-body img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: calc(var(--radius) * 0.8);
+}
+.project-body p:has(> img:only-child),
+.project-body [align="center"] {
+  text-align: center;
+}
+.project-body blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+.project-body code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.85em;
+  padding: 0.1em 0.35em;
+  border-radius: calc(var(--radius) * 0.5);
+  background: var(--muted);
+}
+.project-body pre {
+  overflow-x: auto;
+  padding: 0.75em 1em;
+  border-radius: calc(var(--radius) * 0.8);
+  background: var(--muted);
+}
+.project-body pre code {
+  padding: 0;
+  background: none;
+}
+.project-body hr {
+  margin: 1.5em 0;
+  border-color: var(--border);
+}
+.project-body table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.project-body :is(th, td) {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.7em;
+}
+.project-body summary {
+  cursor: pointer;
+  font-weight: 500;
+}

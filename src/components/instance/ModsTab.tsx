@@ -3,6 +3,7 @@ import { ArrowUpCircle, FolderOpen, Loader2, Package, RefreshCw, Trash2 } from "
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
+import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
 import { PerformanceDialog } from "@/components/instance/PerformanceDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
@@ -48,6 +49,8 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const [updates, setUpdates] = useState<Map<string, ModUpdate> | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState<Set<string>>(new Set());
+  const [viewing, setViewing] = useState<DetailsTarget | null>(null);
+  const installedIds = new Set(instance.mods.map((m) => m.id));
 
   const refresh = useCallback(
     async (quiet = false) => {
@@ -192,9 +195,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               </Button>
             </>
           )}
-          {!locked && (
-            <AddContentDialog kind="mod" instance={instance} installed={new Set(instance.mods.map((m) => m.id))} onInstall={installMod} />
-          )}
+          {!locked && <AddContentDialog kind="mod" instance={instance} installed={installedIds} onInstall={installMod} />}
         </div>
       </div>
 
@@ -237,9 +238,23 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               <li key={mod.id} className="flex items-center gap-3 px-4 py-2.5">
                 <Package className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
-                  <div className={mod.enabled ? "text-sm font-medium" : "text-sm font-medium text-muted-foreground line-through"}>
-                    {mod.title}
-                  </div>
+                  {mod.source === "local" ? (
+                    <div className={mod.enabled ? "text-sm font-medium" : "text-sm font-medium text-muted-foreground line-through"}>
+                      {mod.title}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setViewing({ source: mod.source as "modrinth" | "curseforge", id: mod.id, title: mod.title })}
+                      title="View details"
+                      className={cn(
+                        "max-w-full truncate rounded text-left text-sm font-medium outline-none hover:underline hover:decoration-muted-foreground/50 hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring",
+                        !mod.enabled && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {mod.title}
+                    </button>
+                  )}
                   <div className="truncate text-xs text-muted-foreground">
                     {mod.version || mod.fileName}
                     {available && <span className="text-emerald-400"> → {available.latest}</span>}
@@ -266,6 +281,13 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
           })}
         </ul>
       )}
+      <ModDetailsDialog
+        target={viewing}
+        onClose={() => setViewing(null)}
+        instance={instance}
+        installed={installedIds}
+        onInstall={locked ? undefined : installMod}
+      />
     </div>
   );
 }

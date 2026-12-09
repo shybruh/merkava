@@ -1,4 +1,4 @@
-export type Page = "instances" | "modpacks" | "settings";
+export type Page = "instances" | "modpacks" | "skins" | "settings";
 
 export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
 
@@ -155,4 +155,13 @@ export interface ProjectVersion {
   gameVersions: string[];
   loaders: string[];
   datePublished: string;
+  /** Other projects this version needs or works with (missing in older mock data) */
+  dependencies?: VersionDependency[];
+}
+
+export interface VersionDependency {
+  /** Project id on the same site */
+  id: string;
+  title: string;
+  kind: "required" | "optional" | "incompatible" | "embedded";
 }

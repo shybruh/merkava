@@ -75,6 +75,7 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 
 ### Mods and content
 - Search and install from **Modrinth** and **CurseForge**, with required dependencies resolved and downloaded in parallel
+- Mod details inside the app: description, screenshots, versions that fit your instance, and dependencies
 - Modpacks (`.mrpack` and CurseForge zips) from the browser or a local file
 - Resource packs, shaders, data packs and worlds (including CurseForge maps)
 - Updates for mods, packs and modpacks, with a backup first
@@ -97,8 +98,15 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 - **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
 - Offline accounts for single player and LAN
 
+### Skins
+- A **skin editor** with a 3D model you paint on directly and a flat texture view side by side
+- Layers (show/hide, opacity, reorder, merge, import a PNG as a layer), pencil, eraser, fill, colour picker, shade and noise tools, 1–3 pixel brushes, mirror painting and undo
+- Paint the base or the outer layer; classic or slim arms
+- A skin library: start from a plain figure or a blank canvas, import a PNG or any player's skin by name (Minecraft or Ely.by), export PNGs
+
 ### Looks
 - Dark, Glass (Windows Mica/Acrylic) and **Amethyst** themes
+- **Custom themes**: a simple editor (accent, surface, a soft background gradient, corner roundness) and an advanced one for every colour, applied live. Share them with Export and Import.
 
 ### Downloads
 - 32 downloads at a time, biggest files first, streamed straight to disk with live speed
@@ -124,6 +132,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. It doesn't ph
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Ely.by (`authserver.ely.by`) | Signing in, and checking or refreshing the sign-in before a game starts. In game, skins and server sign-in go to Ely.by too |
 | authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by (only with an Ely.by account or server) |
+| Mojang (`api.mojang.com`, `sessionserver.mojang.com`, `textures.minecraft.net`), Ely.by (`skinsystem.ely.by`) | Only when you import a player's skin by name on the Skins page |
 
 Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.
 
@@ -191,6 +200,8 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 - [x] Import from other launchers, `.mrpack` export, drag and drop
 - [x] Faster parallel downloads
 - [x] Ely.by accounts with skins
+- [x] Custom themes and in-app mod details
+- [x] Skin editor and skin library
 - [ ] Microsoft sign-in (waiting on Mojang's approval)
 - [ ] Microsoft skins and capes (needs Microsoft sign-in)
 - [ ] Self-update

@@ -27,12 +27,20 @@ import { useAccounts } from "@/lib/accounts";
 import { folderName, uniquePath, useLauncherSettings } from "@/lib/launcher-settings";
 import { checkMods, type ModProblem } from "@/lib/share";
 import { mockMcVersions } from "@/lib/mock-data";
-import { installModpackFiles, installModpackFromFile, onPackProgress, versionLoader, type BlockedFile, type PackInstallResult } from "@/lib/projects";
+import {
+  installModpackFiles,
+  installModpackFromFile,
+  onPackProgress,
+  versionLoader,
+  type BlockedFile,
+  type PackInstallResult,
+} from "@/lib/projects";
 import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
 import { InstancePage } from "@/pages/InstancePage";
 import { InstancesPage } from "@/pages/InstancesPage";
 import { ModpacksPage } from "@/pages/ModpacksPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { SkinsPage } from "@/pages/SkinsPage";
 import type { Instance, Page } from "@/types";
 
 export default function App() {
@@ -231,9 +239,7 @@ export default function App() {
       }
       if (manual.length) {
         setBlocked({ instanceId: instance.id, files: manual });
-        toast.warning(
-          `${title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`,
-        );
+        toast.warning(`${title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`);
       } else {
         toast.success(`${title} is ready`, {
           description: `${installed.mods.length} mods installed as “${name}”`,
@@ -248,7 +254,7 @@ export default function App() {
     } finally {
       unlisten();
     }
-    }
+  }
 
   /** A modpack file (.mrpack or CurseForge zip) on disk becomes a new instance */
   async function importModpackFile(path: string) {
@@ -310,7 +316,8 @@ export default function App() {
         if (added.length) {
           toast.success(`Added ${summary}`, {
             id: toastId,
-            description: [running.has(target.id) ? "They load the next time it starts." : null, why].filter(Boolean).join("\n") || undefined,
+            description:
+              [running.has(target.id) ? "They load the next time it starts." : null, why].filter(Boolean).join("\n") || undefined,
             classNames: { description: "whitespace-pre-line" },
           });
         } else {
@@ -480,6 +487,11 @@ export default function App() {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
           <ModpacksPage instances={instances} onInstall={installModpack} />
         </main>
+      ) : page === "skins" ? (
+        // Fills the window: the editor needs all of it
+        <main className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-[20px]">
+          <SkinsPage account={activeAccount} />
+        </main>
       ) : (
         <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
           <main className="px-5 py-4">
@@ -513,6 +525,7 @@ export default function App() {
                   onOpen={openInstance}
                   onPlay={launchById}
                   onUpdate={(id, change) => store.save(id, change)}
+                  onDelete={deleteInstance}
                   onImportPack={importModpackFile}
                   importFolder={importFolder}
                   onImportFolderHandled={() => setImportFolder(null)}

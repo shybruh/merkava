@@ -73,7 +73,21 @@ export const mockInstances: Instance[] = [
   },
 ];
 
-export const mockMcVersions = ["26.3", "26.2", "26.1", "1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2"];
+export const mockMcVersions = [
+  "26.3",
+  "26.2",
+  "26.1",
+  "1.21.4",
+  "1.21.3",
+  "1.21.1",
+  "1.20.6",
+  "1.20.4",
+  "1.20.1",
+  "1.19.4",
+  "1.18.2",
+  "1.16.5",
+  "1.12.2",
+];
 
 // Browser preview only: stand-ins for Modrinth search results
 const recent = ["1.21.1", "1.21.4", "26.3"];
@@ -90,20 +104,81 @@ const mod = (id: string, title: string, author: string, description: string, dow
 });
 
 export const mockMods: Project[] = [
-  mod("sodium", "Sodium", "jellysquid3", "A modern rendering engine for Minecraft that greatly improves performance.", 75_000_000, ["fabric", "quilt", "neoforge"]),
+  mod("sodium", "Sodium", "jellysquid3", "A modern rendering engine for Minecraft that greatly improves performance.", 75_000_000, [
+    "fabric",
+    "quilt",
+    "neoforge",
+  ]),
   mod("lithium", "Lithium", "jellysquid3", "No-compromises game logic optimization mod.", 40_000_000, ["fabric", "quilt", "neoforge"]),
-  mod("iris", "Iris Shaders", "coderbot", "A modern shader pack loader compatible with OptiFine shaders.", 50_000_000, ["fabric", "quilt", "neoforge"]),
+  mod("iris", "Iris Shaders", "coderbot", "A modern shader pack loader compatible with OptiFine shaders.", 50_000_000, [
+    "fabric",
+    "quilt",
+    "neoforge",
+  ]),
   mod("modmenu", "Mod Menu", "Prospector", "Adds a mod menu to view the list of mods you have installed.", 60_000_000, ["fabric", "quilt"]),
   mod("create", "Create", "simibubi", "Aesthetic technology that empowers the player.", 120_000_000, ["forge", "neoforge"]),
 ];
 
 export const mockModpacks: Project[] = [
-  { ...mod("fabulously-optimized", "Fabulously Optimized", "robotkoer", "Improved performance and graphics while staying close to vanilla.", 9_800_000, ["fabric"]), serverSupport: false },
-  mod("cobblemon", "Cobblemon Official Modpack", "Cobblemon", "The official pack for Cobblemon, with quality-of-life and performance mods.", 4_100_000, ["fabric"]),
-  mod("simply-optimized", "Simply Optimized", "HyperSoop", "Pure performance pack with no visual changes. Great base for your own pack.", 2_600_000, ["fabric"]),
+  {
+    ...mod(
+      "fabulously-optimized",
+      "Fabulously Optimized",
+      "robotkoer",
+      "Improved performance and graphics while staying close to vanilla.",
+      9_800_000,
+      ["fabric"],
+    ),
+    serverSupport: false,
+  },
+  mod(
+    "cobblemon",
+    "Cobblemon Official Modpack",
+    "Cobblemon",
+    "The official pack for Cobblemon, with quality-of-life and performance mods.",
+    4_100_000,
+    ["fabric"],
+  ),
+  mod(
+    "simply-optimized",
+    "Simply Optimized",
+    "HyperSoop",
+    "Pure performance pack with no visual changes. Great base for your own pack.",
+    2_600_000,
+    ["fabric"],
+  ),
 ];
 
-export const mockPackVersions = (pack: Project): ProjectVersion[] => [
-  { id: `${pack.id}-2`, name: "2.0.0", versionNumber: "2.0.0", gameVersions: ["1.21.4"], loaders: pack.loaders, datePublished: "2026-11-02T00:00:00Z" },
-  { id: `${pack.id}-1`, name: "1.0.0", versionNumber: "1.0.0", gameVersions: ["1.21.1"], loaders: pack.loaders, datePublished: "2026-06-12T00:00:00Z" },
-];
+export const mockPackVersions = (pack: Pick<Project, "id"> & Partial<Project>): ProjectVersion[] => {
+  const loaders = pack.loaders ?? ["fabric", "quilt"];
+  const deps = pack.id === "fabric-api" ? [] : [{ id: "fabric-api", title: "Fabric API", kind: "required" as const }];
+  return [
+    {
+      id: `${pack.id}-3`,
+      name: "2.1.0",
+      versionNumber: "2.1.0",
+      gameVersions: ["1.21.4", "1.21.3"],
+      loaders,
+      datePublished: "2026-11-28T00:00:00Z",
+      dependencies: [...deps, { id: "modmenu", title: "Mod Menu", kind: "optional" }],
+    },
+    {
+      id: `${pack.id}-2`,
+      name: "2.0.0",
+      versionNumber: "2.0.0",
+      gameVersions: ["1.21.4"],
+      loaders,
+      datePublished: "2026-11-02T00:00:00Z",
+      dependencies: deps,
+    },
+    {
+      id: `${pack.id}-1`,
+      name: "1.0.0",
+      versionNumber: "1.0.0",
+      gameVersions: ["1.21.1"],
+      loaders,
+      datePublished: "2026-06-12T00:00:00Z",
+      dependencies: deps,
+    },
+  ];
+};

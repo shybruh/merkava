@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Download, ExternalLink, Loader2, Plus, Search } from "lucide-react";
 import { LoadMore } from "@/components/LoadMore";
+import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { SearchFilters } from "@/components/SearchFilters";
 import { ProjectCardSkeleton } from "@/components/skeletons";
@@ -38,6 +39,7 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
   const [category, setCategory] = useState("");
   const debounced = useDebounced(query.trim());
   const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
+  const [viewing, setViewing] = useState<DetailsTarget | null>(null);
   const isServer = instance.kind === "server";
   const isMod = kind === "mod";
   const label = contentLabel[kind];
@@ -152,16 +154,21 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                   return (
                     <Card key={p.id} size="sm" className="transition-colors hover:bg-muted/40">
                       <CardContent className="flex h-full flex-col gap-2.5">
-                        <div className="flex min-w-0 gap-3">
-                          <ProjectIcon project={p} className="size-11 text-sm" />
-                          <div className="min-w-0">
-                            <div className="truncate font-medium" title={p.title}>
-                              {p.title}
+                        <button
+                          type="button"
+                          onClick={() => setViewing(p)}
+                          title="View details"
+                          className="-m-1 flex flex-1 flex-col gap-2.5 rounded-lg p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <div className="flex min-w-0 gap-3">
+                            <ProjectIcon project={p} className="size-11 text-sm" />
+                            <div className="min-w-0">
+                              <div className="truncate font-medium">{p.title}</div>
+                              <div className="truncate text-xs text-muted-foreground">by {p.author}</div>
                             </div>
-                            <div className="truncate text-xs text-muted-foreground">by {p.author}</div>
                           </div>
-                        </div>
-                        <p className="line-clamp-2 flex-1 text-xs text-muted-foreground">{p.description}</p>
+                          <p className="line-clamp-2 flex-1 text-xs text-muted-foreground">{p.description}</p>
+                        </button>
                         <div className="flex items-center gap-2">
                           <span className="flex items-center gap-1 text-xs text-muted-foreground">
                             <Download className="size-3.5" />
@@ -212,6 +219,14 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
             {!error && <LoadMore search={search} noun={label.many} />}
           </div>
         </ScrollArea>
+        <ModDetailsDialog
+          target={viewing}
+          onClose={() => setViewing(null)}
+          instance={instance}
+          matchLoader={isMod}
+          installed={installed}
+          onInstall={kind === "world" ? undefined : install}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -8,8 +8,8 @@ import { useAppearance } from "@/lib/appearance";
  * Pure CSS (transform-only animation) so it stays cheap in WebView2.
  */
 export function Backdrop() {
-  const { theme } = useAppearance();
-  if (theme !== "glass" || isTauri()) return null;
+  const { base } = useAppearance();
+  if (base !== "glass" || isTauri()) return null;
 
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[oklch(0.14_0.03_275)]">

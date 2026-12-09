@@ -1,4 +1,4 @@
-import { Boxes, Layers, Settings, type LucideIcon } from "lucide-react";
+import { Boxes, Layers, Settings, Shirt, type LucideIcon } from "lucide-react";
 import logo from "@/assets/merkava-mark.svg";
 import { cn } from "@/lib/utils";
 import type { Page } from "@/types";
@@ -7,6 +7,7 @@ import { AccountMenu, type AccountMenuProps } from "./AccountMenu";
 const navItems: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: "instances", label: "Instances", icon: Boxes },
   { page: "modpacks", label: "Modpacks", icon: Layers },
+  { page: "skins", label: "Skins", icon: Shirt },
   { page: "settings", label: "Settings", icon: Settings },
 ];
 

@@ -13,6 +13,19 @@
         var glass = a.theme === "glass" || (a.windowEffect && a.windowEffect !== "none");
         if (glass) c.add("theme-glass");
         if (a.theme === "amethyst") c.add("theme-amethyst");
+        if (a.theme === "custom") {
+          // A custom theme: its base theme's classes plus its CSS (src/lib/custom-theme.ts)
+          var t = JSON.parse(localStorage.getItem("merkava:custom-css") || "null");
+          if (t && typeof t.css === "string") {
+            if (t.base === "glass") glass = true, c.add("theme-glass");
+            if (t.base === "amethyst") c.add("theme-amethyst");
+            c.add("theme-custom");
+            var s = document.createElement("style");
+            s.id = "merkava-custom-theme";
+            s.textContent = t.css;
+            document.head.appendChild(s);
+          }
+        }
         if (glass && window.__TAURI_INTERNALS__) c.add("window-transparent");
       } catch (e) {}
     </script>

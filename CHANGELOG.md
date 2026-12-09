@@ -15,6 +15,26 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [Unreleased]
+
+### Added
+- **Rename** and **Delete** in each instance card's "..." menu, so you don't have to open the instance's Settings tab.
+- **Mod details inside Merkava.** Click a mod (in an instance's Mods tab or in search results) or a modpack to see its full description, screenshots, versions and what it needs, without opening the browser. Versions can be filtered to the ones that fit the instance, and dependencies open their own page so you can install them from there.
+- **Custom themes.** In Settings → Appearance, *Make your own* starts a theme from Dark, Glass or Amethyst, and the whole app changes as you edit:
+  - **Simple**: pick an accent (optionally for the Play button too), a surface colour, see-through panels, a soft background (corner glow, spotlight or linear gradient, with strength and angle), and corner roundness.
+  - **Advanced**: change any single colour (window, cards, menus, text, accent, buttons, borders, Play/success, info, warnings, danger) with a full colour picker. It warns when text gets hard to read.
+  - **Export** copies a theme as text to share; **Import theme** adds one someone shared.
+- **Skins page with a skin editor.** Paint right on a 3D player or on the flat texture, side by side.
+  - Layers like an image editor: add, hide, reorder, set opacity, merge down, or add a PNG as a layer.
+  - Tools: pencil, eraser, fill (stays on one face of one body part), colour picker, shade (darken, or lighten with Shift), and noise for texture. 1–3 pixel brushes, mirror painting across the body, and undo/redo. Keyboard shortcuts for all of them.
+  - Paint the base or the outer layer, and switch between classic and slim arms.
+  - A library of your skins with a walking 3D preview. Start from a plain figure or a blank canvas, import a PNG (old 64×32 skins are converted), or copy any player's skin by name from Minecraft or Ely.by. Export as PNG.
+
+### Fixed
+- The mod check no longer warns about mods that are installed:
+  - Mods whose `fabric.mod.json` has a line break or tab inside a text value (like Entity Model Features) are now read the way Fabric reads them, so mods that need them (the EMF Compat add-ons, for example) aren't flagged.
+  - Mods that ship both Fabric and Quilt metadata (like Potted Farms and Fishing Expansion) are only checked against the loader the instance uses, and Quilt's "unless" rule is respected.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

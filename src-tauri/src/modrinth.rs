@@ -147,6 +147,27 @@ pub struct VersionInfo {
     pub game_versions: Vec<String>,
     pub loaders: Vec<String>,
     pub date_published: String,
+    /// Other projects this version needs or works with
+    pub dependencies: Vec<VersionDependency>,
+}
+
+#[derive(Serialize)]
+pub struct VersionDependency {
+    /// The project id on the same site
+    pub id: String,
+    pub title: String,
+    /// "required", "optional", "incompatible" or "embedded"
+    pub kind: &'static str,
+}
+
+fn dependency_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        "required" => Some("required"),
+        "optional" => Some("optional"),
+        "incompatible" => Some("incompatible"),
+        "embedded" => Some("embedded"),
+        _ => None,
+    }
 }
 
 /// One entry of an instance's `mods` list. Mirrors `InstalledMod` in src/types.ts.
@@ -359,9 +380,21 @@ pub async fn modrinth_categories(state: State<'_, JavaState>, kind: String) -> R
 pub async fn modrinth_versions(state: State<'_, JavaState>, project_id: String) -> Result<Vec<VersionInfo>, String> {
     let url = format!("{API}/project/{}/version", encode(&project_id));
     let versions: Vec<ApiVersion> = minecraft::get_json(&state.client, &url).await?;
+    let mut ids: Vec<String> = versions.iter().flat_map(|v| v.dependencies.iter().filter_map(|d| d.project_id.clone())).collect();
+    ids.sort();
+    ids.dedup();
+    let titles = if ids.is_empty() { HashMap::new() } else { project_titles(&state.client, &ids).await };
     Ok(versions
         .into_iter()
         .map(|v| VersionInfo {
+            dependencies: v
+                .dependencies
+                .iter()
+                .filter_map(|d| {
+                    let id = d.project_id.clone()?;
+                    Some(VersionDependency { title: titles.get(&id).cloned().unwrap_or_else(|| id.clone()), id, kind: dependency_kind(&d.dependency_type)? })
+                })
+                .collect(),
             id: v.id,
             name: v.name,
             version_number: v.version_number,
@@ -370,6 +403,200 @@ pub async fn modrinth_versions(state: State<'_, JavaState>, project_id: String) 
             date_published: v.date_published,
         })
         .collect())
+}
+
+// ---------- project details ----------
+
+/// A mod's page, for the details panel. Mirrors `ProjectDetails` in src/lib/projects.ts.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDetails {
+    pub id: String,
+    pub source: &'static str,
+    pub title: String,
+    pub author: String,
+    /// One-line summary
+    pub description: String,
+    /// The long description, as the site wrote it: Markdown (Modrinth) or HTML (CurseForge).
+    /// Untrusted: the frontend sanitizes it before showing it.
+    pub body: String,
+    pub body_format: &'static str,
+    pub icon_url: Option<String>,
+    pub downloads: u64,
+    pub followers: Option<u64>,
+    pub categories: Vec<String>,
+    pub license: Option<String>,
+    pub links: Vec<ProjectLink>,
+    pub gallery: Vec<GalleryImage>,
+    pub published: Option<String>,
+    pub updated: Option<String>,
+    /// "required", "optional" or "unsupported" (Modrinth only)
+    pub client_side: Option<String>,
+    pub server_side: Option<String>,
+    pub url: String,
+}
+
+#[derive(Serialize)]
+pub struct ProjectLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Serialize)]
+pub struct GalleryImage {
+    pub url: String,
+    pub title: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiProjectPage {
+    id: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    project_type: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    icon_url: Option<String>,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    followers: u64,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    license: Option<ApiLicense>,
+    #[serde(default)]
+    issues_url: Option<String>,
+    #[serde(default)]
+    source_url: Option<String>,
+    #[serde(default)]
+    wiki_url: Option<String>,
+    #[serde(default)]
+    discord_url: Option<String>,
+    #[serde(default)]
+    donation_urls: Vec<ApiDonation>,
+    #[serde(default)]
+    gallery: Vec<ApiGallery>,
+    #[serde(default)]
+    published: Option<String>,
+    #[serde(default)]
+    updated: Option<String>,
+    #[serde(default)]
+    client_side: Option<String>,
+    #[serde(default)]
+    server_side: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiLicense {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct ApiDonation {
+    #[serde(default)]
+    platform: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct ApiGallery {
+    url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    featured: bool,
+    #[serde(default)]
+    ordering: i64,
+}
+
+#[derive(Deserialize)]
+struct ApiMember {
+    #[serde(default)]
+    role: String,
+    user: ApiUser,
+}
+
+#[derive(Deserialize)]
+struct ApiUser {
+    username: String,
+}
+
+/// Only http(s) links: anything else in a site's data is dropped
+pub(crate) fn web_link(label: &str, url: Option<String>) -> Option<ProjectLink> {
+    let url = url?.trim().to_string();
+    (url.starts_with("https://") || url.starts_with("http://")).then(|| ProjectLink { label: label.into(), url })
+}
+
+#[tauri::command]
+pub async fn modrinth_project(state: State<'_, JavaState>, project_id: String) -> Result<ProjectDetails, String> {
+    project_details(&state.client, &project_id).await
+}
+
+pub(crate) async fn project_details(client: &reqwest::Client, project_id: &str) -> Result<ProjectDetails, String> {
+    let id = encode(project_id);
+    let (project_url, members_url) = (format!("{API}/project/{id}"), format!("{API}/project/{id}/members"));
+    let (project, members) = futures_util::join!(
+        minecraft::get_json::<ApiProjectPage>(client, &project_url),
+        minecraft::get_json::<Vec<ApiMember>>(client, &members_url),
+    );
+    let p = project.map_err(|e| format!("Couldn't load the mod from Modrinth: {e}"))?;
+    let members = members.unwrap_or_default();
+    let author = members.iter().find(|m| m.role.eq_ignore_ascii_case("owner")).or(members.first()).map(|m| m.user.username.clone()).unwrap_or_default();
+    let mut links: Vec<ProjectLink> = [
+        web_link("Source code", p.source_url),
+        web_link("Issues", p.issues_url),
+        web_link("Wiki", p.wiki_url),
+        web_link("Discord", p.discord_url),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    links.extend(p.donation_urls.into_iter().filter_map(|d| {
+        let label = if d.platform.is_empty() || d.platform.eq_ignore_ascii_case("other") { "Donate".to_string() } else { pretty(&d.platform.to_lowercase()) };
+        web_link(&label, Some(d.url))
+    }));
+    let mut gallery = p.gallery;
+    gallery.sort_by_key(|g| (!g.featured, g.ordering));
+    let kind = if p.project_type.is_empty() { "mod" } else { p.project_type.as_str() };
+    Ok(ProjectDetails {
+        url: format!("https://modrinth.com/{kind}/{}", if p.slug.is_empty() { &p.id } else { &p.slug }),
+        id: p.id,
+        source: "modrinth",
+        title: p.title,
+        author,
+        description: p.description,
+        body: p.body,
+        body_format: "markdown",
+        icon_url: p.icon_url.filter(|u| u.starts_with("https://")),
+        downloads: p.downloads,
+        followers: Some(p.followers),
+        categories: p.categories.iter().map(|c| pretty(c)).collect(),
+        license: p
+            .license
+            .map(|l| if l.name.is_empty() || l.name.eq_ignore_ascii_case("custom") { l.id } else { l.name })
+            // "LicenseRef-Polyform-Shield-1.0.0" → "Polyform Shield 1.0.0"
+            .map(|l| l.strip_prefix("LicenseRef-").map(|r| r.replace('-', " ")).unwrap_or(l))
+            .filter(|l| !l.is_empty()),
+        links,
+        gallery: gallery
+            .into_iter()
+            .filter(|g| g.url.starts_with("https://"))
+            .map(|g| GalleryImage { url: g.url, title: g.title.filter(|t| !t.is_empty()) })
+            .collect(),
+        published: p.published,
+        updated: p.updated,
+        client_side: p.client_side,
+        server_side: p.server_side,
+    })
 }
 
 // ---------- mods ----------
@@ -1254,6 +1481,18 @@ mod tests {
                 assert!(!again.iter().any(|m| m.id == "P7dR8mSH"), "Fabric API should be skipped when installed");
                 let _ = std::fs::remove_dir_all(&dir);
             }
+        });
+    }
+
+    #[test]
+    #[ignore = "live: Modrinth"]
+    fn live_project_details() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let d = project_details(&crate::minecraft::http_client(), "sodium").await.unwrap();
+            println!("{} by {} | {} downloads | {:?} | links {:?} | gallery {} | body {} chars", d.title, d.author, d.downloads, d.license, d.links.iter().map(|l| &l.label).collect::<Vec<_>>(), d.gallery.len(), d.body.len());
+            assert_eq!(d.title, "Sodium");
+            assert!(!d.author.is_empty() && d.body.len() > 100 && d.icon_url.is_some());
         });
     }
 }

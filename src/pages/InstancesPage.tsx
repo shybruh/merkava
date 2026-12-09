@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { InstanceCardSkeleton } from "@/components/skeletons";
+import { DeleteInstanceDialog } from "@/components/instance/DeleteInstanceDialog";
 import { CreateInstanceDialog } from "@/components/instances/CreateInstanceDialog";
 import { ImportInstancesDialog } from "@/components/instances/ImportInstancesDialog";
 import { InstanceCard } from "@/components/instances/InstanceCard";
@@ -23,7 +24,10 @@ const sortItems: { value: SortKey; label: string }[] = [
 
 /** "1.20.1" > "1.9.4"; snapshots and odd ids sort after releases of the same number */
 function versionParts(v: string) {
-  return v.split(/[^0-9]+/).filter(Boolean).map(Number);
+  return v
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map(Number);
 }
 
 function compare(sort: SortKey) {
@@ -52,8 +56,9 @@ interface InstancesPageProps {
   onStop: (id: string) => void;
   onOpen: (id: string) => void;
   onPlay: (id: string) => void;
-  /** Change and save an instance (pin, group) */
+  /** Change and save an instance (pin, group, name) */
   onUpdate: (id: string, change: (i: Instance) => Instance) => void;
+  onDelete: (instance: Instance, deleteFiles: boolean) => void;
   /** False while instances are still being read from disk */
   loaded: boolean;
   onCreate: (instance: Instance) => Promise<void>;
@@ -75,6 +80,7 @@ export function InstancesPage({
   onOpen,
   onPlay,
   onUpdate,
+  onDelete,
   onCreate,
   onImportPack,
   importFolder,
@@ -91,6 +97,10 @@ export function InstancesPage({
   /** Instance waiting for a new group's name */
   const [naming, setNaming] = useState<Instance | null>(null);
   const [groupName, setGroupName] = useState("");
+  /** Instance being renamed or deleted from its card's menu */
+  const [renaming, setRenaming] = useState<Instance | null>(null);
+  const [newName, setNewName] = useState("");
+  const [deleting, setDeleting] = useState<Instance | null>(null);
 
   const groups = [...new Set(all.map((i) => i.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
   // A filter on a group that was emptied out shows everything again
@@ -113,6 +123,12 @@ export function InstancesPage({
   } else {
     for (const g of groups) sections.push({ title: g, items: unpinned.filter((i) => i.group === g) });
     sections.push({ title: "Not in a group", items: unpinned.filter((i) => !i.group) });
+  }
+
+  function saveName() {
+    const name = newName.trim();
+    if (renaming && name && name !== renaming.name) onUpdate(renaming.id, (i) => ({ ...i, name }));
+    setRenaming(null);
   }
 
   function saveGroupName() {
@@ -138,6 +154,11 @@ export function InstancesPage({
         setGroupName("");
         setNaming(i);
       }}
+      onRename={() => {
+        setNewName(i.name);
+        setRenaming(i);
+      }}
+      onDelete={() => setDeleting(i)}
     />
   );
 
@@ -219,7 +240,11 @@ export function InstancesPage({
         </Section>
       ) : instances.length === 0 ? (
         <Empty>
-          {q ? `No instances match “${query}”.` : kind === "server" ? "No servers yet." : "No instances yet. Create one, or import from another launcher."}
+          {q
+            ? `No instances match “${query}”.`
+            : kind === "server"
+              ? "No servers yet."
+              : "No instances yet. Create one, or import from another launcher."}
         </Empty>
       ) : (
         sections
@@ -243,7 +268,13 @@ export function InstancesPage({
               saveGroupName();
             }}
           >
-            <Input autoFocus placeholder="Survival, Testing, With friends…" maxLength={40} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+            <Input
+              autoFocus
+              placeholder="Survival, Testing, With friends…"
+              maxLength={40}
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+            />
             <DialogFooter>
               <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
               <Button type="submit" disabled={!groupName.trim()}>
@@ -253,6 +284,46 @@ export function InstancesPage({
           </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!renaming} onOpenChange={(o) => !o && setRenaming(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Rename {renaming?.name}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveName();
+            }}
+          >
+            <div className="grid gap-1.5">
+              <Input
+                autoFocus
+                aria-label="New name"
+                maxLength={60}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onFocus={(e) => e.target.select()}
+              />
+              <p className="text-xs text-muted-foreground">Renaming doesn't move the folder.</p>
+            </div>
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
+              <Button type="submit" disabled={!newName.trim() || newName.trim() === renaming?.name}>
+                Rename
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <DeleteInstanceDialog
+        instance={deleting}
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        onDelete={(deleteFiles) => deleting && onDelete(deleting, deleteFiles)}
+      />
     </div>
   );
 }

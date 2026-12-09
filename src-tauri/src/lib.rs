@@ -14,6 +14,7 @@ mod packs;
 mod perf;
 mod settings;
 mod share;
+mod skins;
 mod updates;
 mod worlds;
 
@@ -84,6 +85,7 @@ pub fn run() {
             launch::loader_versions,
             modrinth::modrinth_search,
             modrinth::modrinth_versions,
+            modrinth::modrinth_project,
             modrinth::mod_install,
             modrinth::mod_set_enabled,
             modrinth::mod_remove,
@@ -91,6 +93,8 @@ pub fn run() {
             modrinth::modpack_install,
             curseforge::curseforge_search,
             curseforge::curseforge_versions,
+            curseforge::curseforge_project,
+            skins::skin_from_player,
             curseforge::curseforge_mod_install,
             curseforge::curseforge_modpack_install,
             packs::packs_list,

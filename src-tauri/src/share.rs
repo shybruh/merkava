@@ -240,9 +240,8 @@ pub(crate) struct JarInfo {
     /// Mod ids it adds (with display names), and ids it also provides
     pub(crate) mods: Vec<(String, String)>,
     provides: Vec<String>,
-    /// Required mod ids (with the display name of the mod needing them, and the side needing it:
-    /// "BOTH", "CLIENT" or "SERVER")
-    requires: Vec<(String, String, &'static str)>,
+    /// Required mod ids, from each metadata file the jar has
+    requires: Vec<Require>,
     /// Fabric/Quilt mods marked client-only (or server-only) are skipped on the other side
     environment: Option<&'static str>,
     fabric: bool,
@@ -251,6 +250,28 @@ pub(crate) struct JarInfo {
     neoforge: bool,
     /// Ids from jars bundled inside it
     nested: Vec<String>,
+}
+
+/// Which metadata file a requirement came from. A jar can carry several (Fabric and Quilt, say),
+/// and each loader only reads its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meta {
+    Fabric,
+    Quilt,
+    Forge,
+    NeoForge,
+}
+
+#[derive(Debug)]
+struct Require {
+    id: String,
+    /// Display name of the mod that needs it
+    needed_by: String,
+    /// "BOTH", "CLIENT" or "SERVER"
+    side: &'static str,
+    from: Meta,
+    /// Quilt's `unless`: not needed when this mod is there
+    unless: Option<String>,
 }
 
 /// Ids that come with the game or a loader, not from a mod jar
@@ -266,7 +287,7 @@ fn toml_value(line: &str) -> Option<String> {
 }
 
 /// `[[mods]]` ids and required `[[dependencies.x]]` from a (neo)forge mods.toml
-fn read_mods_toml(text: &str, info: &mut JarInfo) {
+fn read_mods_toml(text: &str, from: Meta, info: &mut JarInfo) {
     #[derive(PartialEq)]
     enum Section {
         Mod,
@@ -278,7 +299,7 @@ fn read_mods_toml(text: &str, info: &mut JarInfo) {
     let mut current_name = String::new();
     let finish_dep = |dep: &mut (Option<String>, bool, &'static str), name: &str, info: &mut JarInfo| {
         if let (Some(id), true) = (dep.0.take(), dep.1) {
-            info.requires.push((id, name.to_string(), dep.2));
+            info.requires.push(Require { id, needed_by: name.to_string(), side: dep.2, from, unless: None });
         }
         *dep = (None, false, "BOTH");
     };
@@ -333,7 +354,7 @@ fn read_fabric_json(v: &Value, info: &mut JarInfo) {
         info.provides.extend(list.iter().filter_map(Value::as_str).map(String::from));
     }
     if let Some(deps) = v.get("depends").and_then(Value::as_object) {
-        info.requires.extend(deps.keys().map(|k| (k.clone(), name.clone(), "BOTH")));
+        info.requires.extend(deps.keys().map(|k| Require { id: k.clone(), needed_by: name.clone(), side: "BOTH", from: Meta::Fabric, unless: None }));
     }
     info.environment = match v.get("environment").and_then(Value::as_str) {
         Some("client") => Some("CLIENT"),
@@ -353,8 +374,84 @@ fn read_quilt_json(v: &Value, info: &mut JarInfo) {
     }
     if let Some(list) = ql.get("depends").and_then(Value::as_array) {
         let required = list.iter().filter(|d| !d.get("optional").and_then(Value::as_bool).unwrap_or(false));
-        info.requires.extend(required.filter_map(id_of).map(|d| (d, name.clone(), "BOTH")));
+        info.requires.extend(required.filter_map(|d| {
+            let unless = d.get("unless").and_then(id_of);
+            id_of(d).map(|id| Require { id, needed_by: name.clone(), side: "BOTH", from: Meta::Quilt, unless })
+        }));
     }
+}
+
+/// Mod metadata the way the loaders read it: Fabric accepts raw tabs and line breaks inside
+/// strings (EMF's fabric.mod.json has one, for example), comments and trailing commas, which
+/// strict JSON doesn't.
+fn parse_lenient(text: &str) -> Option<Value> {
+    let text = text.trim_start_matches('\u{feff}');
+    if let Ok(v) = serde_json::from_str(text) {
+        return Some(v);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            match c {
+                '\\' => {
+                    out.push(c);
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                }
+                '"' => {
+                    in_string = false;
+                    out.push(c);
+                }
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                out.push(c);
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                while chars.next_if(|&n| n != '\n').is_some() {}
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = ' ';
+                for n in chars.by_ref() {
+                    if prev == '*' && n == '/' {
+                        break;
+                    }
+                    prev = n;
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    // Trailing commas: `, }` and `, ]`
+    let mut cleaned = String::with_capacity(out.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    let bytes: Vec<char> = out.chars().collect();
+    for (i, &c) in bytes.iter().enumerate() {
+        if in_string {
+            in_string = !(c == '"' && !escaped);
+            escaped = c == '\\' && !escaped;
+        } else if c == '"' {
+            in_string = true;
+            escaped = false;
+        } else if c == ',' && bytes[i + 1..].iter().find(|n| !n.is_whitespace()).is_some_and(|n| *n == '}' || *n == ']') {
+            continue;
+        }
+        cleaned.push(c);
+    }
+    serde_json::from_str(&cleaned).ok()
 }
 
 pub(crate) fn read_jar<R: Read + Seek>(reader: R, depth: u32) -> JarInfo {
@@ -366,22 +463,22 @@ pub(crate) fn read_jar<R: Read + Seek>(reader: R, depth: u32) -> JarInfo {
         entry.read_to_string(&mut s).ok()?;
         Some(s)
     };
-    if let Some(v) = text_of(&mut zip, "fabric.mod.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+    if let Some(v) = text_of(&mut zip, "fabric.mod.json").and_then(|t| parse_lenient(&t)) {
         info.fabric = true;
         read_fabric_json(&v, &mut info);
     }
-    if let Some(v) = text_of(&mut zip, "quilt.mod.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+    if let Some(v) = text_of(&mut zip, "quilt.mod.json").and_then(|t| parse_lenient(&t)) {
         info.quilt = true;
         read_quilt_json(&v, &mut info);
     }
     if let Some(t) = text_of(&mut zip, "META-INF/neoforge.mods.toml") {
         info.neoforge = true;
-        read_mods_toml(&t, &mut info);
+        read_mods_toml(&t, Meta::NeoForge, &mut info);
     }
     if let Some(t) = text_of(&mut zip, "META-INF/mods.toml") {
         info.forge = true;
         if !info.neoforge {
-            read_mods_toml(&t, &mut info);
+            read_mods_toml(&t, Meta::Forge, &mut info);
         }
     }
     if let Some(t) = text_of(&mut zip, "mcmod.info") {
@@ -450,6 +547,20 @@ fn fits_loader(info: &JarInfo, loader: &str, mc: &str) -> Option<bool> {
     })
 }
 
+/// The metadata file this loader reads from a jar. Quilt reads quilt.mod.json when there is one
+/// (and fabric.mod.json otherwise); NeoForge prefers neoforge.mods.toml.
+fn read_by(info: &JarInfo, loader: &str) -> Option<Meta> {
+    match loader {
+        "fabric" => Some(Meta::Fabric),
+        "quilt" if info.quilt => Some(Meta::Quilt),
+        "quilt" => Some(Meta::Fabric),
+        "forge" => Some(Meta::Forge),
+        "neoforge" if info.neoforge => Some(Meta::NeoForge),
+        "neoforge" => Some(Meta::Forge),
+        _ => None,
+    }
+}
+
 /// `side`: "CLIENT" for game instances, "SERVER" for servers
 fn check_jars(jars: &[(String, JarInfo)], loader: &str, mc: &str, side: &str) -> Vec<ModProblem> {
     let other_side = |s: Option<&str>| s.is_some_and(|s| s != side && s != "BOTH");
@@ -494,16 +605,22 @@ fn check_jars(jars: &[(String, JarInfo)], loader: &str, mc: &str, side: &str) ->
         if fits_loader(info, loader, mc) == Some(false) {
             continue;
         }
-        for (dep, needed_by, dep_side) in &info.requires {
-            if other_side(Some(dep_side)) {
+        let reads = read_by(info, loader);
+        for req in &info.requires {
+            // Only the metadata this loader reads counts (a Fabric instance ignores quilt.mod.json)
+            if reads.is_some_and(|m| m != req.from) || other_side(Some(req.side)) {
                 continue;
             }
+            if req.unless.as_deref().is_some_and(|u| available.contains(u)) {
+                continue;
+            }
+            let dep = &req.id;
             // Fabric API's old id
             let dep_ok = available.contains(dep.as_str()) || (dep == "fabric" && available.contains("fabric-api"));
             if !dep_ok && reported.insert((dep.clone(), file.clone())) {
                 problems.push(ModProblem {
                     kind: "missing",
-                    message: format!("{needed_by} needs {dep}, which isn't installed"),
+                    message: format!("{} needs {dep}, which isn't installed", req.needed_by),
                     files: vec![file.clone()],
                 });
             }
@@ -566,11 +683,40 @@ mod tests {
         )]);
         assert!(info.forge && !info.fabric);
         assert_eq!(info.mods, [("create".to_string(), "Create".to_string())]);
-        assert_eq!(info.requires.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["forge", "flywheel"]);
+        assert_eq!(info.requires.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["forge", "flywheel"]);
         let client_dep = jar(&[("META-INF/mods.toml", "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"b\"\nmandatory=true\nside=\"CLIENT\"\n")]);
         let jars = vec![("a.jar".to_string(), client_dep)];
         assert!(check_jars(&jars, "forge", "1.20.1", "SERVER").is_empty());
         assert_eq!(check_jars(&jars, "forge", "1.20.1", "CLIENT").len(), 1);
+    }
+
+    #[test]
+    fn reads_loose_json_like_fabric_does() {
+        // A raw tab and line break inside a string (EMF), a comment and trailing commas
+        let emf = jar(&[("fabric.mod.json", "{\n  \"id\": \"entity_model_features\", // the id\n  \"description\": \"Models\tfrom\nOptiFine\",\n  \"depends\": {\"fabricloader\": \"*\",},\n}")]);
+        assert_eq!(emf.mods.first().map(|m| m.0.as_str()), Some("entity_model_features"));
+        let compat = jar(&[("fabric.mod.json", r#"{"id":"emf_compat","depends":{"entity_model_features":"*"}}"#)]);
+        assert!(check_jars(&[("emf.jar".into(), emf), ("compat.jar".into(), compat)], "fabric", "26.3", "CLIENT").is_empty());
+    }
+
+    #[test]
+    fn each_loader_reads_its_own_metadata() {
+        // Like Potted Farms: Fabric and Quilt metadata, each asking for its own resource loader
+        let both = || {
+            jar(&[
+                ("fabric.mod.json", r#"{"id":"potted","depends":{"fabric-resource-loader-v0":"*"}}"#),
+                ("quilt.mod.json", r#"{"quilt_loader":{"id":"potted","depends":[{"id":"quilt_resource_loader","unless":"fabric-resource-loader-v0"}]}}"#),
+            ])
+        };
+        let api = || jar(&[("fabric.mod.json", r#"{"id":"fabric-api","provides":["fabric-resource-loader-v0"]}"#)]);
+        // Fabric ignores quilt.mod.json
+        assert!(check_jars(&[("api.jar".into(), api()), ("p.jar".into(), both())], "fabric", "26.3", "CLIENT").is_empty());
+        // Quilt reads quilt.mod.json, and `unless` is met by Fabric API
+        assert!(check_jars(&[("api.jar".into(), api()), ("p.jar".into(), both())], "quilt", "26.3", "CLIENT").is_empty());
+        // Without Fabric API, Fabric still reports what Fabric needs
+        let alone = check_jars(&[("p.jar".into(), both())], "fabric", "26.3", "CLIENT");
+        assert_eq!(alone.len(), 1);
+        assert!(alone[0].message.contains("fabric-resource-loader-v0"), "{alone:?}");
     }
 
     #[test]
