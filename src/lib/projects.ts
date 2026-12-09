@@ -231,6 +231,15 @@ export const setModEnabled = (instanceId: string, modId: string, enabled: boolea
 
 export const removeMod = (instanceId: string, modId: string) => invoke<InstalledMod[]>("mod_remove", { id: instanceId, modId });
 
+/** Switch an installed mod to another of its versions (older or newer). Returns the new mod list. */
+export async function setModVersion(instance: Instance, mod: InstalledMod, version: ProjectVersion): Promise<InstalledMod[]> {
+  if (!isTauri()) {
+    await previewDelay();
+    return instance.mods.map((m) => (m.id === mod.id ? { ...m, version: version.versionNumber, versionId: version.id } : m));
+  }
+  return invoke<InstalledMod[]>("mod_set_version", { id: instance.id, modId: mod.id, versionId: version.id });
+}
+
 /** Re-reads mods/ so jars added or deleted by hand show up. */
 export const refreshMods = (instanceId: string) => invoke<InstalledMod[]>("mods_refresh", { id: instanceId });
 
@@ -390,6 +399,26 @@ export async function removePack(instanceId: string, kind: PackKind, fileName: s
     return previewPacks[key]!;
   }
   return invoke<PackFileInfo[]>("pack_remove", { id: instanceId, kind, fileName, world: world ?? null });
+}
+
+/** Name, picture and description of a pack file, from the pack itself or the site it came from */
+export interface PackMeta {
+  fileName: string;
+  title: string | null;
+  description: string | null;
+  iconUrl: string | null;
+  source: ModSource | null;
+}
+
+/** Never throws: packs just show their file names when nothing more is known */
+export async function packsMeta(instanceId: string, kind: PackKind, world?: string): Promise<Map<string, PackMeta>> {
+  if (!isTauri()) return new Map();
+  try {
+    const list = await invoke<PackMeta[]>("packs_meta", { id: instanceId, kind, world: world ?? null });
+    return new Map(list.map((m) => [m.fileName, m]));
+  } catch {
+    return new Map();
+  }
 }
 
 // ---------- updates (src-tauri/src/updates.rs) ----------

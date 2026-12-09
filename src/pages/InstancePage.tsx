@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Boxes, FolderOpen, Loader2, Play, Server, Square } from "lucide-react";
+import { ArrowLeft, FolderOpen, Loader2, Play, Square } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { JavaTab } from "@/components/instance/JavaTab";
 import { ContentTab } from "@/components/instance/ContentTab";
 import { ServerTab } from "@/components/instance/ServerTab";
 import { SettingsTab } from "@/components/instance/SettingsTab";
+import { InstanceIcon } from "@/components/instances/InstanceIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -79,9 +80,7 @@ export function InstancePage({
           <Button variant="ghost" size="icon-sm" aria-label="Back to instances" title="Back to instances" onClick={onBack}>
             <ArrowLeft className="size-4" />
           </Button>
-          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 ring-1 ring-white/10">
-            {isServer ? <Server className="size-5 text-sky-300" /> : <Boxes className="size-5 text-muted-foreground" />}
-          </div>
+          <InstanceIcon instance={instance} />
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-heading text-lg leading-tight font-semibold tracking-tight">{instance.name}</h1>
             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

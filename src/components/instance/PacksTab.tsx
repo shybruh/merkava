@@ -7,7 +7,9 @@ import { ArrowUpCircle, Database, Folder, FolderOpen, Image, Loader2, RefreshCw,
 import { toast } from "sonner";
 import { CONTENT_CHANGED } from "@/lib/imports";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
+import { ProjectIcon } from "@/components/ProjectIcon";
 import { Skeleton } from "@/components/skeletons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
@@ -16,10 +18,13 @@ import {
   installMod,
   installPack,
   listPacks,
+  packsMeta,
   removePack,
+  sourceName,
   updatePacks,
   contentLabel,
   type PackFileInfo,
+  type PackMeta,
   type PackKind,
   type PackUpdate,
 } from "@/lib/projects";
@@ -62,6 +67,17 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
   const many = contentLabel[kind].many;
   const folder = folderOf(instance, kind, world);
   const KindIcon = kindIcon[kind];
+  // Names, pictures and descriptions, filled in once they arrive
+  const [meta, setMeta] = useState<Map<string, PackMeta>>(new Map());
+  const fileKey = files?.map((f) => f.fileName).join("|") ?? "";
+  useEffect(() => {
+    if (!fileKey) return;
+    let live = true;
+    packsMeta(instance.id, kind, world).then((m) => live && setMeta(m));
+    return () => {
+      live = false;
+    };
+  }, [fileKey, instance.id, kind, world]);
 
   const refresh = useCallback(
     async (quiet = false) => {
@@ -237,43 +253,77 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
       )}
 
       {files === null ? (
-        <div className="space-y-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-12 w-full rounded-lg" />
+            <Skeleton key={i} className="h-28 w-full rounded-xl" />
           ))}
         </div>
       ) : files.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No {many} yet.</div>
       ) : (
-        <ul className="divide-y rounded-xl border bg-card">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
           {files.map((f) => {
             const available = updates?.get(f.fileName);
             const busy = updating.has(f.fileName);
+            const info = meta.get(f.fileName);
+            const name = info?.title || f.fileName.replace(/\.zip$/i, "");
             return (
-              <li key={f.fileName} className="flex items-center gap-3 px-4 py-2.5">
-                {f.folder ? (
-                  <Folder className="size-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <KindIcon className="size-4 shrink-0 text-muted-foreground" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium" title={f.fileName}>
-                    {f.fileName.replace(/\.zip$/i, "")}
-                  </div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {f.folder ? "Folder" : formatBytes(f.size)}
-                    {available && <span className="text-emerald-400"> → {available.latest}</span>}
+              <li
+                key={f.fileName}
+                className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  {info?.iconUrl ? (
+                    <ProjectIcon project={{ title: name, iconUrl: info.iconUrl }} className="size-11 text-sm" />
+                  ) : (
+                    <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted ring-1 ring-white/10">
+                      {f.folder ? (
+                        <Folder className="size-5 text-muted-foreground" />
+                      ) : (
+                        <KindIcon className="size-5 text-muted-foreground" />
+                      )}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium" title={f.fileName}>
+                      {name}
+                    </div>
+                    <p className="line-clamp-2 text-xs text-muted-foreground" title={info?.description ?? undefined}>
+                      {info?.description || f.fileName}
+                    </p>
                   </div>
                 </div>
-                {available && (
-                  <Button size="xs" variant="outline" disabled={busy} onClick={() => update([f.fileName])}>
-                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
-                    Update
+                <div className="mt-auto flex min-w-0 items-end gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <Badge variant="secondary">{f.folder ? "Folder" : formatBytes(f.size)}</Badge>
+                    {available && (
+                      <Badge
+                        className="max-w-full min-w-0 shrink border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                        title={`Update to ${available.latest}`}
+                      >
+                        <ArrowUpCircle />
+                        <span className="truncate">{available.latest}</span>
+                      </Badge>
+                    )}
+                    <Badge variant="outline">{info?.source ? sourceName[info.source] : "Local file"}</Badge>
+                  </div>
+                  {available && (
+                    <Button size="xs" variant="outline" className="shrink-0" disabled={busy} onClick={() => update([f.fileName])}>
+                      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
+                      Update
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="shrink-0"
+                    aria-label={`Remove ${name}`}
+                    title="Remove"
+                    onClick={() => remove(f)}
+                  >
+                    <Trash2 className="size-3.5" />
                   </Button>
-                )}
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${f.fileName}`} onClick={() => remove(f)}>
-                  <Trash2 className="size-4" />
-                </Button>
+                </div>
               </li>
             );
           })}

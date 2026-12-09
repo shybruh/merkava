@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { DeleteInstanceDialog } from "@/components/instance/DeleteInstanceDialog";
+import { IconField } from "@/components/instance/IconField";
 import { GameSettingsCard } from "@/components/instance/GameSettingsCard";
 import { ShareCard } from "@/components/instance/ShareCard";
 import { Button } from "@/components/ui/button";
@@ -30,21 +31,27 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
         <CardHeader>
           <CardTitle>General</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2">
-          <Label htmlFor="rename">Name</Label>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (renameChanged) onChange({ ...instance, name: trimmed });
-            }}
-          >
-            <Input id="rename" value={name} onChange={(e) => setName(e.target.value)} />
-            <Button type="submit" variant="outline" disabled={!renameChanged}>
-              Rename
-            </Button>
-          </form>
-          <p className="text-xs text-muted-foreground">Renaming doesn't move the folder.</p>
+        <CardContent className="space-y-5">
+          <div className="space-y-2">
+            <Label>Icon</Label>
+            <IconField instance={instance} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="rename">Name</Label>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (renameChanged) onChange({ ...instance, name: trimmed });
+              }}
+            >
+              <Input id="rename" value={name} onChange={(e) => setName(e.target.value)} />
+              <Button type="submit" variant="outline" disabled={!renameChanged}>
+                Rename
+              </Button>
+            </form>
+            <p className="text-xs text-muted-foreground">Renaming doesn't move the folder.</p>
+          </div>
         </CardContent>
       </Card>
 

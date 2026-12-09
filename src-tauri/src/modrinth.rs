@@ -233,6 +233,26 @@ fn primary_file(v: &ApiVersion) -> Option<&ApiFile> {
     v.files.iter().find(|f| f.primary).or(v.files.first())
 }
 
+/// One particular version of a project, ready to download (for picking an older or newer build).
+pub(crate) async fn version_candidate(client: &reqwest::Client, version_id: &str) -> Result<crate::updates::Candidate, String> {
+    let v: ApiVersion = minecraft::get_json(client, &format!("{API}/version/{}", encode(version_id))).await?;
+    let file = primary_file(&v).ok_or("That version has no file to download")?;
+    if !file_name_ok(&file.filename) {
+        return Err(format!("Unsafe file name {:?}", file.filename));
+    }
+    Ok(crate::updates::Candidate {
+        project_id: v.project_id.clone(),
+        source: "modrinth",
+        title: None,
+        version_id: v.id.clone(),
+        version: v.version_number.clone(),
+        url: file.url.clone(),
+        file_name: file.filename.clone(),
+        sha1: file.hashes.get("sha1").cloned(),
+        size: file.size,
+    })
+}
+
 async fn compatible_versions(client: &reqwest::Client, project: &str, loaders: &[&str], mc: &str) -> Result<Vec<ApiVersion>, String> {
     let url = format!(
         "{API}/project/{}/version?loaders={}&game_versions={}",
@@ -260,6 +280,7 @@ pub(crate) async fn project_titles(client: &reqwest::Client, ids: &[String]) -> 
 #[serde(rename_all = "camelCase")]
 pub struct ModMeta {
     pub id: String,
+    pub title: String,
     pub icon_url: Option<String>,
     pub description: String,
 }
@@ -268,18 +289,20 @@ pub struct ModMeta {
 struct ApiProjectMeta {
     id: String,
     #[serde(default)]
+    title: String,
+    #[serde(default)]
     description: String,
     #[serde(default)]
     icon_url: Option<String>,
 }
 
-async fn projects_meta(client: &reqwest::Client, ids: &[String]) -> Vec<ModMeta> {
+pub(crate) async fn projects_meta(client: &reqwest::Client, ids: &[String]) -> Vec<ModMeta> {
     let mut out = Vec::new();
     for chunk in ids.chunks(100) {
         let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
         let url = format!("{API}/projects?ids={}", encode(&json_list(&refs)));
         if let Ok(projects) = minecraft::get_json::<Vec<ApiProjectMeta>>(client, &url).await {
-            out.extend(projects.into_iter().map(|p| ModMeta { id: p.id, icon_url: p.icon_url.filter(|u| u.starts_with("https://")), description: p.description }));
+            out.extend(projects.into_iter().map(|p| ModMeta { id: p.id, title: p.title, icon_url: p.icon_url.filter(|u| u.starts_with("https://")), description: p.description }));
         }
     }
     out

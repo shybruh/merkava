@@ -20,8 +20,12 @@ pub const META_FILE: &str = "merkava.json";
 const REGISTRY_FILE: &str = "instances.json";
 const FORMAT_VERSION: u32 = 1;
 /// Fields the frontend has that are not stored in `merkava.json`:
-/// `path` comes from the registry, `backups` from the backups folder, `installing` is UI-only.
-const RUNTIME_FIELDS: [&str; 3] = ["path", "backups", "installing"];
+/// `path` comes from the registry, `backups` from the backups folder, `icon` from a picture in the
+/// instance folder, `installing` is UI-only.
+const RUNTIME_FIELDS: [&str; 4] = ["path", "backups", "installing", "icon"];
+/// A game instance's picture. Servers use `server-icon.png`, which Minecraft shows in its server list.
+const ICON_FILE: &str = "merkava-icon.png";
+const SERVER_ICON_FILE: &str = "server-icon.png";
 /// Fields only the backend changes once an instance exists (see `crate::modrinth`)
 const BACKEND_FIELDS: [&str; 2] = ["mods", "playTimeMs"];
 
@@ -125,6 +129,8 @@ pub struct InstanceView {
     pub meta: InstanceMeta,
     pub path: String,
     pub backups: Vec<BackupInfo>,
+    /// The instance's picture as a `data:` URL
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -258,7 +264,9 @@ fn escape_property(value: &str) -> String {
     for c in value.chars() {
         match c {
             '\\' => out.push_str("\\\\"),
-            '\n' | '\r' => out.push(' '),
+            // Two-line MOTDs: the game reads \n back as a line break
+            '\n' => out.push_str("\\n"),
+            '\r' => {}
             c if c.is_ascii() => out.push(c),
             c => {
                 let mut buf = [0u16; 2];
@@ -422,7 +430,76 @@ fn is_instance_folder(dir: &Path, id: &str) -> bool {
 
 fn view(app: &AppHandle, meta: InstanceMeta, path: &Path) -> Result<InstanceView, String> {
     let backups = backups::list(&backups::dir_for(app, &meta.id)?)?;
-    Ok(InstanceView { meta, path: path.to_string_lossy().into_owned(), backups })
+    let icon = read_icon(path, meta.kind);
+    Ok(InstanceView { meta, path: path.to_string_lossy().into_owned(), backups, icon })
+}
+
+fn icon_path(dir: &Path, kind: Kind) -> PathBuf {
+    dir.join(if kind == Kind::Server { SERVER_ICON_FILE } else { ICON_FILE })
+}
+
+/// The picture as a `data:` URL, if there is one (and it really is a reasonably small PNG)
+fn read_icon(dir: &Path, kind: Kind) -> Option<String> {
+    use base64::Engine;
+    let path = icon_path(dir, kind);
+    let bytes = std::fs::read(&path).ok().filter(|b| b.len() < 1024 * 1024 && b.starts_with(PNG_MAGIC))?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G'];
+
+/// Set the instance's picture to this PNG (a `data:image/png;base64,` URL, already square and the
+/// right size), or remove it with `None`.
+#[tauri::command]
+pub fn instance_set_icon(app: AppHandle, id: String, png: Option<String>) -> Result<InstanceView, String> {
+    use base64::Engine;
+    let dir = instance_path(&app, &id)?;
+    let meta = read_meta(&dir)?;
+    let path = icon_path(&dir, meta.kind);
+    match png {
+        Some(url) => {
+            let b64 = url.strip_prefix("data:image/png;base64,").ok_or("The icon must be a PNG")?;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(err)?;
+            if !bytes.starts_with(PNG_MAGIC) || bytes.len() > 1024 * 1024 {
+                return Err("The icon must be a PNG under 1 MB".into());
+            }
+            write_atomic(&path, &bytes)?;
+        }
+        None => match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Couldn't remove the icon: {e}")),
+        },
+    }
+    view(&app, meta, &dir)
+}
+
+/// Downloads a picture (a modpack's icon) and hands it back as a `data:` URL, so the app can crop
+/// it. Only https links, and only pictures.
+#[tauri::command]
+pub async fn image_data_url(state: State<'_, crate::java::JavaState>, url: String) -> Result<String, String> {
+    use base64::Engine;
+    if !url.starts_with("https://") {
+        return Err("Only https links are allowed".into());
+    }
+    let response = state.client.get(&url).send().await.map_err(err)?.error_for_status().map_err(err)?;
+    let bytes = response.bytes().await.map_err(err)?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("That picture is too big".into());
+    }
+    let b: &[u8] = &bytes;
+    let mime = if b.starts_with(PNG_MAGIC) {
+        "image/png"
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if b.starts_with(b"GIF8") {
+        "image/gif"
+    } else if b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return Err("That link isn't a picture".into());
+    };
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
 fn path_of(data: &Path, id: &str) -> Result<PathBuf, String> {
@@ -992,6 +1069,9 @@ mod tests {
         let props = std::fs::read_to_string(dir.join("server.properties")).unwrap();
         assert!(props.contains("server-port=25566"));
         assert!(props.contains("motd=H\\u00e9llo \\\\ world"));
+        // A two-line MOTD round-trips through server.properties
+        assert_eq!(escape_property("§aWelcome\n§7Survival"), "\\u00a7aWelcome\\n\\u00a77Survival");
+        assert_eq!(unescape_property(&escape_property("Line one\nLine two")), "Line one\nLine two");
         assert!(is_instance_folder(&dir, "abc-123"));
         assert!(!is_instance_folder(&dir, "other"));
 

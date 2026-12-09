@@ -194,6 +194,141 @@ fn target(app: &AppHandle, id: &str, kind: &str, world: Option<&str>) -> Result<
     Ok((dir, meta, kind, folder))
 }
 
+/// What the pack list shows for one file: its name, picture and description, from the pack itself
+/// (`pack.png`, `pack.mcmeta`) or from the site it came from.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PackMeta {
+    file_name: String,
+    title: Option<String>,
+    description: Option<String>,
+    /// An https link, or a `data:` URL for the pack's own `pack.png`
+    icon_url: Option<String>,
+    /// "modrinth" or "curseforge" when the site knows it
+    source: Option<&'static str>,
+}
+
+/// `pack.mcmeta`'s description: plain text, or a text component (or a list of them).
+fn description_text(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(parts) => parts.iter().map(description_text).collect(),
+        serde_json::Value::Object(o) => {
+            let mut s = o.get("text").map(description_text).unwrap_or_default();
+            if let Some(extra) = o.get("extra") {
+                s.push_str(&description_text(extra));
+            }
+            s
+        }
+        _ => String::new(),
+    }
+}
+
+/// Drops Minecraft's `§x` formatting codes
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The pack's own picture and description, from a zip or an unzipped folder.
+fn read_local(path: &Path) -> (Option<String>, Option<String>) {
+    use base64::Engine;
+    const MAX_ICON: u64 = 512 * 1024;
+    let (png, mcmeta): (Option<Vec<u8>>, Option<Vec<u8>>) = if path.is_dir() {
+        let small = |p: PathBuf| std::fs::metadata(&p).ok().filter(|m| m.len() < MAX_ICON).and_then(|_| std::fs::read(p).ok());
+        (small(path.join("pack.png")), small(path.join("pack.mcmeta")))
+    } else {
+        let Ok(mut zip) = std::fs::File::open(path).map_err(err).and_then(|f| zip::ZipArchive::new(f).map_err(err)) else { return (None, None) };
+        let mut read = |name: &str| {
+            use std::io::Read;
+            let mut entry = zip.by_name(name).ok().filter(|e| e.size() < MAX_ICON)?;
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).ok()?;
+            Some(bytes)
+        };
+        (read("pack.png"), read("pack.mcmeta"))
+    };
+    let icon = png.filter(|b| b.starts_with(b"\x89PNG")).map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
+    let description = mcmeta
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').as_bytes()).ok())
+        .map(|v| plain(&description_text(&v["pack"]["description"])))
+        .filter(|d| !d.is_empty());
+    (icon, description)
+}
+
+/// Names, pictures and descriptions for the packs in a folder. Best effort: what can't be found
+/// is left empty, and the sites are only asked about files they might know.
+#[tauri::command]
+pub async fn packs_meta(app: AppHandle, state: State<'_, JavaState>, id: String, kind: String, world: Option<String>) -> Result<Vec<PackMeta>, String> {
+    let (_, meta, kind, folder) = target(&app, &id, &kind, world.as_deref())?;
+    // Read the files off the UI thread: hashing big shader packs takes a moment
+    let local: Vec<(PackMeta, Option<String>)> = tauri::async_runtime::spawn_blocking({
+        let folder = folder.clone();
+        move || {
+            list_folder(&folder)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| {
+                    let path = folder.join(&f.file_name);
+                    let (icon_url, description) = read_local(&path);
+                    let hash = (!f.folder).then(|| std::fs::read(&path).ok().map(|b| minecraft::sha1_hex(&b))).flatten();
+                    (PackMeta { file_name: f.file_name, icon_url, description, ..Default::default() }, hash)
+                })
+                .collect()
+        }
+    })
+    .await
+    .map_err(err)?;
+
+    let client = &state.client;
+    let hashes: Vec<String> = local.iter().filter_map(|(_, h)| h.clone()).collect();
+    let known = mr::versions_by_hash(client, &hashes).await.unwrap_or_default();
+    let tracked: Vec<PackEntry> = tracked_of(&meta, kind, world_key(&meta, kind, world.as_deref())).into_iter().filter(|p| p.source == "curseforge").collect();
+    // Which project each file is, on which site
+    let project_of = |m: &PackMeta, hash: &Option<String>| -> Option<(&'static str, String)> {
+        if let Some(k) = hash.as_ref().and_then(|h| known.get(h)) {
+            return Some(("modrinth", k.project_id.clone()));
+        }
+        tracked.iter().find(|t| t.file_name == m.file_name).map(|t| ("curseforge", t.project_id.clone()))
+    };
+    let projects: Vec<Option<(&'static str, String)>> = local.iter().map(|(m, h)| project_of(m, h)).collect();
+    let ids = |site: &str| -> Vec<String> {
+        let mut v: Vec<String> = projects.iter().flatten().filter(|(s, _)| *s == site).map(|(_, id)| id.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let (mr_meta, cf_meta) = futures_util::future::join(mr::projects_meta(client, &ids("modrinth")), curseforge::mods_meta(client, &ids("curseforge"))).await;
+    let site_meta: std::collections::HashMap<String, mr::ModMeta> = mr_meta.into_iter().chain(cf_meta).map(|m| (m.id.clone(), m)).collect();
+
+    Ok(local
+        .into_iter()
+        .zip(projects)
+        .map(|((mut m, _), project)| {
+            if let Some((site, found)) = project.and_then(|(site, id)| Some((site, site_meta.get(&id)?))) {
+                m.source = Some(site);
+                m.title = Some(found.title.clone()).filter(|t| !t.is_empty());
+                // The site's picture and summary read better than a pack's own
+                if found.icon_url.is_some() {
+                    m.icon_url = found.icon_url.clone();
+                }
+                if !found.description.is_empty() {
+                    m.description = Some(found.description.clone());
+                }
+            }
+            m
+        })
+        .collect())
+}
+
 /// Packs of this kind (data packs: in `world`, or the server's world).
 #[tauri::command]
 pub fn packs_list(app: AppHandle, id: String, kind: String, world: Option<String>) -> Result<Vec<InstalledPackFile>, String> {
@@ -268,6 +403,29 @@ pub async fn pack_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_packs_own_picture_and_description() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("merkava-packmeta-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Faithful.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("pack.mcmeta", opts).unwrap();
+        zip.write_all("\u{feff}{\"pack\":{\"pack_format\":34,\"description\":[{\"text\":\"§6Faithful \"},{\"text\":\"32x\",\"extra\":[\" textures\"]}]}}".as_bytes()).unwrap();
+        zip.start_file("pack.png", opts).unwrap();
+        zip.write_all(b"\x89PNG\r\n\x1a\nfake").unwrap();
+        zip.finish().unwrap();
+        let (icon, description) = read_local(&path);
+        assert!(icon.unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(description.as_deref(), Some("Faithful 32x textures"));
+        // Shader packs have neither
+        let empty = dir.join("Shader.zip");
+        zip::ZipWriter::new(std::fs::File::create(&empty).unwrap()).finish().unwrap();
+        assert_eq!(read_local(&empty), (None, None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn lists_zips_and_folders_only() {

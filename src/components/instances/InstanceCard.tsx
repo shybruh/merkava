@@ -1,5 +1,4 @@
 import {
-  Boxes,
   Check,
   Clock,
   FolderInput,
@@ -11,10 +10,10 @@ import {
   Pin,
   PinOff,
   Play,
-  Server,
   Square,
   Trash2,
 } from "lucide-react";
+import { InstanceIcon } from "@/components/instances/InstanceIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -84,9 +83,7 @@ export function InstanceCard({
       className="group/instance cursor-pointer transition-all hover:-translate-y-0.5 hover:bg-white/10"
     >
       <CardHeader className="flex flex-row items-center gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10 ring-1 ring-white/10">
-          {isServer ? <Server className="size-5 text-sky-300" /> : <Boxes className="size-5 text-muted-foreground" />}
-        </div>
+        <InstanceIcon instance={instance} className="rounded-lg" />
         <div className="min-w-0 flex-1">
           <CardTitle className="flex items-center gap-1.5">
             {instance.pinned && <Pin className="size-3.5 shrink-0 text-amber-300" aria-label="Pinned" />}

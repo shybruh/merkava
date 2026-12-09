@@ -202,10 +202,32 @@ pub(crate) async fn mods_meta(client: &reqwest::Client, ids: &[String]) -> Vec<m
     mods.into_values()
         .map(|m| mr::ModMeta {
             id: m.id.to_string(),
+            title: m.name,
             icon_url: m.logo.map(|l| l.thumbnail_url).filter(|u| u.starts_with("https://")),
             description: m.summary,
         })
         .collect()
+}
+
+/// One particular file of a mod, ready to download (for picking an older or newer build).
+pub(crate) async fn file_candidate(client: &reqwest::Client, project_id: &str, file_id: &str) -> Result<crate::updates::Candidate, String> {
+    let id = number(file_id)?;
+    let f = files_by_id(client, &[id]).await?.remove(&id).ok_or("CurseForge doesn't have that file any more")?;
+    let url = f.download_url.clone().ok_or("The author only allows downloading this file from the CurseForge website")?;
+    if !mr::file_name_ok(&f.file_name) {
+        return Err(format!("Unsafe file name {:?}", f.file_name));
+    }
+    Ok(crate::updates::Candidate {
+        project_id: project_id.to_string(),
+        source: "curseforge",
+        title: None,
+        version_id: f.id.to_string(),
+        version: f.display_name.clone(),
+        url,
+        file_name: f.file_name.clone(),
+        sha1: sha1_of(&f),
+        size: f.file_length,
+    })
 }
 
 async fn files_by_id(client: &reqwest::Client, ids: &[u64]) -> Result<HashMap<u64, CfFile>, String> {

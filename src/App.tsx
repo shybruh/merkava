@@ -12,6 +12,7 @@ import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { defaultServer, makeInstance } from "@/lib/instance-defaults";
+import { setIconFromUrl } from "@/lib/instance-icon";
 import { useInstances } from "@/lib/instances";
 import {
   IDLE_LAUNCH,
@@ -187,6 +188,11 @@ export default function App() {
     }
     openInstance(instance.id);
     toast(`Installing ${pack.title}…`);
+    // The modpack's own icon becomes the instance's picture (best effort, alongside the install)
+    if (pack.iconUrl)
+      setIconFromUrl(instance, pack.iconUrl)
+        .then((updated) => store.patch(instance.id, (i) => ({ ...i, icon: updated.icon })))
+        .catch(() => {});
 
     // Browser preview: pretend
     if (!isTauri()) {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpCircle, FolderOpen, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowUpCircle, FolderOpen, History, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
+import { ModVersionDialog } from "@/components/instance/ModVersionDialog";
 import { PerformanceDialog } from "@/components/instance/PerformanceDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
@@ -53,6 +54,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState<Set<string>>(new Set());
   const [viewing, setViewing] = useState<DetailsTarget | null>(null);
+  const [versionsOf, setVersionsOf] = useState<InstalledMod | null>(null);
   const installedIds = new Set(instance.mods.map((m) => m.id));
   // Icons and descriptions, filled in once they arrive (cached for the session)
   const [meta, setMeta] = useState<Map<string, ModMeta>>(new Map());
@@ -257,10 +259,28 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               onUpdate={() => update([mod.id])}
               onEnabled={(v) => setEnabled(mod, v)}
               onRemove={() => removeMod(mod)}
+              onVersions={mod.source === "local" ? undefined : () => setVersionsOf(mod)}
             />
           ))}
         </ul>
       )}
+      <ModVersionDialog
+        instance={instance}
+        mod={versionsOf}
+        locked={locked}
+        onClose={() => setVersionsOf(null)}
+        onChanged={(mods) => {
+          const id = versionsOf?.id;
+          setMods(mods);
+          // The old update check no longer describes this mod
+          setUpdates((m) => {
+            if (!m || !id) return m;
+            const next = new Map(m);
+            next.delete(id);
+            return next;
+          });
+        }}
+      />
       <ModDetailsDialog
         target={viewing}
         onClose={() => setViewing(null)}
@@ -341,10 +361,12 @@ interface ModRowProps {
   onUpdate: () => void;
   onEnabled: (enabled: boolean) => void;
   onRemove: () => void;
+  /** Pick another build; unset for jars added by hand */
+  onVersions?: () => void;
 }
 
 /** One installed mod, as a card like the mod browser's: icon, name, description, pills and actions. */
-function ModRow({ mod, meta, update, busy, locked, onView, onUpdate, onEnabled, onRemove }: ModRowProps) {
+function ModRow({ mod, meta, update, busy, locked, onView, onUpdate, onEnabled, onRemove, onVersions }: ModRowProps) {
   const version = mod.version || mod.fileName || "";
   const title = <span className={cn("truncate font-medium", !mod.enabled && "text-muted-foreground line-through")}>{mod.title}</span>;
   return (
@@ -407,6 +429,19 @@ function ModRow({ mod, meta, update, busy, locked, onView, onUpdate, onEnabled, 
           <Button size="xs" variant="outline" className="shrink-0" disabled={locked || busy} onClick={onUpdate}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
             Update
+          </Button>
+        )}
+        {onVersions && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="shrink-0"
+            aria-label={`Other versions of ${mod.title}`}
+            title="Other versions"
+            disabled={locked}
+            onClick={onVersions}
+          >
+            <History className="size-3.5" />
           </Button>
         )}
         <Button

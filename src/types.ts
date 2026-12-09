@@ -123,6 +123,8 @@ export interface Instance {
   pinned?: boolean;
   /** Folder it's shown in on the Instances page */
   group?: string;
+  /** Its picture as a data URL (read from its folder by the backend; not saved in merkava.json) */
+  icon?: string | null;
 }
 
 /** A mod or modpack from a Modrinth/CurseForge search */

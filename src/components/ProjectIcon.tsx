@@ -18,14 +18,25 @@ export function ProjectIcon({ project, className }: { project: Pick<Project, "ti
   if (project.iconUrl && !broken) {
     // Pulses until the image arrives, then fades it in
     return (
-      <div className={cn("relative shrink-0 overflow-hidden rounded-xl ring-1 ring-white/10", loaded ? "bg-white/5" : "animate-pulse bg-foreground/8", className)}>
+      <div
+        className={cn(
+          "relative shrink-0 overflow-hidden rounded-xl ring-1 ring-white/10",
+          loaded ? "bg-white/5" : "animate-pulse bg-foreground/8",
+          className,
+        )}
+      >
         <img
           src={project.iconUrl}
           alt=""
           loading="lazy"
           onLoad={() => setLoaded(true)}
           onError={() => setBroken(true)}
-          className={cn("size-full object-cover transition-opacity duration-300", loaded ? "opacity-100" : "opacity-0")}
+          className={cn(
+            "size-full object-cover transition-opacity duration-300",
+            loaded ? "opacity-100" : "opacity-0",
+            // A pack's own pack.png is pixel art
+            project.iconUrl.startsWith("data:") && "[image-rendering:pixelated]",
+          )}
         />
       </div>
     );

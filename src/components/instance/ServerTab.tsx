@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { IconField } from "@/components/instance/IconField";
+import { MotdField } from "@/components/instance/MotdField";
 import { ServerProperties } from "@/components/instance/ServerProperties";
 import { EulaField } from "@/components/instances/fields";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,6 +36,22 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
 
       <Card>
         <CardHeader>
+          <CardTitle>Server list</CardTitle>
+          <CardDescription>
+            What players see in Minecraft's multiplayer list. {running ? "Restart the server to apply." : ""}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="space-y-2">
+            <Label>Icon</Label>
+            <IconField instance={instance} />
+          </div>
+          <MotdField instance={instance} value={server.motd} onCommit={(motd) => update({ motd })} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Basics</CardTitle>
           <CardDescription>{running ? "Restart the server to apply changes." : "Applied on next start."}</CardDescription>
         </CardHeader>
@@ -57,7 +75,6 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
               onCommit={(maxPlayers) => update({ maxPlayers })}
             />
           </div>
-          <TextField id="motd" label="MOTD" value={server.motd} onCommit={(motd) => update({ motd })} />
           <div className="grid gap-2">
             <Label>Difficulty</Label>
             <Select
@@ -161,17 +178,6 @@ function NumberField(props: {
       ) : (
         props.hint && <p className="text-xs text-amber-400">{props.hint}</p>
       )}
-    </div>
-  );
-}
-
-function TextField(props: { id: string; label: string; value: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState(props.value);
-  useEffect(() => setDraft(props.value), [props.value]);
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={props.id}>{props.label}</Label>
-      <Input id={props.id} value={draft} maxLength={59} onChange={(e) => setDraft(e.target.value)} onBlur={() => props.onCommit(draft)} />
     </div>
   );
 }

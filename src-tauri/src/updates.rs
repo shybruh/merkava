@@ -180,6 +180,46 @@ fn apply_mod_update(entry: &mut ModEntry, c: &Candidate) {
     }
 }
 
+/// Download `c` and put it in place of the mod `old`, keeping it on or off as it was.
+async fn swap_in_mod(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, old: &ModEntry, c: &Candidate) -> Result<(), String> {
+    let download = Download { url: c.url.clone(), path: dir.join("mods").join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
+    minecraft::download_one(client, &download).await?;
+    instances::modify_meta(app, id, |meta, dir| {
+        let mut mods = mr::mods_of(meta);
+        let entry = mods.iter_mut().find(|m| m.id == old.id).ok_or("That mod was removed")?;
+        if let Some(old_name) = entry.file_name.clone().filter(|n| mr::file_name_ok(n)) {
+            swap_files(&dir.join("mods"), &old_name, &c.file_name, entry.enabled)?;
+        }
+        apply_mod_update(entry, c);
+        let mut seen = HashSet::new();
+        mods.retain(|m| seen.insert(m.id.clone()));
+        mr::set_mods(meta, &mods);
+        Ok(())
+    })
+    .map(|_| ())
+}
+
+/// Switch a mod to a version the player picked: older when a newer one breaks something, or newer.
+#[tauri::command]
+pub async fn mod_set_version(app: AppHandle, state: State<'_, JavaState>, id: String, mod_id: String, version_id: String) -> Result<Vec<ModEntry>, String> {
+    let client = &state.client;
+    let dir = instances::instance_path(&app, &id)?;
+    let meta = instances::read_meta(&dir)?;
+    let old = mr::mods_of(&meta).into_iter().find(|m| m.id == mod_id).ok_or("That mod isn't installed")?;
+    if old.version_id.as_deref() != Some(version_id.as_str()) {
+        let c = match old.source.as_str() {
+            "modrinth" => mr::version_candidate(client, &version_id).await?,
+            "curseforge" => curseforge::file_candidate(client, &old.id, &version_id).await?,
+            _ => return Err("Only mods from Modrinth or CurseForge can switch versions".into()),
+        };
+        if c.project_id != old.id {
+            return Err("That version belongs to a different mod".into());
+        }
+        swap_in_mod(&app, client, &id, &dir, &old, &c).await?;
+    }
+    Ok(mr::mods_of(&instances::read_meta(&dir)?))
+}
+
 /// Update these mods (by mod id) to their newest builds. Each one is swapped as soon as it's downloaded.
 #[tauri::command]
 pub async fn mods_update(app: AppHandle, state: State<'_, JavaState>, id: String, mod_ids: Vec<String>) -> Result<UpdateResult<Vec<ModEntry>>, String> {
@@ -190,24 +230,7 @@ pub async fn mods_update(app: AppHandle, state: State<'_, JavaState>, id: String
     let (found, _) = find_mod_updates(client, &dir, &meta, Some(&only)).await?;
     let (mut updated, mut failed) = (Vec::new(), Vec::new());
     for (old, c) in found {
-        let download = Download { url: c.url.clone(), path: dir.join("mods").join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
-        let result = match minecraft::download_one(client, &download).await {
-            Ok(_) => instances::modify_meta(&app, &id, |meta, dir| {
-                let mut mods = mr::mods_of(meta);
-                let entry = mods.iter_mut().find(|m| m.id == old.id).ok_or("That mod was removed")?;
-                if let Some(old_name) = entry.file_name.clone().filter(|n| mr::file_name_ok(n)) {
-                    swap_files(&dir.join("mods"), &old_name, &c.file_name, entry.enabled)?;
-                }
-                apply_mod_update(entry, &c);
-                let mut seen = HashSet::new();
-                mods.retain(|m| seen.insert(m.id.clone()));
-                mr::set_mods(meta, &mods);
-                Ok(())
-            })
-            .map(|_| ()),
-            Err(e) => Err(e),
-        };
-        match result {
+        match swap_in_mod(&app, client, &id, &dir, &old, &c).await {
             Ok(()) => updated.push(c.title.clone().filter(|_| old.source == "local").unwrap_or(old.title)),
             Err(e) => failed.push(format!("{}: {e}", old.title)),
         }
