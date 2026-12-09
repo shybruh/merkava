@@ -105,3 +105,8 @@ footer .ai { opacity: 0.7; }
   border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 24px; line-height: 1; cursor: pointer;
 }
 @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
+
+/* "New in" link above the headline */
+.pill { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px; padding: 6px 14px 6px 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 14px; text-decoration: none; transition: border-color .2s, color .2s; }
+.pill b { padding: 3px 10px; border-radius: 999px; background: linear-gradient(135deg, var(--a), var(--b)); color: #fff; font-weight: 600; font-size: 12px; }
+.pill:hover { color: var(--text); border-color: var(--a); }
