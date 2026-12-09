@@ -17,6 +17,8 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 - **Rename** and **Delete** in each instance card's "..." menu, so you don't have to open the instance's Settings tab.
 - **Mod details inside Merkava.** Click a mod (in an instance's Mods tab or in search results) or a modpack to see its full description, screenshots, versions and what it needs, without opening the browser. Versions can be filtered to the ones that fit the instance, and dependencies open their own page so you can install them from there.
@@ -59,5 +61,6 @@ The first public release.
 - Dark, Glass and Amethyst themes
 - Offline accounts
 
+[0.3.0]: https://github.com/shybruh/merkava/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shybruh/merkava/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shybruh/merkava/releases/tag/v0.1.0
