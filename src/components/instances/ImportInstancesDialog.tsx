@@ -138,7 +138,7 @@ export function ImportInstancesDialog({ existing, mcVersions, onImportPack, fold
           <DialogHeader>
             <DialogTitle>Import instances</DialogTitle>
             <DialogDescription>
-              From Prism, MultiMC, CurseForge, Modrinth App or the Minecraft Launcher. Files are copied, so the original stays as it is.
+              From Prism, MultiMC, CurseForge, Modrinth App, ATLauncher or the Minecraft Launcher. Files are copied, so the original stays as it is.
             </DialogDescription>
           </DialogHeader>
 

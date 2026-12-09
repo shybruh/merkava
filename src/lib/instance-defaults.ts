@@ -60,6 +60,25 @@ export function memoryFlagsIn(args: string): string[] {
   return args.split(/\s+/).filter((a) => /^-Xm[sx]/i.test(a));
 }
 
+/** JVM flags that do harm, from https://exa.y2k.diy/garden/jvm-args/ ("Bad flags"), with why */
+const HARMFUL_FLAGS: [RegExp, string][] = [
+  [/^-XX:\+UseParNewGC$/, "a very old collector"],
+  [/^-XX:\+UseConcMarkSweepGC$/, "an old collector, only good on Java 6"],
+  [/^-Xincgc$/, "an ancient option that harms modern Java"],
+  [/^-XX:\+UnlockExperimentalVMOptions$/, "unlocks unstable options"],
+  [/^-XX:\+UseFastUnorderedTimeStamps$/, "can cause crashes and odd tick rates"],
+  [/^-XX:MaxGCPauseMillis=/, "makes G1 fall behind until it freezes the game"],
+  [/^-XX:\+DisableExplicitGC$/, "breaks Minecraft's out-of-memory safety net"],
+];
+
+/** Harmful flags in the player's JVM arguments, each with a short reason */
+export function harmfulFlagsIn(args: string): { flag: string; why: string }[] {
+  return args.split(/\s+/).flatMap((flag) => {
+    const hit = HARMFUL_FLAGS.find(([re]) => re.test(flag));
+    return hit ? [{ flag, why: hit[1] }] : [];
+  });
+}
+
 export function formatMemory(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 ? 1 : 0)} GB` : `${mb} MB`;
 }

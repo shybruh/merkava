@@ -42,11 +42,7 @@ export function SettingsPage() {
                 <CardDescription>Used by instances with “Use launcher defaults” on.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <MemoryFields
-                  minMb={defaults.minMemoryMb}
-                  maxMb={defaults.maxMemoryMb}
-                  onChange={(minMemoryMb, maxMemoryMb) => saveDefaults({ minMemoryMb, maxMemoryMb })}
-                />
+                <MemoryFields mb={defaults.maxMemoryMb} onChange={(mb) => saveDefaults({ minMemoryMb: mb, maxMemoryMb: mb })} />
                 <JvmArgsField value={defaults.jvmArgs} onChange={(jvmArgs) => saveDefaults({ jvmArgs })} />
               </CardContent>
             </Card>

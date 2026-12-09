@@ -1035,6 +1035,25 @@ pub fn user_jvm_args(args: &str) -> Vec<String> {
         .collect()
 }
 
+/// The garbage collector flags for a Java major, from https://exa.y2k.diy/garden/jvm-args/:
+/// ZGC on Java 21+ (generational, with compact object headers on 25+), and Java's own default
+/// (G1) on 9-20. Nothing when the player already picked a collector in their own arguments.
+pub fn gc_args(java_major: Option<u32>, user_args: &str) -> Vec<String> {
+    let picked = user_args.split_whitespace().any(|a| a.starts_with("-XX:+Use") && a.ends_with("GC"));
+    let flags: &[&str] = match java_major {
+        _ if picked => &[],
+        None => &[],
+        Some(25..) => &["-XX:+UseZGC", "-XX:+UseCompactObjectHeaders"],
+        // Generational ZGC is the default from 23 (and the flag is gone in 24)
+        Some(23 | 24) => &["-XX:+UseZGC"],
+        Some(21 | 22) => &["-XX:+UseZGC", "-XX:+ZGenerational"],
+        // Java 8's default collector is Parallel; G1 is the default from 9
+        Some(..=8) => &["-XX:+UseG1GC"],
+        Some(_) => &[],
+    };
+    flags.iter().map(|f| f.to_string()).collect()
+}
+
 /// Arguments after the java executable.
 pub fn client_args(l: &ClientLaunch) -> Vec<String> {
     let v = l.version;
@@ -1163,6 +1182,20 @@ mod tests {
     #[test]
     fn memory_flags_come_from_sliders() {
         assert_eq!(user_jvm_args(" -Xmx2G -XX:+UseG1GC  -Xms1G -Dfoo=bar "), ["-XX:+UseG1GC", "-Dfoo=bar"]);
+    }
+
+    #[test]
+    fn gc_flags_follow_the_java_version() {
+        assert_eq!(gc_args(Some(25), ""), ["-XX:+UseZGC", "-XX:+UseCompactObjectHeaders"]);
+        assert_eq!(gc_args(Some(26), "-Dfoo=bar"), ["-XX:+UseZGC", "-XX:+UseCompactObjectHeaders"]);
+        assert_eq!(gc_args(Some(24), ""), ["-XX:+UseZGC"]);
+        assert_eq!(gc_args(Some(21), ""), ["-XX:+UseZGC", "-XX:+ZGenerational"]);
+        assert!(gc_args(Some(17), "").is_empty());
+        assert_eq!(gc_args(Some(8), ""), ["-XX:+UseG1GC"]);
+        // The player's own collector wins, and an unknown Java gets nothing
+        assert!(gc_args(Some(21), "-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational").is_empty());
+        assert!(gc_args(Some(25), "-XX:+UseG1GC").is_empty());
+        assert!(gc_args(None, "").is_empty());
     }
 
     /// Full real launch: download 1.21.4 into Merkava's shared folder, start it with

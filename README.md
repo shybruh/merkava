@@ -74,7 +74,7 @@ Merkava tells you when a new version is out and updates itself in one click, the
 ### Instances
 - Vanilla, **Fabric**, **Quilt**, **Forge** (1.7.10+) and **NeoForge**, for games and dedicated servers
 - Search, sort, pin and group instances; duplicate them; drag and drop files straight onto them
-- **Import** from Prism / MultiMC, CurseForge, Modrinth App, the vanilla launcher or any folder
+- **Import** from Prism / MultiMC, CurseForge, Modrinth App, ATLauncher, the vanilla launcher or any folder
 - Play time tracking and plain-English crash hints
 
 ### Mods and content

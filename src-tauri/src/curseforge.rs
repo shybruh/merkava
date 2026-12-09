@@ -192,6 +192,22 @@ async fn mods_by_id(client: &reqwest::Client, ids: &[u64]) -> Result<HashMap<u64
     Ok(out)
 }
 
+/// Icons and summaries for the installed-mods list (see `modrinth::mods_meta`).
+pub(crate) async fn mods_meta(client: &reqwest::Client, ids: &[String]) -> Vec<mr::ModMeta> {
+    let numbers: Vec<u64> = ids.iter().filter_map(|i| i.parse().ok()).collect();
+    if numbers.is_empty() {
+        return Vec::new();
+    }
+    let mods = mods_by_id(client, &numbers).await.unwrap_or_default();
+    mods.into_values()
+        .map(|m| mr::ModMeta {
+            id: m.id.to_string(),
+            icon_url: m.logo.map(|l| l.thumbnail_url).filter(|u| u.starts_with("https://")),
+            description: m.summary,
+        })
+        .collect()
+}
+
 async fn files_by_id(client: &reqwest::Client, ids: &[u64]) -> Result<HashMap<u64, CfFile>, String> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(500) {

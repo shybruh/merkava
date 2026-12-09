@@ -17,6 +17,19 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+### Added
+- **Import from ATLauncher.** Its instances are found in the default ATLauncher folder, or when you pick its `instances` folder, with their names, Minecraft version and loader, even ones you've never played.
+
+### Changed
+- **Better garbage collector settings out of the box.** Games and servers now start with the collector suited to their Java, following [Exa's JVM argument guide](https://exa.y2k.diy/garden/jvm-args/): ZGC on Java 21 and newer (with compact object headers on Java 25+), Java's own default on 17, and G1 on Java 8. If you've set a collector yourself in the JVM arguments, yours is used instead.
+- **One memory slider.** Memory is now a single amount, used as both the starting and maximum memory (`-Xms` and `-Xmx`). A lower starting amount makes the game keep growing and shrinking its memory, which stutters. The warning now appears above 8 GB, since Minecraft rarely needs more.
+- **Warnings for harmful JVM arguments.** Flags the guide calls harmful (`-XX:+UnlockExperimentalVMOptions`, `-XX:MaxGCPauseMillis`, `-XX:+UseConcMarkSweepGC`, `-XX:+UseParNewGC`, `-Xincgc`, `-XX:+UseFastUnorderedTimeStamps` and `-XX:+DisableExplicitGC`) get a warning under the JVM arguments box, with the reason.
+- **The mods list looks like the mod browser.** Mods are cards in columns that fit the window. Each shows its icon, a short description and pills for its version, where it's from, whether it came with the modpack and whether it's turned off. Available updates show as a green pill next to the version.
+
+### Fixed
+- The import list no longer runs off the bottom of the window when there are many instances; it scrolls, and the Import button stays in view. The same goes for the modpack *Blocked files* list.
+- The skin details panel on the Skins page has the launcher's own scrollbar instead of a white one, and its Delete button stays on the same row as Edit, PNG and Duplicate.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

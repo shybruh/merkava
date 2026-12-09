@@ -143,6 +143,11 @@ fn query_java_version(java: &Path) -> Option<String> {
     Some(first[start..end].to_string())
 }
 
+/// The Java major of an install, e.g. 21, if it can be told.
+pub fn major_of(home: &Path) -> Option<u32> {
+    inspect_home(home, false).map(|j| j.major)
+}
+
 fn inspect_home(home: &Path, managed: bool) -> Option<JavaInstall> {
     let bin = home.join("bin");
     let java = bin.join(JAVA_BIN);

@@ -234,7 +234,7 @@ export default function App() {
             ...i.java,
             useDefaults: false,
             maxMemoryMb: 8192,
-            minMemoryMb: 2048,
+            minMemoryMb: 8192,
           },
         }));
       }

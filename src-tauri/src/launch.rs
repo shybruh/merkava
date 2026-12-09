@@ -104,7 +104,6 @@ impl Drop for StartingGuard<'_> {
 #[serde(rename_all = "camelCase")]
 struct JavaSettings {
     use_defaults: bool,
-    min_memory_mb: u32,
     max_memory_mb: u32,
     #[serde(default)]
     jvm_args: String,
@@ -391,12 +390,15 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .ok_or("This instance's Java settings are missing")?;
-    let (min_mb, max_mb, jvm_args) = if java.use_defaults {
+    let (max_mb, jvm_args) = if java.use_defaults {
         let d = settings::java_defaults(app)?;
-        (d.min_memory_mb, d.max_memory_mb, d.jvm_args)
+        (d.max_memory_mb, d.jvm_args)
     } else {
-        (java.min_memory_mb, java.max_memory_mb, java.jvm_args.clone())
+        (java.max_memory_mb, java.jvm_args.clone())
     };
+    // -Xms matches -Xmx: a smaller starting heap makes the JVM keep growing and shrinking it,
+    // which stutters (https://exa.y2k.diy/garden/jvm-args/). Older saves may still hold a lower minimum.
+    let min_mb = max_mb;
 
     // 1. Version JSON
     emit_progress(app, id, format!("Getting Minecraft {mc_version}…"), None);
@@ -432,7 +434,7 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     };
 
     // 2. Java
-    let java_exe = if java.java_home.is_empty() || java.java_home == "auto" {
+    let (java_exe, running_major) = if java.java_home.is_empty() || java.java_home == "auto" {
         let major = java_major;
         emit_progress(app, id, format!("Checking Java {major}…"), None);
         let install = java::ensure_major(app, java_state, major, |stage, done, total| {
@@ -446,14 +448,16 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
             emit_progress(app, id, message, percent);
         })
         .await?;
-        executable_in(Path::new(&install.home), meta.kind == Kind::Server)
+        (executable_in(Path::new(&install.home), meta.kind == Kind::Server), Some(install.major))
     } else {
         let exe = executable_in(Path::new(&java.java_home), meta.kind == Kind::Server);
         if !exe.is_file() {
             return Err(format!("The Java picked for this instance is gone: {}", exe.display()));
         }
-        exe
+        (exe, java::major_of(Path::new(&java.java_home)))
     };
+    // The garbage collector that suits this Java, ahead of the player's own arguments
+    let jvm_args = [minecraft::gc_args(running_major, &jvm_args).join(" "), jvm_args].join(" ");
     // Forge's install steps print to the console, so they get java.exe rather than javaw.exe
     let console_java = Some(java_exe.with_file_name(if cfg!(windows) { "java.exe" } else { "java" }))
         .filter(|p| p.is_file())

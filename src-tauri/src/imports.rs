@@ -117,6 +117,22 @@ fn curseforge(dir: &Path) -> Option<ImportCandidate> {
     Some(finish("curseforge", name, dir, mc, loader))
 }
 
+/// ATLauncher: instance.json is the game's version JSON plus a "launcher" object with the name
+/// and loader. Its game files sit next to it.
+fn atlauncher(dir: &Path) -> Option<ImportCandidate> {
+    let v = read_json(&dir.join("instance.json"))?;
+    let launcher = v.get("launcher").filter(|l| l.is_object())?;
+    let name = launcher.get("name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| dir.file_name().unwrap_or_default().to_string_lossy().into_owned());
+    let mc = v.get("id").and_then(Value::as_str).map(String::from);
+    // "loaderVersion": {"version": "0.18.1", "type": "Fabric"} (no loaderVersion for vanilla)
+    let loader = launcher.get("loaderVersion").and_then(|l| {
+        let kind = l.get("type").and_then(Value::as_str)?.to_ascii_lowercase();
+        let kind = ["fabric", "quilt", "neoforge", "forge"].into_iter().find(|k| *k == kind)?;
+        Some((kind.to_string(), l.get("version").and_then(Value::as_str).map(String::from)))
+    });
+    Some(finish("atlauncher", name, dir, mc, loader))
+}
+
 /// Modrinth App (old builds kept a profile.json; newer ones keep it in a database, so the logs tell)
 fn modrinth(dir: &Path) -> ImportCandidate {
     let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -149,6 +165,9 @@ fn detect(dir: &Path) -> Option<ImportCandidate> {
     }
     if dir.join("profile.json").is_file() {
         return Some(modrinth(dir));
+    }
+    if let Some(c) = dir.join("instance.json").is_file().then(|| atlauncher(dir)).flatten() {
+        return Some(c);
     }
     if dir.join(instances::META_FILE).is_file() {
         return None; // already a Merkava instance
@@ -205,6 +224,7 @@ fn known_locations() -> Vec<(&'static str, PathBuf)> {
         }
         out.push(("modrinth", a.join("ModrinthApp").join("profiles")));
         out.push(("modrinth", a.join("com.modrinth.theseus").join("profiles")));
+        out.push(("atlauncher", a.join("ATLauncher").join("instances")));
         out.push(("vanilla", a.join(".minecraft")));
     }
     if let Some(h) = &home {
@@ -359,6 +379,36 @@ mod tests {
         );
         let c = detect(&dir).unwrap();
         assert_eq!((c.mc_version.as_deref(), c.loader.as_str(), c.loader_version.as_deref()), (Some("1.20.1"), "neoforge", Some("47.1.106")));
+    }
+
+    #[test]
+    fn reads_atlauncher_instances() {
+        let root = temp("atlauncher");
+        // Never played, so there's no log: everything comes from instance.json
+        let dir = root.join("Minecraft12110withFabric");
+        write(
+            dir.join("instance.json"),
+            r#"{"id":"1.21.10","launcher":{"name":"Minecraft 1.21.10 with Fabric","pack":"Minecraft","loaderVersion":{"version":"0.18.1","rawVersion":"0.18.1","type":"Fabric"}},"mainClass":"x"}"#,
+        );
+        write(dir.join("mods/sodium.jar"), "x");
+        let forge = root.join("KKKforge");
+        write(forge.join("instance.json"), r#"{"id":"1.18.2","launcher":{"name":"KKK forge","loaderVersion":{"version":"40.2.26","rawVersion":"1.18.2-40.2.26","type":"Forge"}}}"#);
+        let plain = root.join("Plain");
+        write(plain.join("instance.json"), r#"{"id":"1.20.4","launcher":{"name":"Plain"}}"#);
+        let found = scan_folder(&root);
+        let got: Vec<_> = found.iter().map(|c| (c.source.as_str(), c.name.as_str(), c.mc_version.as_deref(), c.loader.as_str(), c.loader_version.as_deref(), c.mods)).collect();
+        assert_eq!(
+            got,
+            [
+                ("atlauncher", "KKK forge", Some("1.18.2"), "forge", Some("40.2.26"), 0),
+                ("atlauncher", "Minecraft 1.21.10 with Fabric", Some("1.21.10"), "fabric", Some("0.18.1"), 1),
+                ("atlauncher", "Plain", Some("1.20.4"), "vanilla", None, 0),
+            ]
+        );
+        // Some other launcher's instance.json isn't mistaken for ATLauncher's
+        let other = temp("other-instance-json");
+        write(other.join("instance.json"), r#"{"name":"x"}"#);
+        assert!(detect(&other).is_none());
     }
 
     #[test]

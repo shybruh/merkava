@@ -255,6 +255,45 @@ pub(crate) async fn project_titles(client: &reqwest::Client, ids: &[String]) -> 
     out
 }
 
+/// What the installed-mods list shows next to a mod: its icon and one-line description.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ModMeta {
+    pub id: String,
+    pub icon_url: Option<String>,
+    pub description: String,
+}
+
+#[derive(Deserialize)]
+struct ApiProjectMeta {
+    id: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    icon_url: Option<String>,
+}
+
+async fn projects_meta(client: &reqwest::Client, ids: &[String]) -> Vec<ModMeta> {
+    let mut out = Vec::new();
+    for chunk in ids.chunks(100) {
+        let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
+        let url = format!("{API}/projects?ids={}", encode(&json_list(&refs)));
+        if let Ok(projects) = minecraft::get_json::<Vec<ApiProjectMeta>>(client, &url).await {
+            out.extend(projects.into_iter().map(|p| ModMeta { id: p.id, icon_url: p.icon_url.filter(|u| u.starts_with("https://")), description: p.description }));
+        }
+    }
+    out
+}
+
+/// Icons and descriptions for installed mods, a whole list at a time. Best effort: mods the
+/// sites don't answer for are simply left out.
+#[tauri::command]
+pub async fn mods_meta(state: State<'_, JavaState>, modrinth: Vec<String>, curseforge: Vec<String>) -> Result<Vec<ModMeta>, String> {
+    let (mut a, b) = futures_util::future::join(projects_meta(&state.client, &modrinth), crate::curseforge::mods_meta(&state.client, &curseforge)).await;
+    a.extend(b);
+    Ok(a)
+}
+
 // ---------- search ----------
 
 /// Search Modrinth. `kind` is "mod", "modpack", "resourcepack" or "shader". Mods are filtered to the instance's loader,

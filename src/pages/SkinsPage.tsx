@@ -189,73 +189,82 @@ export function SkinsPage({ account }: { account: Account | null }) {
                 className="absolute inset-0"
               />
             </div>
-            <div className="space-y-4 overflow-y-auto border-t p-4">
-              <div>
-                <div className="truncate font-medium">{current.name || "Untitled"}</div>
-                <div className="text-xs text-muted-foreground">
-                  {current.model === "slim" ? "Slim arms" : "Classic arms"} · {current.layers.length} layer
-                  {current.layers.length === 1 ? "" : "s"}
+            <ScrollArea className="min-h-0 flex-1 border-t">
+              <div className="space-y-4 p-4">
+                <div>
+                  <div className="truncate font-medium">{current.name || "Untitled"}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {current.model === "slim" ? "Slim arms" : "Classic arms"} · {current.layers.length} layer
+                    {current.layers.length === 1 ? "" : "s"}
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" onClick={() => setEditing(current.id)}>
-                  <Pencil className="size-4" />
-                  Edit
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => downloadPng(current)}>
-                  <Download className="size-4" />
-                  PNG
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    add(
-                      {
-                        ...current,
-                        id: crypto.randomUUID(),
-                        name: `${current.name} copy`,
-                        layers: cloneLayers(current.layers),
-                        updated: new Date().toISOString(),
-                      },
-                      false,
-                    )
-                  }
-                >
-                  <Copy className="size-4" />
-                  Duplicate
-                </Button>
-                <Button size="icon-sm" variant="ghost" aria-label="Delete skin" title="Delete skin" onClick={() => setDeleting(current)}>
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-              {microsoft ? (
-                <>
-                  <UseOnAccount
-                    uuid={microsoft.uuid}
-                    name={microsoft.username}
-                    doc={current}
-                    wardrobe={wardrobe}
-                    onImport={(png, slim) =>
-                      readSkinImage(png)
-                        .then(({ pixels }) =>
-                          add(makeDoc(`${microsoft.username}'s skin`, slim ? "slim" : "classic", [newLayer("Skin", pixels)]), false),
-                        )
-                        .catch((e) => toast.error(String(e)))
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" onClick={() => setEditing(current.id)}>
+                    <Pencil className="size-4" />
+                    Edit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => downloadPng(current)}>
+                    <Download className="size-4" />
+                    PNG
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      add(
+                        {
+                          ...current,
+                          id: crypto.randomUUID(),
+                          name: `${current.name} copy`,
+                          layers: cloneLayers(current.layers),
+                          updated: new Date().toISOString(),
+                        },
+                        false,
+                      )
                     }
-                  />
-                  <Capes uuid={microsoft.uuid} wardrobe={wardrobe} />
-                </>
-              ) : (
-                <>
-                  <WearIt account={account} />
-                  <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
-                    <div className="text-sm font-medium">Capes</div>
-                    <p className="text-xs text-muted-foreground">Sign in with a Microsoft account to switch between the capes it owns.</p>
-                  </section>
-                </>
-              )}
-            </div>
+                  >
+                    <Copy className="size-4" />
+                    Duplicate
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    aria-label="Delete skin"
+                    title="Delete skin"
+                    onClick={() => setDeleting(current)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+                {microsoft ? (
+                  <>
+                    <UseOnAccount
+                      uuid={microsoft.uuid}
+                      name={microsoft.username}
+                      doc={current}
+                      wardrobe={wardrobe}
+                      onImport={(png, slim) =>
+                        readSkinImage(png)
+                          .then(({ pixels }) =>
+                            add(makeDoc(`${microsoft.username}'s skin`, slim ? "slim" : "classic", [newLayer("Skin", pixels)]), false),
+                          )
+                          .catch((e) => toast.error(String(e)))
+                      }
+                    />
+                    <Capes uuid={microsoft.uuid} wardrobe={wardrobe} />
+                  </>
+                ) : (
+                  <>
+                    <WearIt account={account} />
+                    <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
+                      <div className="text-sm font-medium">Capes</div>
+                      <p className="text-xs text-muted-foreground">Sign in with a Microsoft account to switch between the capes it owns.</p>
+                    </section>
+                  </>
+                )}
+              </div>
+            </ScrollArea>
           </>
         ) : (
           <div className="grid flex-1 place-items-center p-6 text-center text-sm text-muted-foreground">Pick a skin to see it in 3D.</div>

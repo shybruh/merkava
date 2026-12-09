@@ -29,9 +29,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
   const update = (patch: Partial<JavaSettings>) => onChange({ ...instance, java: { ...java, ...patch } });
 
   // When following defaults, show the default values (read-only)
-  const shown = java.useDefaults
-    ? { min: defaults.minMemoryMb, max: defaults.maxMemoryMb, args: defaults.jvmArgs }
-    : { min: java.minMemoryMb, max: java.maxMemoryMb, args: java.jvmArgs };
+  const shown = java.useDefaults ? { max: defaults.maxMemoryMb, args: defaults.jvmArgs } : { max: java.maxMemoryMb, args: java.jvmArgs };
 
   const runtimeItems = [
     { value: "auto", label: required ? `Automatic (Java ${required})` : "Automatic (recommended)" },
@@ -94,7 +92,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
                     ? { useDefaults: true }
                     : {
                         useDefaults: false,
-                        minMemoryMb: defaults.minMemoryMb,
+                        minMemoryMb: defaults.maxMemoryMb,
                         maxMemoryMb: defaults.maxMemoryMb,
                         jvmArgs: defaults.jvmArgs,
                       },
@@ -103,12 +101,7 @@ export function JavaTab({ instance, onChange }: JavaTabProps) {
             />
           </div>
 
-          <MemoryFields
-            minMb={shown.min}
-            maxMb={shown.max}
-            disabled={java.useDefaults}
-            onChange={(minMemoryMb, maxMemoryMb) => update({ minMemoryMb, maxMemoryMb })}
-          />
+          <MemoryFields mb={shown.max} disabled={java.useDefaults} onChange={(mb) => update({ minMemoryMb: mb, maxMemoryMb: mb })} />
           <JvmArgsField value={shown.args} disabled={java.useDefaults} onChange={(jvmArgs) => update({ jvmArgs })} />
         </CardContent>
       </Card>

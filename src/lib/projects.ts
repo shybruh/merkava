@@ -234,6 +234,48 @@ export const removeMod = (instanceId: string, modId: string) => invoke<Installed
 /** Re-reads mods/ so jars added or deleted by hand show up. */
 export const refreshMods = (instanceId: string) => invoke<InstalledMod[]>("mods_refresh", { id: instanceId });
 
+/** Icon and one-line description of an installed mod, for the mods list */
+export interface ModMeta {
+  id: string;
+  iconUrl: string | null;
+  description: string;
+}
+
+// Kept for the session: icons and descriptions barely change, and the list re-renders often
+const metaCache = new Map<string, ModMeta | null>();
+
+/** Icons and descriptions for these mods, fetched once per mod and then cached. Never throws. */
+export async function modsMeta(mods: InstalledMod[]): Promise<Map<string, ModMeta>> {
+  const missing = mods.filter((m) => m.source !== "local" && !metaCache.has(m.id));
+  if (missing.length) {
+    const ids = (source: ModSource) => missing.filter((m) => m.source === source).map((m) => m.id);
+    try {
+      const found = isTauri()
+        ? await invoke<ModMeta[]>("mods_meta", { modrinth: ids("modrinth"), curseforge: ids("curseforge") })
+        : await previewMeta(ids("modrinth"));
+      for (const m of found) metaCache.set(m.id, m);
+      for (const m of missing) if (!metaCache.has(m.id)) metaCache.set(m.id, null);
+    } catch {
+      // Offline: show the plain rows and try again next time
+    }
+  }
+  const out = new Map<string, ModMeta>();
+  for (const m of mods) {
+    const meta = metaCache.get(m.id);
+    if (meta) out.set(m.id, meta);
+  }
+  return out;
+}
+
+/** The browser preview asks Modrinth directly (it allows that), so the list looks real */
+async function previewMeta(ids: string[]): Promise<ModMeta[]> {
+  if (!ids.length) return [];
+  const r = await fetch(`https://api.modrinth.com/v2/projects?ids=${encodeURIComponent(JSON.stringify(ids))}`);
+  const list = (await r.json()) as { id: string; slug: string; icon_url: string | null; description: string }[];
+  // The mock data uses slugs as ids
+  return list.map((p) => ({ id: ids.includes(p.id) ? p.id : p.slug, iconUrl: p.icon_url, description: p.description }));
+}
+
 /** A pack file whose author only allows downloads from the CurseForge website */
 export interface BlockedFile {
   title: string;

@@ -5,82 +5,55 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMemory, memoryFlagsIn } from "@/lib/instance-defaults";
+import { formatMemory, harmfulFlagsIn, memoryFlagsIn } from "@/lib/instance-defaults";
 
 const MIN_MB = 512;
 const MAX_MB = 32768;
 const STEP_MB = 512;
 
 interface MemoryFieldsProps {
-  minMb: number;
-  maxMb: number;
-  onChange: (minMb: number, maxMb: number) => void;
+  mb: number;
+  onChange: (mb: number) => void;
   disabled?: boolean;
 }
 
-export function MemoryFields({ minMb, maxMb, onChange, disabled }: MemoryFieldsProps) {
+/** One amount, used for both -Xms and -Xmx: a smaller starting heap makes the game stutter. */
+export function MemoryFields({ mb, onChange, disabled }: MemoryFieldsProps) {
   // Track drags locally; only report (and save) when the thumb is released
-  const [draft, setDraftState] = useState({ min: minMb, max: maxMb });
+  const [draft, setDraftState] = useState(mb);
   // Ref mirrors the latest draft so the commit handler never sees a stale render's value
   const latest = useRef(draft);
-  const setDraft = (update: (d: typeof draft) => typeof draft) => {
-    latest.current = update(latest.current);
-    setDraftState(latest.current);
-  };
   useEffect(() => {
-    latest.current = { min: minMb, max: maxMb };
-    setDraftState(latest.current);
-  }, [minMb, maxMb]);
+    latest.current = mb;
+    setDraftState(mb);
+  }, [mb]);
   const first = (v: number | readonly number[]) => (Array.isArray(v) ? v[0] : (v as number));
-  const commit = () => {
-    const { min, max } = latest.current;
-    if (min !== minMb || max !== maxMb) onChange(min, max);
-  };
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-3">
-        <div className="flex justify-between">
-          <Label>Maximum memory (-Xmx)</Label>
-          <span className="text-sm text-muted-foreground tabular-nums">{formatMemory(draft.max)}</span>
-        </div>
-        <Slider
-          min={MIN_MB}
-          max={MAX_MB}
-          step={STEP_MB}
-          value={draft.max}
-          disabled={disabled}
-          // Keep min <= max when lowering max
-          onValueChange={(v) => {
-            const max = first(v);
-            setDraft((d) => ({ min: Math.min(d.min, max), max }));
-          }}
-          onValueCommitted={commit}
-        />
+    <div className="space-y-3">
+      <div className="flex justify-between">
+        <Label>Memory</Label>
+        <span className="text-sm text-muted-foreground tabular-nums">{formatMemory(draft)}</span>
       </div>
-      <div className="space-y-3">
-        <div className="flex justify-between">
-          <Label>Minimum memory (-Xms)</Label>
-          <span className="text-sm text-muted-foreground tabular-nums">{formatMemory(draft.min)}</span>
-        </div>
-        <Slider
-          min={MIN_MB}
-          max={MAX_MB}
-          step={STEP_MB}
-          value={draft.min}
-          disabled={disabled}
-          onValueChange={(v) => {
-            const min = first(v);
-            setDraft((d) => ({ min, max: Math.max(d.max, min) }));
-          }}
-          onValueCommitted={commit}
-        />
-      </div>
-      {draft.max > 16384 && (
+      <Slider
+        min={MIN_MB}
+        max={MAX_MB}
+        step={STEP_MB}
+        value={draft}
+        disabled={disabled}
+        onValueChange={(v) => {
+          latest.current = first(v);
+          setDraftState(latest.current);
+        }}
+        onValueCommitted={() => latest.current !== mb && onChange(latest.current)}
+      />
+      {draft > 8192 ? (
         <p className="flex items-center gap-1.5 text-xs text-amber-400">
           <TriangleAlert className="size-3.5" />
-          Over 16 GB rarely helps and can cause long GC pauses.
+          Minecraft rarely needs more than 8 GB. Make sure your PC has this much free.
         </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">Used as both the starting and maximum memory (-Xms and -Xmx).</p>
       )}
     </div>
   );
@@ -97,6 +70,7 @@ export function JvmArgsField({ value, onChange, disabled }: JvmArgsFieldProps) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const clashing = memoryFlagsIn(draft);
+  const harmful = harmfulFlagsIn(draft);
 
   const commit = (next: string) => {
     const tidy = next.trim().replace(/\s+/g, " ");
@@ -123,13 +97,24 @@ export function JvmArgsField({ value, onChange, disabled }: JvmArgsFieldProps) {
         placeholder="None"
         className="font-mono text-xs"
       />
-      {clashing.length > 0 ? (
-        <p className="flex items-center gap-1.5 text-xs text-amber-400">
-          <TriangleAlert className="size-3.5" />
-          {clashing.join(" ")} is ignored. Use the memory sliders.
+      {harmful.map(({ flag, why }) => (
+        <p key={flag} className="flex items-start gap-1.5 text-xs text-amber-400">
+          <TriangleAlert className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">
+            <code className="font-mono">{flag}</code> is harmful: {why}. Remove it.
+          </span>
         </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">Applied on next launch.</p>
+      ))}
+      {clashing.length > 0 && (
+        <p className="flex items-start gap-1.5 text-xs text-amber-400">
+          <TriangleAlert className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{clashing.join(" ")} is ignored. Use the memory slider.</span>
+        </p>
+      )}
+      {!harmful.length && !clashing.length && (
+        <p className="text-xs text-muted-foreground">
+          Applied on next launch. Merkava already picks the garbage collector for your Java, so most people need none.
+        </p>
       )}
     </div>
   );

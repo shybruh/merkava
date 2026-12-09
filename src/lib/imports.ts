@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Instance, ModLoader } from "@/types";
 
 export interface ImportCandidate {
-  source: "prism" | "curseforge" | "modrinth" | "vanilla" | "folder";
+  source: "prism" | "curseforge" | "modrinth" | "atlauncher" | "vanilla" | "folder";
   name: string;
   /** The game folder that gets copied */
   gameDir: string;
@@ -22,6 +22,7 @@ export const sourceLabel: Record<ImportCandidate["source"], string> = {
   prism: "Prism / MultiMC",
   curseforge: "CurseForge",
   modrinth: "Modrinth App",
+  atlauncher: "ATLauncher",
   vanilla: "Minecraft Launcher",
   folder: "Folder",
 };

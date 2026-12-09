@@ -102,6 +102,7 @@ pub fn run() {
             modrinth::modrinth_search,
             modrinth::modrinth_versions,
             modrinth::modrinth_project,
+            modrinth::mods_meta,
             modrinth::mod_install,
             modrinth::mod_set_enabled,
             modrinth::mod_remove,

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpCircle, FolderOpen, Loader2, Package, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowUpCircle, FolderOpen, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
+import { ProjectIcon } from "@/components/ProjectIcon";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
 import { PerformanceDialog } from "@/components/instance/PerformanceDialog";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
@@ -16,10 +17,12 @@ import { useInstances } from "@/lib/instances";
 import {
   checkModUpdates,
   installMod as installModCommand,
+  modsMeta,
   refreshMods,
   removeMod as removeModCommand,
   setModEnabled,
   updateMods,
+  type ModMeta,
   type ModUpdate,
 } from "@/lib/projects";
 import { cn } from "@/lib/utils";
@@ -51,6 +54,17 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const [updating, setUpdating] = useState<Set<string>>(new Set());
   const [viewing, setViewing] = useState<DetailsTarget | null>(null);
   const installedIds = new Set(instance.mods.map((m) => m.id));
+  // Icons and descriptions, filled in once they arrive (cached for the session)
+  const [meta, setMeta] = useState<Map<string, ModMeta>>(new Map());
+  const modKey = instance.mods.map((m) => m.id).join("|");
+  useEffect(() => {
+    let live = true;
+    modsMeta(instance.mods).then((m) => live && setMeta(m));
+    return () => {
+      live = false;
+    };
+    // Refetch only when the set of mods changes, not on every toggle
+  }, [modKey]);
 
   const refresh = useCallback(
     async (quiet = false) => {
@@ -230,55 +244,21 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
       {instance.mods.length === 0 ? (
         <Empty>No mods yet.</Empty>
       ) : (
-        <ul className="divide-y rounded-xl border bg-card">
-          {instance.mods.map((mod) => {
-            const available = updates?.get(mod.id);
-            const busy = updating.has(mod.id);
-            return (
-              <li key={mod.id} className="flex items-center gap-3 px-4 py-2.5">
-                <Package className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  {mod.source === "local" ? (
-                    <div className={mod.enabled ? "text-sm font-medium" : "text-sm font-medium text-muted-foreground line-through"}>
-                      {mod.title}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setViewing({ source: mod.source as "modrinth" | "curseforge", id: mod.id, title: mod.title })}
-                      title="View details"
-                      className={cn(
-                        "max-w-full truncate rounded text-left text-sm font-medium outline-none hover:underline hover:decoration-muted-foreground/50 hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring",
-                        !mod.enabled && "text-muted-foreground line-through",
-                      )}
-                    >
-                      {mod.title}
-                    </button>
-                  )}
-                  <div className="truncate text-xs text-muted-foreground">
-                    {mod.version || mod.fileName}
-                    {available && <span className="text-emerald-400"> → {available.latest}</span>}
-                  </div>
-                </div>
-                {available && (
-                  <Button size="xs" variant="outline" disabled={locked || busy} onClick={() => update([mod.id])}>
-                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
-                    Update
-                  </Button>
-                )}
-                <Badge variant="outline">{sourceLabel[mod.source]}</Badge>
-                <Switch
-                  checked={mod.enabled}
-                  disabled={locked}
-                  onCheckedChange={(v) => setEnabled(mod, v)}
-                  aria-label={`Enable ${mod.title}`}
-                />
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${mod.title}`} disabled={locked} onClick={() => removeMod(mod)}>
-                  <Trash2 className="size-4" />
-                </Button>
-              </li>
-            );
-          })}
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
+          {instance.mods.map((mod) => (
+            <ModRow
+              key={mod.id}
+              mod={mod}
+              meta={meta.get(mod.id)}
+              update={updates?.get(mod.id)}
+              busy={updating.has(mod.id)}
+              locked={locked}
+              onView={() => setViewing({ source: mod.source as "modrinth" | "curseforge", id: mod.id, title: mod.title })}
+              onUpdate={() => update([mod.id])}
+              onEnabled={(v) => setEnabled(mod, v)}
+              onRemove={() => removeMod(mod)}
+            />
+          ))}
         </ul>
       )}
       <ModDetailsDialog
@@ -348,6 +328,100 @@ function AddLoaderPanel({
         {locked && <span className="text-xs text-amber-300">Close it first.</span>}
       </div>
     </div>
+  );
+}
+
+interface ModRowProps {
+  mod: InstalledMod;
+  meta?: ModMeta;
+  update?: ModUpdate;
+  busy: boolean;
+  locked?: boolean;
+  onView: () => void;
+  onUpdate: () => void;
+  onEnabled: (enabled: boolean) => void;
+  onRemove: () => void;
+}
+
+/** One installed mod, as a card like the mod browser's: icon, name, description, pills and actions. */
+function ModRow({ mod, meta, update, busy, locked, onView, onUpdate, onEnabled, onRemove }: ModRowProps) {
+  const version = mod.version || mod.fileName || "";
+  const title = <span className={cn("truncate font-medium", !mod.enabled && "text-muted-foreground line-through")}>{mod.title}</span>;
+  return (
+    <li className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40">
+      <div className="flex min-w-0 items-start gap-3">
+        <ProjectIcon
+          project={{ title: mod.title, iconUrl: meta?.iconUrl }}
+          className={cn("size-11 text-sm", !mod.enabled && "opacity-50 grayscale")}
+        />
+        <div className="min-w-0 flex-1">
+          {mod.source === "local" ? (
+            <div className="flex min-w-0">{title}</div>
+          ) : (
+            <button
+              type="button"
+              onClick={onView}
+              title="View details"
+              className="flex max-w-full min-w-0 rounded text-left outline-none hover:underline hover:decoration-muted-foreground/50 hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {title}
+            </button>
+          )}
+          <p className="line-clamp-2 text-xs text-muted-foreground" title={meta?.description}>
+            {meta?.description || mod.fileName || sourceLabel[mod.source]}
+          </p>
+        </div>
+        <Switch
+          className="mt-0.5 shrink-0"
+          checked={mod.enabled}
+          disabled={locked}
+          onCheckedChange={onEnabled}
+          aria-label={`Enable ${mod.title}`}
+        />
+      </div>
+      <div className="mt-auto flex min-w-0 items-end gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {version && (
+            <Badge variant="secondary" className="max-w-full min-w-0 shrink" title={version}>
+              <span className="truncate">{version}</span>
+            </Badge>
+          )}
+          {update && (
+            <Badge
+              className="max-w-full min-w-0 shrink border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+              title={`Update to ${update.latest}`}
+            >
+              <ArrowUpCircle />
+              <span className="truncate">{update.latest}</span>
+            </Badge>
+          )}
+          <Badge variant="outline">{sourceLabel[mod.source]}</Badge>
+          {mod.pack && <Badge variant="outline">Modpack</Badge>}
+          {!mod.enabled && (
+            <Badge variant="outline" className="text-muted-foreground">
+              Disabled
+            </Badge>
+          )}
+        </div>
+        {update && (
+          <Button size="xs" variant="outline" className="shrink-0" disabled={locked || busy} onClick={onUpdate}>
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpCircle className="size-3.5" />}
+            Update
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="shrink-0"
+          aria-label={`Remove ${mod.title}`}
+          title="Remove"
+          disabled={locked}
+          onClick={onRemove}
+        >
+          <Trash2 className="size-3.5" />
+        </Button>
+      </div>
+    </li>
   );
 }
 
