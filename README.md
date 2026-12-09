@@ -24,6 +24,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 - **Small and quick.** A ~3 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
 - **One place for everything.** Play modded instances and host servers for your friends from the same window.
 - **Doesn't break your stuff.** Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.
+- **Make it yours.** Paint your own skin in a built-in 3D skin editor, and theme the whole launcher, from one accent colour to every single colour and corner.
 
 ## Screenshots
 
@@ -46,7 +47,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
   </tr>
   <tr>
     <td align="center"><sub>Games and servers in one list</sub></td>
-    <td align="center"><sub>Dark, Glass and Amethyst themes</sub></td>
+    <td align="center"><sub>Dark, Glass, Amethyst, or a theme you make</sub></td>
   </tr>
 </table>
 
@@ -159,7 +160,7 @@ For GitHub Actions, add the key as a repository secret named `CURSEFORGE_API_KEY
 
 ### Continuous builds
 
-Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.2.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`.
+Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.3.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
 
 <details>
 <summary><b>Project layout</b></summary>
