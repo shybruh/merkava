@@ -15,13 +15,14 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
-## [Unreleased]
+## [0.5.0] - 2026-12-09
 
 ### Added
 - **Instance and server icons.** Pick a picture for any instance or server in its Settings tab (cropped to a square), or put back its modpack's icon. Icons show on the Instances page and at the top of the instance.
 - **Modpacks bring their icon.** Installing a modpack from Modrinth or CurseForge uses the pack's icon for the new instance.
 - **Server list setup.** A new Server list card in the Server tab sets the server's icon (saved as the 64×64 `server-icon.png` Minecraft shows in the multiplayer list) and its message: two lines, with buttons for Minecraft's colours and styles and a live preview of how it looks in the game.
 - **Import from ATLauncher.** Its instances are found in the default ATLauncher folder, or when you pick its `instances` folder, with their names, Minecraft version and loader, even ones you've never played.
+- **Pick another version of a mod.** The clock button on a mod opens its versions for your Minecraft version and loader, so you can go back to an older build if the newest one causes problems (or move to any other). Builds for other versions can be shown too, marked in amber.
 
 ### Changed
 - **Better garbage collector settings out of the box.** Games and servers now start with the collector suited to their Java, following [Exa's JVM argument guide](https://exa.y2k.diy/garden/jvm-args/): ZGC on Java 21 and newer (with compact object headers on Java 25+), Java's own default on 17, and G1 on Java 8. If you've set a collector yourself in the JVM arguments, yours is used instead.
@@ -29,7 +30,6 @@ Template for the next release (copy it above the newest one):
 - **Warnings for harmful JVM arguments.** Flags the guide calls harmful (`-XX:+UnlockExperimentalVMOptions`, `-XX:MaxGCPauseMillis`, `-XX:+UseConcMarkSweepGC`, `-XX:+UseParNewGC`, `-Xincgc`, `-XX:+UseFastUnorderedTimeStamps` and `-XX:+DisableExplicitGC`) get a warning under the JVM arguments box, with the reason.
 - **The mods list looks like the mod browser.** Mods are cards in columns that fit the window. Each shows its icon, a short description and pills for its version, where it's from, whether it came with the modpack and whether it's turned off. Available updates show as a green pill next to the version.
 - **Resource packs, shaders, data packs and worlds are cards too**, in the same columns as mods. Packs show their name, picture and description: from Modrinth or CurseForge when the site knows the file, otherwise from the pack's own `pack.png` and description. Worlds show their game mode, version and size as pills.
-- **Pick another version of a mod.** The clock button on a mod opens its versions for your Minecraft version and loader, so you can go back to an older build if the newest one causes problems (or move to any other). Builds for other versions can be shown too, marked in amber.
 
 ### Fixed
 - The import list no longer runs off the bottom of the window when there are many instances; it scrolls, and the Import button stays in view. The same goes for the modpack *Blocked files* list.
@@ -93,6 +93,7 @@ The first public release.
 - Dark, Glass and Amethyst themes
 - Offline accounts
 
+[0.5.0]: https://github.com/shybruh/merkava/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/shybruh/merkava/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shybruh/merkava/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shybruh/merkava/compare/v0.1.0...v0.2.0
