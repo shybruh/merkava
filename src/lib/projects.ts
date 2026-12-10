@@ -150,6 +150,7 @@ onCacheClear(() => {
   detailsCache.clear();
   categoryCache.clear();
   metaCache.clear();
+  packsSeen.clear();
 });
 
 /** Cached, so reopening a mod or modpack is instant */
@@ -447,15 +448,39 @@ export interface PackMeta {
   source: ModSource | null;
 }
 
-/** Never throws: packs just show their file names when nothing more is known */
-export async function packsMeta(instanceId: string, kind: PackKind, world?: string): Promise<Map<string, PackMeta>> {
-  if (!isTauri()) return new Map();
+/** What each content tab (an instance's resource packs, shaders, a world's data packs) last showed,
+ *  so going back to it is instant, like the Mods tab. Kept for the session. */
+const packsSeen = new Map<string, { files?: PackFileInfo[]; meta: Map<string, PackMeta>; checked: Set<string> }>();
+const seenFor = (key: string) => {
+  let seen = packsSeen.get(key);
+  if (!seen) packsSeen.set(key, (seen = { meta: new Map(), checked: new Set() }));
+  return seen;
+};
+
+export const packsKey = (instanceId: string, kind: PackKind, world?: string) => `${instanceId}|${kind}|${world ?? ""}`;
+
+/** The files and pictures shown last time, if any */
+export const seenPacks = (key: string) => packsSeen.get(key);
+
+export function rememberPackFiles(key: string, files: PackFileInfo[]) {
+  seenFor(key).files = files;
+}
+
+/** Never throws: packs just show their file names when nothing more is known. Files already looked
+ *  up aren't asked about again. */
+export async function packsMeta(instanceId: string, kind: PackKind, world: string | undefined, fileNames: string[]): Promise<Map<string, PackMeta>> {
+  const seen = seenFor(packsKey(instanceId, kind, world));
+  if (!isTauri() || fileNames.every((f) => seen.checked.has(f))) return seen.meta;
   try {
     const list = await invoke<PackMeta[]>("packs_meta", { id: instanceId, kind, world: world ?? null });
-    return new Map(list.map((m) => [m.fileName, m]));
+    const meta = new Map(seen.meta);
+    for (const m of list) meta.set(m.fileName, m);
+    seen.meta = meta;
+    for (const f of fileNames) seen.checked.add(f);
   } catch {
-    return new Map();
+    // Offline: try again next time
   }
+  return seen.meta;
 }
 
 // ---------- updates (src-tauri/src/updates.rs) ----------

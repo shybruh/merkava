@@ -28,7 +28,12 @@ Template for the next release (copy it above the newest one):
 - **Skin cards** show the name and arm type over the top of the picture instead of in a bar underneath.
 - **Faster browsing.** Modpack and mod results and project pages you've seen are saved, so they show straight away, even after restarting Merkava. Results older than 10 minutes still show at once and refresh quietly in the background. Settings → Storage shows how much is saved and has a **Clear cache** button.
 - **Faster startup.** The Skins page's 3D viewer loads the first time you open Skins instead of when Merkava starts.
+- **Resource packs, shaders and data packs** show straight away when you go back to their tab, with their pictures, like mods already did.
+- **Dialogs** are one colour all the way down, without the darker bar behind the buttons.
 - **The Servers tab** on the Instances page no longer shows a count, like All and Games.
+
+### Fixed
+- Modpack cards in the first column had a glow along their left edge in the Glass theme.
 
 ## [0.5.0] - 2026-12-09
 

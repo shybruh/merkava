@@ -280,10 +280,6 @@
     0 16px 48px -12px oklch(0 0 0 / 60%);
   --tw-ring-color: transparent;
 }
-.theme-glass [data-slot="dialog-content"] [data-slot="dialog-footer"] {
-  background-color: oklch(1 0 0 / 4%);
-  border-color: var(--panel-border);
-}
 .theme-glass [data-slot="dialog-overlay"] {
   background-color: oklch(0 0 0 / 55%);
 }

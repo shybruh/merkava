@@ -254,7 +254,7 @@ export function CrashDoctorDialog({ instanceId, onClose }: { instanceId: string 
         </ScrollArea>
 
         {diagnosis && isTauri() && (
-          <div className="flex flex-wrap gap-2 border-t pt-3">
+          <div className="flex flex-wrap gap-2 pt-1">
             {diagnosis.report && (
               <Button size="sm" variant="ghost" onClick={() => revealItemInDir(diagnosis.report!).catch((e) => toast.error(String(e)))}>
                 <FileText className="size-4" />

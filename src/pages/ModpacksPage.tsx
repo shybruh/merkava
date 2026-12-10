@@ -101,7 +101,9 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
               {packs.map((pack) => {
                 const mc = newestVersion(pack.gameVersions);
                 return (
-                  <Card key={pack.id} className="transition-colors hover:bg-white/8">
+                  // No frosting: the list's fade at the top keeps the blur from reaching the backdrop, so all it
+                  // did was smear the list's edge into a glow on the first column (glass theme)
+                  <Card key={pack.id} className="transition-colors [backdrop-filter:none] hover:bg-white/8">
                     <CardContent className="flex h-full flex-col gap-3">
                       <div className="flex gap-3">
                         <button

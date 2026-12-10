@@ -18,7 +18,10 @@ import {
   installMod,
   installPack,
   listPacks,
+  packsKey,
   packsMeta,
+  rememberPackFiles,
+  seenPacks,
   removePack,
   sourceName,
   updatePacks,
@@ -55,7 +58,9 @@ interface PacksTabProps {
 
 export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksTabProps) {
   const store = useInstances();
-  const [files, setFiles] = useState<PackFileInfo[] | null>(null);
+  const key = packsKey(instance.id, kind, world);
+  // What this tab showed last time, so coming back doesn't start from placeholders
+  const [files, setFiles] = useState<PackFileInfo[] | null>(() => seenPacks(key)?.files ?? null);
   const [refreshing, setRefreshing] = useState(false);
   // Project ids installed while this tab is open (the folder only knows file names)
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
@@ -68,12 +73,15 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
   const folder = folderOf(instance, kind, world);
   const KindIcon = kindIcon[kind];
   // Names, pictures and descriptions, filled in once they arrive
-  const [meta, setMeta] = useState<Map<string, PackMeta>>(new Map());
+  const [meta, setMeta] = useState<Map<string, PackMeta>>(() => seenPacks(key)?.meta ?? new Map());
   const fileKey = files?.map((f) => f.fileName).join("|") ?? "";
+  useEffect(() => {
+    if (files) rememberPackFiles(key, files);
+  }, [files, key]);
   useEffect(() => {
     if (!fileKey) return;
     let live = true;
-    packsMeta(instance.id, kind, world).then((m) => live && setMeta(m));
+    packsMeta(instance.id, kind, world, fileKey.split("|")).then((m) => live && setMeta(m));
     return () => {
       live = false;
     };
@@ -95,7 +103,9 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
   );
 
   useEffect(() => {
-    setFiles(null);
+    const seen = seenPacks(packsKey(instance.id, kind, world));
+    setFiles(seen?.files ?? null);
+    setMeta(seen?.meta ?? new Map());
     setUpdates(null);
     refresh(true);
   }, [refresh]);
