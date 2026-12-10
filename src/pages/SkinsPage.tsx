@@ -306,16 +306,19 @@ function SkinCard({ doc, selected, onSelect, onEdit }: { doc: SkinDoc; selected:
       aria-pressed={selected}
       title="Double-click to edit"
       className={cn(
-        "group overflow-hidden rounded-xl border bg-card text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group relative overflow-hidden rounded-xl border bg-card text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring",
         selected ? "border-primary ring-2 ring-primary/40" : "hover:border-foreground/30",
       )}
     >
-      <div className="grid h-36 place-items-center bg-[radial-gradient(circle_at_50%_30%,rgb(255_255_255/6%),transparent_70%)]">
-        <img src={thumb} alt="" className="h-28 [image-rendering:pixelated]" style={{ aspectRatio: "1 / 2" }} />
+      <div className="grid h-48 place-items-end justify-center bg-[radial-gradient(circle_at_50%_55%,rgb(255_255_255/6%),transparent_70%)] pb-3">
+        <img src={thumb} alt="" className="h-32 [image-rendering:pixelated]" style={{ aspectRatio: "1 / 2" }} />
       </div>
-      <div className="border-t px-3 py-2">
-        <div className="truncate text-sm font-medium">{doc.name || "Untitled"}</div>
-        <div className="text-xs text-muted-foreground">{doc.model === "slim" ? "Slim" : "Classic"}</div>
+      {/* Name floats over the top of the picture */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 bg-gradient-to-b from-black/55 to-transparent px-3 pt-2.5 pb-6">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-white drop-shadow">{doc.name || "Untitled"}</span>
+        <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white/85 backdrop-blur-sm">
+          {doc.model === "slim" ? "Slim" : "Classic"}
+        </span>
       </div>
     </button>
   );
