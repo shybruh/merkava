@@ -5,6 +5,7 @@ import { AboutSettings } from "@/components/settings/AboutSettings";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
 import { GameplaySettings } from "@/components/settings/GameplaySettings";
 import { JavaManager } from "@/components/settings/JavaManager";
+import { MySettingsCard } from "@/components/settings/MySettingsCard";
 import { StorageSettings } from "@/components/settings/StorageSettings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -36,6 +37,7 @@ export function SettingsPage() {
           </TabsContent>
           <TabsContent value="game" className="space-y-4">
             <GameplaySettings />
+            <MySettingsCard />
             <Card>
               <CardHeader>
                 <CardTitle>Memory & JVM arguments</CardTitle>

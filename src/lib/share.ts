@@ -24,10 +24,14 @@ export interface ExportResult {
 }
 
 export interface ModProblem {
-  kind: "duplicate" | "loader" | "missing";
+  /** "minecraft": made for another Minecraft version; "version": a dependency is too old or new;
+   *  "conflict": two mods that say they can't run together */
+  kind: "duplicate" | "loader" | "missing" | "minecraft" | "version" | "conflict";
   message: string;
-  /** Jars in mods/ it's about */
+  /** Jars in mods/ it's about; the one to change comes first */
   files: string[];
+  /** For "missing": the mod id to install */
+  install?: string;
 }
 
 /** Copies the instance folder (worlds optional) into a new instance */

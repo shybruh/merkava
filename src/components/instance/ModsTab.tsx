@@ -8,6 +8,7 @@ import { ProjectIcon } from "@/components/ProjectIcon";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
 import { ModVersionDialog } from "@/components/instance/ModVersionDialog";
 import { PerformanceDialog } from "@/components/instance/PerformanceDialog";
+import { UndoUpdateBanner, useUndoInfo } from "@/components/instance/UndoUpdateBanner";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { LoaderVersionField, useLoaderVersion } from "@/components/instances/LoaderVersionField";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +48,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   // The backend owns the mod list on disk; show what it returns
   const { patch } = store;
   const setMods = useCallback((mods: InstalledMod[]) => patch(instance.id, (i) => ({ ...i, mods })), [patch, instance.id]);
+  const undo = useUndoInfo(instance);
   const [refreshing, setRefreshing] = useState(false);
   const canRefresh = onDisk && supportsMods && !instance.installing;
   // null until checked
@@ -224,6 +226,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
           </Button>
         </div>
       )}
+      {onDisk && <UndoUpdateBanner instance={instance} info={undo} locked={locked} onMods={setMods} />}
       {instance.modpack && (
         <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
           <span className="flex-1">

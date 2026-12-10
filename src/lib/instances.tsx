@@ -17,6 +17,8 @@ interface InstancesContextValue {
   add: (instance: Instance) => void;
   /** Change an instance and save it. Saving errors are shown as a toast. */
   save: (id: string, change: (instance: Instance) => Instance) => Promise<void>;
+  /** Move the instance's folder into `parent` (it keeps its folder name). Throws on failure. */
+  move: (id: string, parent: string) => Promise<Instance>;
   /** Re-read an instance from disk (its settings changed outside the app) */
   reload: (id: string) => Promise<void>;
   /** Change UI-only state (install progress) without saving */
@@ -135,6 +137,20 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
     [onDisk, updateOne],
   );
 
+  const move = useCallback(
+    async (id: string, parent: string) => {
+      const current = latest.current.find((i) => i.id === id);
+      if (!current) throw new Error("This instance isn't in Merkava anymore");
+      const folder = current.path.split(/[\\/]/).filter(Boolean).pop() ?? "instance";
+      const moved = onDisk
+        ? await invoke<Instance>("instance_move", { id, parent })
+        : { ...current, path: `${parent.replace(/[\\/]+$/, "")}\\${folder}` };
+      updateOne(id, (i) => ({ ...i, path: moved.path }));
+      return moved;
+    },
+    [onDisk, updateOne],
+  );
+
   const reload = useCallback(
     async (id: string) => {
       if (!onDisk) return;
@@ -145,8 +161,8 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ instances, loaded, create, add, save, reload, patch: updateOne, remove, backup, restore, deleteBackup }),
-    [instances, loaded, create, add, save, reload, updateOne, remove, backup, restore, deleteBackup],
+    () => ({ instances, loaded, create, add, save, move, reload, patch: updateOne, remove, backup, restore, deleteBackup }),
+    [instances, loaded, create, add, save, move, reload, updateOne, remove, backup, restore, deleteBackup],
   );
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>;
 }

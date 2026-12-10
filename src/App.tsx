@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -7,6 +7,7 @@ import { FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Backdrop } from "@/components/layout/Backdrop";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { CrashDoctorDialog } from "@/components/instance/CrashDoctorDialog";
 import { ModProblemsDialog } from "@/components/instance/ModProblemsDialog";
 import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
@@ -42,8 +43,10 @@ import { InstancePage } from "@/pages/InstancePage";
 import { InstancesPage } from "@/pages/InstancesPage";
 import { ModpacksPage } from "@/pages/ModpacksPage";
 import { SettingsPage } from "@/pages/SettingsPage";
-import { SkinsPage } from "@/pages/SkinsPage";
 import type { Instance, Page } from "@/types";
+
+// The 3D skin viewer (three.js) is most of the app's code, so it loads the first time Skins opens
+const SkinsPage = lazy(() => import("@/pages/SkinsPage").then((m) => ({ default: m.SkinsPage })));
 
 export default function App() {
   const [page, setPage] = useState<Page>("instances");
@@ -76,6 +79,8 @@ export default function App() {
   const [importFolder, setImportFolder] = useState<string | null>(null);
   const dropRef = useRef<(paths: string[]) => void>(() => {});
   /** Mod problems found before a launch, waiting for "Play anyway" */
+  /** Instance whose crash the crash doctor is looking at */
+  const [crashed, setCrashed] = useState<string | null>(null);
   const [modWarning, setModWarning] = useState<{ instance: Instance; world?: string; problems: ModProblem[] } | null>(null);
 
   useEffect(() => {
@@ -109,8 +114,9 @@ export default function App() {
       } else {
         const hint = crashHint(log);
         toast.error(`${name} crashed${code !== null ? ` (exit code ${code})` : ""}`, {
-          description: [hint, ...log.slice(hint ? -4 : -6)].filter(Boolean).join("\n") || undefined,
-          duration: 15000,
+          description: [hint, ...log.slice(hint ? -2 : -3)].filter(Boolean).join("\n") || undefined,
+          duration: 30000,
+          action: { label: "Why?", onClick: () => setCrashed(id) },
           classNames: {
             description: "whitespace-pre-line break-all font-mono text-[11px]",
           },
@@ -498,7 +504,9 @@ export default function App() {
       ) : page === "skins" ? (
         // Fills the window: the editor needs all of it
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-[20px]">
-          <SkinsPage account={activeAccount} />
+          <Suspense fallback={null}>
+            <SkinsPage account={activeAccount} />
+          </Suspense>
         </main>
       ) : (
         <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
@@ -558,8 +566,9 @@ export default function App() {
           </div>
         </div>
       )}
+      <CrashDoctorDialog instanceId={crashed} onClose={() => setCrashed(null)} />
       <ModProblemsDialog
-        name={modWarning?.instance.name ?? null}
+        instance={modWarning?.instance ?? null}
         problems={modWarning?.problems ?? []}
         onClose={() => setModWarning(null)}
         onPlayAnyway={() => modWarning && launchInstance(modWarning.instance, modWarning.world, true)}

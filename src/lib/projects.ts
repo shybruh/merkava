@@ -1,6 +1,7 @@
 // Mod and modpack search + installs, from Modrinth (src-tauri/src/modrinth.rs) or CurseForge
 // (src-tauri/src/curseforge.rs). In the browser preview there's no backend, so searches use mock data.
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { DiskCache, onCacheClear } from "@/lib/disk-cache";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { mockModpacks, mockMods, mockPackVersions } from "@/lib/mock-data";
 import type { InstalledMod, Instance, ModLoader, ModSource, Project, ProjectVersion } from "@/types";
@@ -142,15 +143,29 @@ export interface ProjectDetails {
 }
 
 const detailsCache = new Map<string, Promise<ProjectDetails>>();
+/** Project pages seen recently, kept on disk so they open at once after a restart too */
+const savedDetails = new DiskCache<ProjectDetails>("projects", { max: 150, maxAgeMs: 6 * 60 * 60_000 });
 
-/** Cached for the session, so reopening a mod is instant */
+onCacheClear(() => {
+  detailsCache.clear();
+  categoryCache.clear();
+  metaCache.clear();
+});
+
+/** Cached, so reopening a mod or modpack is instant */
 export function projectDetails(source: ModSource, id: string): Promise<ProjectDetails> {
   const key = `${source}:${id}`;
   let details = detailsCache.get(key);
   if (!details) {
-    details = isTauri()
-      ? invoke<ProjectDetails>(source === "curseforge" ? "curseforge_project" : "modrinth_project", { projectId: id })
-      : previewDelay().then(() => mockDetails(source, id));
+    details = savedDetails.ready.then(async () => {
+      const saved = savedDetails.get(key);
+      if (saved) return saved.value;
+      const fresh = isTauri()
+        ? await invoke<ProjectDetails>(source === "curseforge" ? "curseforge_project" : "modrinth_project", { projectId: id })
+        : await previewDelay().then(() => mockDetails(source, id));
+      savedDetails.set(key, fresh);
+      return fresh;
+    });
     details.catch(() => detailsCache.delete(key));
     detailsCache.set(key, details);
   }
@@ -239,6 +254,28 @@ export async function setModVersion(instance: Instance, mod: InstalledMod, versi
   }
   return invoke<InstalledMod[]>("mod_set_version", { id: instance.id, modId: mod.id, versionId: version.id });
 }
+
+/** One mod an update changed, which Undo would put back */
+export interface UndoSwap {
+  modId: string;
+  title: string;
+  oldVersion: string;
+  newVersion: string;
+}
+
+/** The last mod update or version change, which can be taken back */
+export interface UndoInfo {
+  createdAtMs: number;
+  /** "Updated 5 mods", "Changed Sodium to 0.6.1" */
+  label: string;
+  swapped: UndoSwap[];
+}
+
+export const undoInfo = (instanceId: string) =>
+  isTauri() ? invoke<UndoInfo | null>("mods_undo_info", { id: instanceId }) : Promise.resolve(null);
+
+/** Put the mods and config back as they were before the last update. Returns the new mod list. */
+export const undoUpdate = (instanceId: string) => invoke<InstalledMod[]>("mods_undo", { id: instanceId });
 
 /** Re-reads mods/ so jars added or deleted by hand show up. */
 export const refreshMods = (instanceId: string) => invoke<InstalledMod[]>("mods_refresh", { id: instanceId });

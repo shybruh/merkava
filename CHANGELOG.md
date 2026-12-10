@@ -15,6 +15,21 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [Unreleased]
+
+### Added
+- **Crash doctor.** When a game or server crashes, press **Why?** on the crash message (or **Why did it crash?** in the Log tab). Merkava reads the crash report and log and says in plain words what went wrong and which mod is most likely the cause, then offers the fix: undo the last update, pick another version of the mod, turn it off, install a missing mod, give it more or less memory, or switch Java to Auto. It understands Fabric, Quilt, Forge and NeoForge errors, and mods updated recently count as more likely causes.
+- **Undo update.** Updating mods, or switching one to another version, keeps the old files and the config folder first. If something breaks, **Undo** in the Mods tab puts them back. Mods you added since stay.
+- **Conflict check before launch.** Before starting, Merkava now also checks each mod's version requirements: a mod made for another Minecraft version, a dependency that's too old or too new ("Iris needs Sodium 0.6.0 or newer, but 0.5.8 is installed"), and mods that say they can't run together. It already caught duplicates, wrong-loader mods and missing dependencies. Each problem has its fix next to it (another version, turn a mod off, install what's missing), and Merkava checks again after each fix.
+- **My settings.** Save your keybinds (mods' too), video, sound, language, chat settings and server list from one instance in Settings → Game, and every new instance starts with them, including modpacks. Choose which parts to bring. An instance's Settings tab can also copy them in later (**Use my settings**) or save its own as yours. Servers already in an instance's list are kept, and keybinds and language only go between instances on the same side of Minecraft 1.13, which changed how they're stored.
+- **Move an instance's folder.** Settings → General shows where an instance or server lives, with buttons to open it or move the whole folder somewhere else (another drive works too). It has to be stopped first.
+
+### Changed
+- **Skin cards** show the name and arm type over the top of the picture instead of in a bar underneath.
+- **Faster browsing.** Modpack and mod results and project pages you've seen are saved, so they show straight away, even after restarting Merkava. Results older than 10 minutes still show at once and refresh quietly in the background. Settings → Storage shows how much is saved and has a **Clear cache** button.
+- **Faster startup.** The Skins page's 3D viewer loads the first time you open Skins instead of when Merkava starts.
+- **The Servers tab** on the Instances page no longer shows a count, like All and Games.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

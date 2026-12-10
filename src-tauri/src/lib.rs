@@ -1,10 +1,13 @@
 mod accounts;
 mod app_update;
 mod backups;
+mod cache;
+mod crash;
 mod curseforge;
 mod drop;
 mod elyby;
 mod microsoft;
+mod my_settings;
 mod forge;
 mod imports;
 mod instances;
@@ -17,6 +20,7 @@ mod perf;
 mod settings;
 mod share;
 mod skins;
+mod snapshot;
 mod updates;
 mod worlds;
 
@@ -67,7 +71,20 @@ pub fn run() {
             settings::settings_set_game,
             share::instance_export,
             share::mods_check,
+            my_settings::my_settings_info,
+            my_settings::my_settings_save,
+            my_settings::my_settings_set,
+            my_settings::my_settings_apply,
+            my_settings::my_settings_clear,
             instances::instance_duplicate,
+            instances::instance_move,
+            cache::cache_load,
+            cache::cache_save,
+            cache::cache_size,
+            cache::cache_clear,
+            snapshot::mods_undo_info,
+            snapshot::mods_undo,
+            crash::crash_diagnose,
             instances::instance_import,
             imports::import_scan,
             imports::import_scan_folder,

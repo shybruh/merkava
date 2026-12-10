@@ -27,7 +27,7 @@ const RUNTIME_FIELDS: [&str; 4] = ["path", "backups", "installing", "icon"];
 const ICON_FILE: &str = "merkava-icon.png";
 const SERVER_ICON_FILE: &str = "server-icon.png";
 /// Fields only the backend changes once an instance exists (see `crate::modrinth`)
-const BACKEND_FIELDS: [&str; 2] = ["mods", "playTimeMs"];
+const BACKEND_FIELDS: [&str; 3] = ["mods", "playTimeMs", crate::my_settings::PENDING];
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -554,6 +554,10 @@ pub fn instance_create(
     if registry.instances.iter().any(|e| e.path == dir) {
         return Err("Another instance already uses this folder".into());
     }
+    // Gets "my settings" when it first starts (by then a modpack's own options are in place)
+    if instance.kind == Kind::Client {
+        instance.rest.insert(crate::my_settings::PENDING.into(), true.into());
+    }
     create_on_disk(&dir, &instance)?;
     registry.instances.push(RegistryEntry { id: instance.id.clone(), path: dir.clone() });
     write_registry(&data, &registry)?;
@@ -573,6 +577,10 @@ pub fn instance_update(app: AppHandle, mut instance: InstanceMeta) -> Result<Ins
     }
     if current.kind != instance.kind {
         return Err("An instance can't switch between game and server".into());
+    }
+    // Mods kept for "Undo update" were built for the old Minecraft version or loader
+    if ["mcVersion", "loader"].iter().any(|k| current.rest.get(*k) != instance.rest.get(*k)) {
+        let _ = std::fs::remove_dir_all(crate::snapshot::dir_for(&app, &instance.id)?);
     }
     // The mod list follows the files in mods/, which only the mod commands change
     for owned in BACKEND_FIELDS {
@@ -612,6 +620,7 @@ pub async fn instance_delete(
         return Ok(());
     }
     let backups_dir = backups::dir_for(&app, &id)?;
+    let _ = std::fs::remove_dir_all(crate::snapshot::dir_for(&app, &id)?); // the undo point, if any
     tauri::async_runtime::spawn_blocking(move || {
         if dir.exists() {
             if !is_instance_folder(&dir, &id) {
@@ -626,6 +635,73 @@ pub async fn instance_delete(
     })
     .await
     .map_err(err)?
+}
+
+/// Where an instance ends up when moved into `parent`: a folder named like the current one
+/// (or `-2`, `-3` … if that's taken). Refuses the folder it's already in, or one inside itself.
+fn move_target(from: &Path, parent: &Path) -> Result<PathBuf, String> {
+    if !parent.is_absolute() {
+        return Err("Please choose an absolute folder path".into());
+    }
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (src, dst_parent) = (canon(from), canon(parent));
+    if dst_parent.starts_with(&src) {
+        return Err("Pick a folder outside the instance's own folder".into());
+    }
+    if src.parent() == Some(dst_parent.as_path()) {
+        return Err("The instance is already in that folder".into());
+    }
+    let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "instance".into());
+    Ok(free_folder(parent, &name))
+}
+
+/// Move the folder: a rename when it's on the same drive, otherwise copy and then delete the old
+/// one. A failed copy is cleaned up and the original left as it was.
+fn move_folder(from: &Path, to: &Path) -> Result<(), String> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Can't create {}: {e}", parent.display()))?;
+    }
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    if let Err(e) = copy_tree(from, to, &[]) {
+        let _ = std::fs::remove_dir_all(to);
+        return Err(e);
+    }
+    // The copy is complete, so a leftover old folder is only wasted space, not lost data
+    if let Err(e) = std::fs::remove_dir_all(from) {
+        eprintln!("[instances] moved, but couldn't delete {}: {e}", from.display());
+    }
+    Ok(())
+}
+
+/// Move an instance's whole folder into `parent`. It mustn't be running.
+#[tauri::command]
+pub async fn instance_move(
+    app: AppHandle,
+    store: State<'_, InstanceStore>,
+    launch: State<'_, crate::launch::LaunchState>,
+    id: String,
+    parent: String,
+) -> Result<InstanceView, String> {
+    if crate::launch::is_busy(&launch, &id) {
+        return Err("Stop the instance before moving it".into());
+    }
+    let from = instance_path(&app, &id)?;
+    if !is_instance_folder(&from, &id) {
+        return Err(format!("{} doesn't look like this instance's folder", from.display()));
+    }
+    let to = move_target(&from, Path::new(&parent))?;
+    let (src, dst) = (from.clone(), to.clone());
+    tauri::async_runtime::spawn_blocking(move || move_folder(&src, &dst)).await.map_err(err)??;
+
+    let _guard = store.lock.lock().map_err(err)?;
+    let data = settings::data_dir(&app)?;
+    let mut registry = read_registry(&data)?;
+    let entry = registry.instances.iter_mut().find(|e| e.id == id).ok_or("This instance isn't in Merkava anymore")?;
+    entry.path = to.clone();
+    write_registry(&data, &registry)?;
+    view(&app, read_meta(&to)?, &to)
 }
 
 /// Game folders other launchers' instances were imported from (`importedFrom`)
@@ -843,6 +919,29 @@ mod tests {
         assert!(!dir.join("to/logs").exists());
         std::fs::create_dir_all(dir.join("taken")).unwrap();
         assert_eq!(free_folder(&dir, "taken"), dir.join("taken-2"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn moving_an_instance_folder() {
+        let dir = temp("move");
+        let inst = dir.join("a/survival");
+        std::fs::create_dir_all(inst.join("saves/w")).unwrap();
+        std::fs::write(inst.join("saves/w/level.dat"), "x").unwrap();
+        std::fs::create_dir_all(dir.join("b/survival")).unwrap();
+
+        assert!(move_target(&inst, &dir.join("a")).is_err(), "already there");
+        assert!(move_target(&inst, &inst.join("saves")).is_err(), "inside itself");
+        assert!(move_target(&inst, Path::new("relative")).is_err());
+        let to = move_target(&inst, &dir.join("b")).unwrap();
+        assert_eq!(to, dir.join("b/survival-2"), "doesn't overwrite a folder that's there");
+
+        move_folder(&inst, &to).unwrap();
+        assert!(to.join("saves/w/level.dat").is_file());
+        assert!(!inst.exists());
+        // Into a folder that doesn't exist yet
+        move_folder(&to, &dir.join("c/new/survival")).unwrap();
+        assert!(dir.join("c/new/survival/saves/w/level.dat").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

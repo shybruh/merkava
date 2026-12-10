@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { ArrowDown, Copy, CornerDownLeft, Eraser } from "lucide-react";
+import { ArrowDown, Copy, CornerDownLeft, Eraser, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
+import { CrashDoctorDialog } from "@/components/instance/CrashDoctorDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { instanceLog, onInstanceLog, serverCommand } from "@/lib/launch";
@@ -21,6 +22,7 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
   const [lines, setLines] = useState<string[]>([]);
   const [command, setCommand] = useState("");
   const [following, setFollowing] = useState(true);
+  const [doctor, setDoctor] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const wasRunning = useRef(running);
 
@@ -66,11 +68,16 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
 
   return (
     <div className="space-y-2">
+      <CrashDoctorDialog instanceId={doctor ? instance.id : null} onClose={() => setDoctor(false)} />
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className={cn("size-2 rounded-full", running ? "bg-emerald-400" : "bg-muted-foreground/40")} />
         {running ? "Running" : "Stopped"}
         {lines.length > 0 && <span className="tabular-nums">· {lines.length} lines</span>}
         <div className="ml-auto flex gap-1">
+          <Button variant="ghost" size="xs" disabled={running} onClick={() => setDoctor(true)} title="Read the last crash report and suggest fixes">
+            <Stethoscope className="size-3.5" />
+            Why did it crash?
+          </Button>
           <Button
             variant="ghost"
             size="xs"

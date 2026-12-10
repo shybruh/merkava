@@ -342,6 +342,8 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
 }
 
 async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Option<LaunchAccount>, world: Option<String>) -> Result<(), String> {
+    // A new game instance gets the player's saved settings the first time it starts
+    crate::my_settings::apply_if_pending(app, id);
     let dir = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&dir)?;
     let mc_version = text_field(&meta, "mcVersion").ok_or("This instance has no Minecraft version")?.to_string();
@@ -622,6 +624,17 @@ pub fn server_command(state: State<'_, LaunchState>, id: String, command: String
 pub fn instance_log(state: State<'_, LaunchState>, id: String) -> Vec<String> {
     let logs = state.logs.lock().unwrap();
     logs.get(&id).map(|l| l.lock().unwrap().iter().cloned().collect()).unwrap_or_default()
+}
+
+/// Output of the instance's latest run (what the console shows)
+pub fn last_log(state: &LaunchState, id: &str) -> Vec<String> {
+    let logs = state.logs.lock().unwrap();
+    logs.get(id).map(|l| l.lock().unwrap().iter().cloned().collect()).unwrap_or_default()
+}
+
+/// Running, or between "Play" and the process starting
+pub fn is_busy(state: &LaunchState, id: &str) -> bool {
+    state.running.lock().unwrap().contains_key(id) || state.starting.lock().unwrap().contains(id)
 }
 
 /// Ids of instances whose process is running right now.

@@ -2194,6 +2194,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "md-5",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

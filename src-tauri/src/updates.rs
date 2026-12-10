@@ -20,6 +20,7 @@ use crate::minecraft::{self, Download};
 use crate::modrinth::{self as mr, err, InstalledPack, ModEntry};
 use crate::packs::{self, PackEntry, PackKind};
 use crate::settings;
+use crate::snapshot;
 
 /// A newer file for something installed
 #[derive(Clone, Debug)]
@@ -180,14 +181,27 @@ fn apply_mod_update(entry: &mut ModEntry, c: &Candidate) {
     }
 }
 
-/// Download `c` and put it in place of the mod `old`, keeping it on or off as it was.
-async fn swap_in_mod(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, old: &ModEntry, c: &Candidate) -> Result<(), String> {
+/// Download `c` and put it in place of the mod `old`, keeping it on or off as it was. The old jar
+/// is kept in the undo snapshot `snap` first.
+async fn swap_in_mod(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, old: &ModEntry, c: &Candidate, snap: &Path) -> Result<(), String> {
     let download = Download { url: c.url.clone(), path: dir.join("mods").join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
     minecraft::download_one(client, &download).await?;
     instances::modify_meta(app, id, |meta, dir| {
         let mut mods = mr::mods_of(meta);
         let entry = mods.iter_mut().find(|m| m.id == old.id).ok_or("That mod was removed")?;
         if let Some(old_name) = entry.file_name.clone().filter(|n| mr::file_name_ok(n)) {
+            if old_name != c.file_name {
+                let on_disk = if entry.enabled { old_name.clone() } else { format!("{old_name}.disabled") };
+                let swap = snapshot::Swapped {
+                    mod_id: old.id.clone(),
+                    title: c.title.clone().filter(|_| old.source == "local").unwrap_or_else(|| old.title.clone()),
+                    old_file: on_disk,
+                    new_file: c.file_name.clone(),
+                    old_version: old.version.clone(),
+                    new_version: c.version.clone(),
+                };
+                snapshot::keep_old_file(snap, &dir.join("mods"), swap)?;
+            }
             swap_files(&dir.join("mods"), &old_name, &c.file_name, entry.enabled)?;
         }
         apply_mod_update(entry, c);
@@ -215,7 +229,15 @@ pub async fn mod_set_version(app: AppHandle, state: State<'_, JavaState>, id: St
         if c.project_id != old.id {
             return Err("That version belongs to a different mod".into());
         }
-        swap_in_mod(&app, client, &id, &dir, &old, &c).await?;
+        let snap = snapshot::dir_for(&app, &id)?;
+        let mods = mr::mods_of(&meta);
+        let label = format!("Changed {} to {}", old.title, c.version);
+        let d = dir.clone();
+        let s = snap.clone();
+        tauri::async_runtime::spawn_blocking(move || snapshot::begin(&s, &d, &label, mods)).await.map_err(err)??;
+        let result = swap_in_mod(&app, client, &id, &dir, &old, &c, &snap).await;
+        snapshot::finish(&snap);
+        result?;
     }
     Ok(mr::mods_of(&instances::read_meta(&dir)?))
 }
@@ -229,12 +251,20 @@ pub async fn mods_update(app: AppHandle, state: State<'_, JavaState>, id: String
     let only: HashSet<String> = mod_ids.into_iter().collect();
     let (found, _) = find_mod_updates(client, &dir, &meta, Some(&only)).await?;
     let (mut updated, mut failed) = (Vec::new(), Vec::new());
+    // Keep what's about to change, so the update can be undone
+    let snap = snapshot::dir_for(&app, &id)?;
+    if !found.is_empty() {
+        let label = if found.len() == 1 { format!("Updated {}", found[0].0.title) } else { format!("Updated {} mods", found.len()) };
+        let (d, s, mods) = (dir.clone(), snap.clone(), mr::mods_of(&meta));
+        tauri::async_runtime::spawn_blocking(move || snapshot::begin(&s, &d, &label, mods)).await.map_err(err)??;
+    }
     for (old, c) in found {
-        match swap_in_mod(&app, client, &id, &dir, &old, &c).await {
+        match swap_in_mod(&app, client, &id, &dir, &old, &c, &snap).await {
             Ok(()) => updated.push(c.title.clone().filter(|_| old.source == "local").unwrap_or(old.title)),
             Err(e) => failed.push(format!("{}: {e}", old.title)),
         }
     }
+    snapshot::finish(&snap);
     Ok(UpdateResult { items: mr::mods_of(&instances::read_meta(&dir)?), updated, failed })
 }
 
@@ -478,6 +508,8 @@ pub async fn modpack_update(app: AppHandle, state: State<'_, JavaState>, id: Str
 
     mr::emit(&app, &id, "Backing up…", 0.0);
     let backed_up = backups::backup_create(app.clone(), id.clone(), backups::Scope::Full, false).await?.is_some();
+    // A pack update replaces the mods wholesale; undoing an earlier mod update on top would mix versions
+    let _ = std::fs::remove_dir_all(snapshot::dir_for(&app, &id)?);
 
     let before = file_names(&dir.join("mods"));
     let cache = settings::data_dir(&app)?.join("cache");
