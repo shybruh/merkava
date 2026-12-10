@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useInstances } from "@/lib/instances";
-import { PART_INFO, clearMySettings, saveMySettings, setMySettings, useMySettings, type MyPart } from "@/lib/my-settings";
+import { PART_INFO, clearMySettings, modTitles, saveMySettings, setMySettings, useMySettings, type MyPart } from "@/lib/my-settings";
 
 const when = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
@@ -73,7 +73,9 @@ export function MySettingsCard() {
                     />
                     <div className="min-w-0">
                       <Label htmlFor={id}>{PART_INFO[part].label}</Label>
-                      <p className="text-xs text-muted-foreground">{PART_INFO[part].hint}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {part === "mods" ? `${modTitles(mine)}. Only copied into instances that have the mod.` : PART_INFO[part].hint}
+                      </p>
                     </div>
                   </div>
                 );

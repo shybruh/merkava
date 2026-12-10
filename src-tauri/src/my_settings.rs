@@ -1,9 +1,11 @@
-//! "My settings": keybinds, video, sound, language, chat and the server list, saved once from an
-//! instance and copied into new ones the first time they start.
+//! "My settings": keybinds, video, sound, language, chat, some mods' settings and the server list,
+//! saved once from an instance and copied into new ones the first time they start.
 //!
 //! Kept in `<data>/my-settings/`: `info.json`, `options.txt` (only the lines of the parts below,
-//! plus Minecraft's `version:` line) and `servers.dat`.
+//! plus Minecraft's `version:` line), `servers.dat`, and `mods/` (mods' settings files, at the same
+//! paths as in an instance).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +22,36 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 /// Every part, in the order they're shown
-pub const PARTS: [&str; 6] = ["controls", "video", "sound", "language", "chat", "servers"];
+pub const PARTS: [&str; 7] = ["controls", "video", "sound", "language", "chat", "mods", "servers"];
+
+/// Settings files of popular mods that keep them in one known place: (mod id, name, file)
+const MOD_FILES: [(&str, &str, &str); 10] = [
+    ("sodium", "Sodium", "config/sodium-options.json"),
+    ("sodium-extra", "Sodium Extra", "config/sodium-extra-options.json"),
+    ("embeddium", "Embeddium", "config/embeddium-options.json"),
+    ("iris", "Iris", "config/iris.properties"),
+    ("oculus", "Oculus", "config/oculus.properties"),
+    ("distanthorizons", "Distant Horizons", "config/DistantHorizons.toml"),
+    ("modmenu", "Mod Menu", "config/modmenu.json"),
+    ("entityculling", "Entity Culling", "config/entityculling.json"),
+    ("dynamic_fps", "Dynamic FPS", "config/dynamic_fps.json"),
+    ("zoomify", "Zoomify", "config/zoomify.json"),
+];
+
+/// Shader loaders: their settings name the shader pack in use
+const SHADER_LOADERS: [&str; 2] = ["iris", "oculus"];
+
+/// One saved mod settings file
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedModFile {
+    mod_id: String,
+    title: String,
+    /// Where it lives in an instance, like `config/sodium-options.json`
+    path: String,
+    /// The mod's version it was saved from
+    version: Option<String>,
+}
 
 /// The meta field new game instances get until their first launch
 pub const PENDING: &str = "mySettingsPending";
@@ -39,6 +70,9 @@ pub struct MySettings {
     parts: Vec<String>,
     /// Copy into new game instances automatically
     auto: bool,
+    /// Mods' settings files saved (the "mods" part)
+    #[serde(default)]
+    mods: Vec<SavedModFile>,
 }
 
 fn now_ms() -> u64 {
@@ -217,6 +251,128 @@ fn write_info(store: &Path, info: &MySettings) -> Result<(), String> {
     write_atomic(&store.join("info.json"), &serde_json::to_vec_pretty(info).map_err(err)?)
 }
 
+/// Enabled mods in an instance's mods/ folder: id → version
+fn installed_mods(instance: &Path) -> HashMap<String, Option<String>> {
+    let mut out = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(instance.join("mods")) else { return out };
+    for e in entries.flatten() {
+        if !e.file_name().to_string_lossy().ends_with(".jar") {
+            continue;
+        }
+        let Ok(f) = std::fs::File::open(e.path()) else { continue };
+        let info = crate::share::read_jar(std::io::BufReader::new(f), 0);
+        for (id, _) in &info.mods {
+            out.insert(id.clone(), info.versions.get(id).cloned());
+        }
+    }
+    out
+}
+
+/// Close enough that the settings file reads the same: same major version, or the same 0.x
+/// (Sodium 0.5 and 0.6 store some options differently). Unknown versions are given the benefit.
+fn compatible(a: Option<&str>, b: Option<&str>) -> bool {
+    use crate::share::version_core;
+    let (Some(a), Some(b)) = (a.and_then(version_core), b.and_then(version_core)) else { return true };
+    let key = |v: &[u64]| if v[0] == 0 { (0, v.get(1).copied().unwrap_or(0)) } else { (v[0], 0) };
+    key(&a) == key(&b)
+}
+
+/// `key=value` lines of a .properties file
+fn properties(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
+        .collect()
+}
+
+fn set_property(text: &str, key: &str, value: Option<&str>) -> String {
+    let mut lines: Vec<String> = text.lines().filter(|l| l.split_once('=').is_none_or(|(k, _)| k.trim() != key)).map(String::from).collect();
+    if let Some(v) = value {
+        lines.push(format!("{key}={v}"));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Keep the instance's mods' settings files in `store/mods`
+fn save_mod_files(store: &Path, instance: &Path) -> Result<Vec<SavedModFile>, String> {
+    let target = store.join("mods");
+    let _ = std::fs::remove_dir_all(&target);
+    let installed = installed_mods(instance);
+    let mut saved = Vec::new();
+    let mut keep = |mod_id: &str, title: &str, rel: &str| -> Result<(), String> {
+        let bytes = std::fs::read(instance.join(rel)).map_err(err)?;
+        let out = target.join(rel);
+        std::fs::create_dir_all(out.parent().unwrap()).map_err(err)?;
+        write_atomic(&out, &bytes)?;
+        let version = installed.get(mod_id).cloned().flatten();
+        saved.push(SavedModFile { mod_id: mod_id.into(), title: title.into(), path: rel.into(), version });
+        Ok(())
+    };
+    for (mod_id, title, rel) in MOD_FILES {
+        if !installed.contains_key(mod_id) || !instance.join(rel).is_file() {
+            continue;
+        }
+        keep(mod_id, title, rel)?;
+        // The shader pack's own settings (Iris writes them next to the pack)
+        if SHADER_LOADERS.contains(&mod_id) {
+            let props = properties(&std::fs::read_to_string(instance.join(rel)).unwrap_or_default());
+            let pack = props.iter().find(|(k, _)| k == "shaderPack").map(|(_, v)| v.clone()).unwrap_or_default();
+            let txt = format!("shaderpacks/{pack}.txt");
+            if !pack.is_empty() && !pack.contains(['/', '\\']) && instance.join(&txt).is_file() {
+                keep(mod_id, title, &txt)?;
+            }
+        }
+    }
+    Ok(saved)
+}
+
+/// Copy saved mods' settings into an instance, for the mods it has. Returns whether any were copied.
+fn apply_mod_files(store: &Path, files: &[SavedModFile], instance: &Path) -> Result<bool, String> {
+    let installed = installed_mods(instance);
+    let mut copied = false;
+    for f in files {
+        let Some(have) = installed.get(&f.mod_id) else { continue };
+        if !compatible(f.version.as_deref(), have.as_deref()) {
+            continue;
+        }
+        let Ok(mine) = std::fs::read(store.join("mods").join(&f.path)) else { continue };
+        let out = instance.join(&f.path);
+        if let Some(pack_txt) = f.path.strip_prefix("shaderpacks/") {
+            // A shader's settings only matter with that shader there
+            let pack = pack_txt.trim_end_matches(".txt");
+            if !instance.join("shaderpacks").join(pack).exists() {
+                continue;
+            }
+        }
+        let bytes = if SHADER_LOADERS.contains(&f.mod_id.as_str()) && f.path.ends_with(".properties") {
+            shader_settings(&String::from_utf8_lossy(&mine), std::fs::read_to_string(&out).ok().as_deref(), instance).into_bytes()
+        } else {
+            mine
+        };
+        std::fs::create_dir_all(out.parent().unwrap()).map_err(err)?;
+        write_atomic(&out, &bytes)?;
+        copied = true;
+    }
+    Ok(copied)
+}
+
+/// Iris/Oculus settings with the shader choice fixed up: when the saved shader pack isn't in this
+/// instance, its own choice stays (or shaders start off), so Iris doesn't look for a missing pack.
+fn shader_settings(mine: &str, theirs: Option<&str>, instance: &Path) -> String {
+    let get = |text: &str, key: &str| properties(text).into_iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    let pack = get(mine, "shaderPack").unwrap_or_default();
+    if pack.is_empty() || instance.join("shaderpacks").join(&pack).exists() {
+        return mine.to_string();
+    }
+    match theirs {
+        Some(theirs) => {
+            let text = set_property(mine, "shaderPack", get(theirs, "shaderPack").as_deref());
+            set_property(&text, "enableShaders", Some(get(theirs, "enableShaders").as_deref().unwrap_or("false")))
+        }
+        None => set_property(&set_property(mine, "shaderPack", None), "enableShaders", Some("false")),
+    }
+}
+
 /// Copy the instance's settings into `store`. Keeps the earlier choice of parts where it can.
 fn save(store: &Path, instance: &Path, from: &str, mc: &str) -> Result<MySettings, String> {
     let options = std::fs::read_to_string(instance.join("options.txt")).unwrap_or_default();
@@ -241,6 +397,10 @@ fn save(store: &Path, instance: &Path, from: &str, mc: &str) -> Result<MySetting
         return Err(format!("{from} has no settings to save yet. Play it once, change what you like, then save."));
     }
     std::fs::create_dir_all(store).map_err(err)?;
+    let mods = save_mod_files(store, instance)?;
+    if !mods.is_empty() {
+        available.push("mods");
+    }
     write_atomic(&store.join("options.txt"), (kept.join("\n") + "\n").as_bytes())?;
     match servers {
         Some(b) => write_atomic(&store.join("servers.dat"), &b)?,
@@ -254,7 +414,7 @@ fn save(store: &Path, instance: &Path, from: &str, mc: &str) -> Result<MySetting
         Some(e) => available.iter().filter(|p| e.parts.contains(p) || !e.available.contains(p)).cloned().collect(),
         None => available.clone(),
     };
-    let info = MySettings { from: from.into(), mc_version: mc.into(), saved_at_ms: now_ms(), available, parts, auto: earlier.is_none_or(|e| e.auto) };
+    let info = MySettings { from: from.into(), mc_version: mc.into(), saved_at_ms: now_ms(), available, parts, auto: earlier.is_none_or(|e| e.auto), mods };
     write_info(store, &info)?;
     Ok(info)
 }
@@ -288,6 +448,10 @@ fn apply(store: &Path, info: &MySettings, instance: &Path, mc: &str) -> Result<V
                 applied.push(part);
             }
         }
+    }
+
+    if wanted.contains(&"mods") && apply_mod_files(store, &info.mods, instance)? {
+        applied.push("mods".into());
     }
 
     if wanted.contains(&"servers") {
@@ -418,6 +582,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A mods/ jar with Fabric metadata
+    fn mod_jar(instance: &Path, id: &str, version: &str) {
+        use std::io::Write;
+        std::fs::create_dir_all(instance.join("mods")).unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(instance.join("mods").join(format!("{id}.jar"))).unwrap());
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        write!(zip, r#"{{"id":"{id}","version":"{version}"}}"#).unwrap();
+        zip.finish().unwrap();
+    }
+
+    fn put(instance: &Path, rel: &str, text: &str) {
+        let path = instance.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn mods_settings_go_only_where_the_mod_is() {
+        let (store, source) = (temp("mods-store"), temp("mods-source"));
+        put(&source, "options.txt", "version:3955
+fov:0.5
+");
+        mod_jar(&source, "sodium", "0.6.13+mc1.21.4");
+        mod_jar(&source, "iris", "1.8.8");
+        put(&source, "config/sodium-options.json", r#"{"quality":{"weather_quality":"FAST"}}"#);
+        put(&source, "config/iris.properties", "#Iris
+shaderPack=Complementary.zip
+enableShaders=true
+");
+        put(&source, "shaderpacks/Complementary.zip", "x");
+        put(&source, "shaderpacks/Complementary.zip.txt", "SHADOW_QUALITY=2
+");
+        // A mod that isn't installed: its leftover file isn't saved
+        put(&source, "config/zoomify.json", "{}");
+        let info = save(&store, &source, "Main", "1.21.4").unwrap();
+        assert!(info.available.contains(&"mods".to_string()));
+        let paths: Vec<&str> = info.mods.iter().map(|m| m.path.as_str()).collect();
+        assert_eq!(paths, ["config/sodium-options.json", "config/iris.properties", "shaderpacks/Complementary.zip.txt"]);
+        assert_eq!(info.mods[0].version.as_deref(), Some("0.6.13+mc1.21.4"));
+
+        // A pack without Iris, with an older Sodium: nothing copied
+        let old = temp("mods-old");
+        mod_jar(&old, "sodium", "0.5.11");
+        assert!(!apply(&store, &info, &old, "1.21.4").unwrap().contains(&"mods".to_string()));
+        assert!(!old.join("config").exists());
+
+        // Same Sodium, Iris without the shader: Sodium copied, Iris keeps the pack's shader choice
+        let pack = temp("mods-pack");
+        mod_jar(&pack, "sodium", "0.6.5");
+        mod_jar(&pack, "iris", "1.8.1");
+        put(&pack, "config/iris.properties", "shaderPack=BSL.zip
+enableShaders=true
+");
+        assert!(apply(&store, &info, &pack, "1.21.4").unwrap().contains(&"mods".to_string()));
+        assert!(std::fs::read_to_string(pack.join("config/sodium-options.json")).unwrap().contains("FAST"));
+        let iris = std::fs::read_to_string(pack.join("config/iris.properties")).unwrap();
+        assert!(iris.contains("shaderPack=BSL.zip") && iris.contains("enableShaders=true") && !iris.contains("Complementary"), "{iris}");
+        assert!(!pack.join("shaderpacks/Complementary.zip.txt").exists());
+
+        // No Iris settings yet and no such shader: shaders start off
+        let fresh = temp("mods-fresh");
+        mod_jar(&fresh, "iris", "1.8.0");
+        apply(&store, &info, &fresh, "1.21.4").unwrap();
+        let iris = std::fs::read_to_string(fresh.join("config/iris.properties")).unwrap();
+        assert!(iris.contains("enableShaders=false") && !iris.contains("shaderPack"), "{iris}");
+
+        // With the shader there, its settings come too
+        put(&fresh, "shaderpacks/Complementary.zip", "x");
+        apply(&store, &info, &fresh, "1.21.4").unwrap();
+        assert!(std::fs::read_to_string(fresh.join("config/iris.properties")).unwrap().contains("shaderPack=Complementary.zip"));
+        assert!(fresh.join("shaderpacks/Complementary.zip.txt").exists());
+
+        assert!(compatible(Some("1.8.8"), Some("1.7.0")));
+        assert!(!compatible(Some("0.6.0"), Some("0.5.8")));
+        assert!(compatible(None, Some("0.5.8")));
+        for d in [store, source, old, pack, fresh] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

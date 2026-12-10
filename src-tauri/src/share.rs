@@ -242,7 +242,7 @@ pub(crate) struct JarInfo {
     pub(crate) mods: Vec<(String, String)>,
     provides: Vec<String>,
     /// Version of each mod id it adds (and provides), as its metadata says
-    versions: HashMap<String, String>,
+    pub(crate) versions: HashMap<String, String>,
     /// Required mod ids, from each metadata file the jar has
     requires: Vec<Require>,
     /// Mods it says it can't run with (Fabric/Quilt `breaks`, NeoForge `type="incompatible"`)
@@ -345,7 +345,7 @@ impl Range {
 
 /// The numbers at the front of a version: "0.6.0-beta.2+mc1.21" is [0, 6, 0], "0.5.1.f" is [0, 5, 1].
 /// Pre-release tags are left out, so a beta counts as its release. None when it doesn't start with a number.
-fn version_core(v: &str) -> Option<Vec<u64>> {
+pub(crate) fn version_core(v: &str) -> Option<Vec<u64>> {
     let v = v.trim();
     let v = v.split('+').next()?.split('-').next()?;
     let mut out = Vec::new();

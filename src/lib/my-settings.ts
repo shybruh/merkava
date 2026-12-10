@@ -1,9 +1,17 @@
-// "My settings": keybinds, video, sound, language, chat and the server list, saved once from an
-// instance and copied into new ones the first time they start. See src-tauri/src/my_settings.rs.
+// "My settings": keybinds, video, sound, language, chat, some mods' settings and the server list, saved once
+// from an instance and copied into new ones the first time they start. See src-tauri/src/my_settings.rs.
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-export type MyPart = "controls" | "video" | "sound" | "language" | "chat" | "servers";
+export type MyPart = "controls" | "video" | "sound" | "language" | "chat" | "mods" | "servers";
+
+/** A mod's settings file that was saved */
+export interface SavedModFile {
+  modId: string;
+  title: string;
+  path: string;
+  version: string | null;
+}
 
 export interface MySettings {
   /** Instance they were saved from, and its Minecraft version */
@@ -16,6 +24,8 @@ export interface MySettings {
   parts: MyPart[];
   /** Copy into new game instances automatically */
   auto: boolean;
+  /** Mods' settings files (the "mods" part) */
+  mods: SavedModFile[];
 }
 
 export const PART_INFO: Record<MyPart, { label: string; hint: string }> = {
@@ -24,6 +34,7 @@ export const PART_INFO: Record<MyPart, { label: string; hint: string }> = {
   sound: { label: "Sound", hint: "Volume of each sound type, output device, subtitles" },
   language: { label: "Language", hint: "Game language" },
   chat: { label: "Chat", hint: "Chat size, opacity, colours, narrator" },
+  mods: { label: "Mod settings", hint: "Sodium, Iris, Distant Horizons and similar. Only copied into instances that have the mod" },
   servers: { label: "Server list", hint: "Servers in Multiplayer. An instance's own servers stay" },
 };
 
@@ -58,8 +69,12 @@ export async function mySettingsInfo(): Promise<MySettings | null> {
 
 export async function saveMySettings(instanceId: string, name: string): Promise<MySettings> {
   if (!isTauri()) {
-    const all: MyPart[] = ["controls", "video", "sound", "language", "servers"];
-    mock = { from: name, mcVersion: "1.21.1", savedAtMs: Date.now(), available: all, parts: mock?.parts ?? all, auto: mock?.auto ?? true };
+    const all: MyPart[] = ["controls", "video", "sound", "language", "mods", "servers"];
+    const mods = [
+      { modId: "sodium", title: "Sodium", path: "config/sodium-options.json", version: "0.6.5" },
+      { modId: "iris", title: "Iris", path: "config/iris.properties", version: "1.8.1" },
+    ];
+    mock = { from: name, mcVersion: "1.21.1", savedAtMs: Date.now(), available: all, parts: mock?.parts ?? all, auto: mock?.auto ?? true, mods };
     return publish(mock)!;
   }
   return publish(await invoke<MySettings>("my_settings_save", { id: instanceId }))!;
@@ -83,6 +98,12 @@ export async function clearMySettings(): Promise<void> {
   if (!isTauri()) mock = null;
   else await invoke("my_settings_clear");
   publish(null);
+}
+
+/** What the "mods" part holds, in words: "Sodium and Iris" */
+export function modTitles(s: MySettings): string {
+  const titles = [...new Set(s.mods.map((m) => m.title))];
+  return titles.length > 1 ? `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}` : (titles[0] ?? "");
 }
 
 /** "controls, video and sound" */
