@@ -106,7 +106,6 @@ export function InstancesPage({
   // A filter on a group that was emptied out shows everything again
   const activeGroup = group && groups.includes(group) ? group : null;
   const q = query.trim().toLowerCase();
-  const servers = all.filter((i) => i.kind === "server").length;
   const instances = all
     .filter((i) => kind === "all" || i.kind === kind)
     .filter((i) => !activeGroup || i.group === activeGroup)
@@ -185,7 +184,7 @@ export function InstancesPage({
             <TabsList>
               <TabsTrigger value="all">All</TabsTrigger>
               <TabsTrigger value="client">Games</TabsTrigger>
-              <TabsTrigger value="server">Servers{servers ? ` (${servers})` : ""}</TabsTrigger>
+              <TabsTrigger value="server">Servers</TabsTrigger>
             </TabsList>
           </Tabs>
           <div className="ml-auto flex items-center gap-2">
