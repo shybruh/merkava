@@ -4,10 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Merkava · A fast, lightweight Minecraft launcher</title>
-  <meta name="description" content="A fast, lightweight Minecraft launcher for Windows. Vanilla, Fabric, Quilt, Forge and NeoForge, with Modrinth and CurseForge built in." />
-  <meta property="og:title" content="Merkava" />
-  <meta property="og:description" content="A fast, lightweight Minecraft launcher for Windows." />
-  <meta property="og:image" content="img/instance-mods.png" />
+  <meta name="description" content="A fast, lightweight Minecraft launcher for Windows. Vanilla, Fabric, Quilt, Forge and NeoForge, Modrinth and CurseForge built in, and playing with friends without port forwarding." />
+  <meta property="og:title" content="Merkava · A fast, lightweight Minecraft launcher" />
+  <meta property="og:description" content="Mods, modpacks, servers, skins and playing with friends, in a ~5 MB launcher for Windows." />
+  <meta property="og:image" content="https://merkava.shyy.rip/img/instance-mods.png" />
+  <meta property="og:url" content="https://merkava.shyy.rip/" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#0d0b10" />
   <link rel="icon" type="image/svg+xml" href="img/merkava-mark.svg" />
   <link rel="alternate icon" href="favicon.ico" />
@@ -15,21 +17,25 @@
 </head>
 <body>
   <header class="nav">
-    <a class="brand" href="#"><img src="img/merkava-mark.svg" alt="" width="28" height="28" />Merkava</a>
+    <a class="brand" href="#top"><img src="img/merkava-mark.svg" alt="" width="28" height="28" />Merkava</a>
     <nav>
       <a href="#features">Features</a>
+      <a href="#friends">Friends</a>
       <a href="#privacy">Privacy</a>
-      <a href="https://github.com/shybruh/merkava/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://github.com/shybruh/merkava">GitHub</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/shybruh/merkava" class="gh" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+      </a>
+      <a class="btn small primary" href="https://github.com/shybruh/merkava/releases/latest">Download</a>
     </nav>
   </header>
 
-  <main>
+  <main id="top">
     <section class="hero">
-      <img class="hero-logo" src="img/merkava-mark.svg" alt="Merkava logo" width="96" height="96" />
-      <a class="pill" href="https://github.com/shybruh/merkava/releases/latest"><b>New in 0.3</b> Skin editor, custom themes and mod pages →</a>
+      <img class="hero-logo" src="img/merkava-mark.svg" alt="Merkava logo" width="88" height="88" />
+      <a class="pill" href="https://github.com/shybruh/merkava/blob/main/CHANGELOG.md"><b>New</b> Share servers with playit.gg, and your Microsoft skin comes with you →</a>
       <h1>A fast, lightweight<br /><span class="grad">Minecraft launcher</span></h1>
-      <p class="lead">Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Games and servers side by side.</p>
+      <p class="lead">Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Play with friends without touching your router.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/shybruh/merkava/releases/latest">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1ZM5 19a1 1 0 1 0 0 2h14a1 1 0 1 0 0-2H5Z"/></svg>
@@ -37,78 +43,172 @@
         </a>
         <a class="btn" href="https://github.com/shybruh/merkava">View source</a>
       </div>
-      <p class="fine">Free and open source · Windows 10 and 11 · ~3 MB installer</p>
+      <p class="fine">Free and open source · Windows 10 and 11 · ~5 MB installer or a portable exe</p>
       <div class="shot hero-shot">
-        <img src="img/instance-mods.png" alt="Merkava showing an instance's mods" width="1584" height="961" />
+        <img src="img/instance-mods.png" alt="Merkava showing an instance's mods" width="1430" height="893" />
       </div>
     </section>
 
-    <section id="features" class="features">
-      <h2>Everything in one small window</h2>
+    <section class="facts" aria-label="At a glance">
+      <div><b>5</b><span>mod loaders</span></div>
+      <div><b>2</b><span>mod sites built in</span></div>
+      <div><b>~5 MB</b><span>installer</span></div>
+      <div><b>0</b><span>telemetry</span></div>
+    </section>
+
+    <section id="features" class="rows">
+      <article class="row">
+        <div class="text">
+          <span class="eyebrow">Mods</span>
+          <h2>Mods without the hunt</h2>
+          <p>Search Modrinth and CurseForge right in the launcher. Required dependencies are found and downloaded for you, in parallel, and every file is checked.</p>
+          <ul>
+            <li>Mod pages with screenshots, versions and dependencies, inside the app</li>
+            <li>Updates back up first, and <b>Undo</b> puts things back</li>
+            <li>A check before launch catches conflicts, wrong versions and missing mods, with the fix next to each</li>
+          </ul>
+        </div>
+        <figure class="shot"><img src="img/add-mods.png" alt="Adding mods from Modrinth" loading="lazy" width="1430" height="893" /></figure>
+      </article>
+
+      <article class="row flip">
+        <div class="text">
+          <span class="eyebrow">Performance</span>
+          <h2>Optimise in one click</h2>
+          <p>Merkava knows the well-known performance mods and adds the ones that have a build for your version. They don't change how the game plays; it just runs faster.</p>
+          <ul>
+            <li>Sodium, Lithium, FerriteCore, ModernFix and more</li>
+            <li>Memory is one slider, and the garbage collector suits your Java</li>
+            <li>The right Java is downloaded for you</li>
+          </ul>
+        </div>
+        <figure class="shot dialog"><img src="img/optimise-dialog.png" alt="Optimise picks performance mods" loading="lazy" width="590" height="625" /></figure>
+      </article>
+
+      <article class="row">
+        <div class="text">
+          <span class="eyebrow">Modpacks</span>
+          <h2>Modpacks as a game or a server</h2>
+          <p>Install any Modrinth or CurseForge modpack in one click, as an instance to play or as a server for your friends. Files CurseForge only lets you download on its website put themselves in place from your Downloads folder.</p>
+          <ul>
+            <li>Import from Prism, MultiMC, CurseForge, Modrinth App, ATLauncher and the vanilla launcher</li>
+            <li>Export any instance as a <code>.mrpack</code> or a plain <code>.zip</code></li>
+          </ul>
+        </div>
+        <figure class="shot"><img src="img/modpacks.png" alt="Browsing modpacks" loading="lazy" width="1430" height="893" /></figure>
+      </article>
+    </section>
+
+    <section id="friends" class="friends">
+      <span class="eyebrow">Playing with friends</span>
+      <h2>An address your friends paste in. That's it.</h2>
+      <p class="sub">No port forwarding, and it works behind mobile data and shared internet too. Your friends can use any launcher.</p>
+      <div class="pair">
+        <figure class="card">
+          <div class="shot dialog"><img src="img/host-lan-dialog.png" alt="Host for friends with e4mc" loading="lazy" width="546" height="345" /></div>
+          <figcaption>
+            <h3>Host your world</h3>
+            <p>Press <b>Host</b> on a game and Merkava adds <a href="https://modrinth.com/mod/e4mc">e4mc</a>. Open to LAN, and the address shows up with a copy button. Only you need the mod.</p>
+          </figcaption>
+        </figure>
+        <figure class="card">
+          <div class="shot dialog"><img src="img/host-server-dialog.png" alt="Share a server through playit.gg" loading="lazy" width="546" height="337" /></div>
+          <figcaption>
+            <h3>Share a server</h3>
+            <p>Connect your free <a href="https://playit.gg">playit.gg</a> account once and turn on <b>Share while it runs</b>. The server keeps the same address every time.</p>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="rows">
+      <article class="row flip">
+        <div class="text">
+          <span class="eyebrow">Skins</span>
+          <h2>Paint your own skin</h2>
+          <p>A skin editor with layers: paint right on a 3D player that orbits like Blender, mirror across the body, fill, shade and undo. Keep reference pictures beside you and take colours from them.</p>
+          <ul>
+            <li>Your Microsoft skin is added to your library when you sign in</li>
+            <li>Upload skins and switch capes in one click</li>
+            <li>Import any player's skin by name, or a PNG</li>
+          </ul>
+        </div>
+        <figure class="shot"><img src="img/skin-editor.png" alt="The skin editor" loading="lazy" width="1430" height="893" /></figure>
+      </article>
+
+      <article class="row">
+        <div class="text">
+          <span class="eyebrow">Looks</span>
+          <h2>Theme everything</h2>
+          <p>Dark, see-through Glass, or Amethyst. Or make your own: pick an accent, a surface and a soft background, or change every colour and how round the corners are. Share themes as text.</p>
+        </div>
+        <figure class="shot"><img src="img/amethyst.png" alt="The Amethyst theme" loading="lazy" width="1430" height="893" /></figure>
+      </article>
+    </section>
+
+    <section class="more">
+      <h2>And the rest</h2>
       <div class="grid">
-        <article>
-          <h3>Every loader</h3>
-          <p>Vanilla, Fabric, Quilt, Forge (1.7.10+) and NeoForge, for games and for dedicated servers.</p>
-        </article>
-        <article>
-          <h3>Mods without the hunt</h3>
-          <p>Search Modrinth and CurseForge in the launcher. Required dependencies are found and downloaded for you.</p>
-        </article>
-        <article>
-          <h3>Optimise in one click</h3>
-          <p>One click adds the well-known performance mods that have a build for your version.</p>
-        </article>
-        <article>
-          <h3>Servers for your friends</h3>
-          <p>One-click servers with a live console, a server.properties editor, backups and optional Ely.by sign-in.</p>
-        </article>
-        <article>
-          <h3>Bring your instances</h3>
-          <p>Import from Prism, MultiMC, CurseForge, the Modrinth App or the vanilla launcher. Export any instance as a .mrpack.</p>
-        </article>
-        <article>
-          <h3>Ely.by accounts</h3>
-          <p>Sign in with a free Ely.by account for skins and online servers. Two-factor works, and your password is never saved.</p>
-        </article>
-        <article>
-          <h3>Paint your own skin</h3>
-          <p>A skin editor with layers: paint right on a 3D player, mirror across the body, fill, shade and undo. Import any player's skin or a PNG, and export when you're done.</p>
-        </article>
-        <article>
-          <h3>Theme everything</h3>
-          <p>Pick an accent, a surface and a soft background, or change every colour and how round the corners are. Share themes as text.</p>
-        </article>
-        <article>
-          <h3>Mod pages in the app</h3>
-          <p>Read a mod's description, screenshots, versions and dependencies without leaving the launcher, and install what it needs from there.</p>
-        </article>
+        <article><h3>Crash doctor</h3><p>After a crash, press <b>Why?</b>. Merkava reads the report, says what went wrong and which mod is likely the cause, and offers the fix.</p></article>
+        <article><h3>Servers built in</h3><p>Fabric, Quilt, Forge, NeoForge and vanilla servers with a live console, a <code>server.properties</code> editor, and the server list icon and message.</p></article>
+        <article><h3>Smaller backups</h3><p>Each backup only stores what changed, so backing up before every launch is quick. Every backup still restores on its own.</p></article>
+        <article><h3>My settings</h3><p>Save your keybinds, video settings, server list and mod settings once, and every new instance starts with them.</p></article>
+        <article><h3>Every account</h3><p>Microsoft in your own browser, Ely.by with skins, or offline. Merkava never sees your Microsoft password.</p></article>
+        <article><h3>Safe servers</h3><p>Servers of every version that needs it are protected from Log4Shell with Mojang's own fix.</p></article>
+        <article><h3>Updates itself</h3><p>A new Merkava is one click away, installed or portable, and checked against its signing key first.</p></article>
+        <article><h3>Quick</h3><p>Rust underneath and Windows' own WebView2, so it starts fast. Search results and pictures are remembered between restarts.</p></article>
+        <article><h3>Drag and drop</h3><p>Drop mods, packs, shaders or worlds onto an instance and Merkava sorts them into the right folder.</p></article>
       </div>
-    </section>
-
-    <section class="gallery">
-      <figure class="shot"><img src="img/add-mods.png" alt="Adding mods from Modrinth" loading="lazy" width="1584" height="961" /><figcaption>Modrinth and CurseForge, dependencies included</figcaption></figure>
-      <figure class="shot"><img src="img/modpacks.png" alt="Browsing modpacks" loading="lazy" width="1584" height="961" /><figcaption>Install modpacks as a game or a server</figcaption></figure>
-      <figure class="shot"><img src="img/instances.png" alt="Instances page" loading="lazy" width="1584" height="961" /><figcaption>Games and servers in one list</figcaption></figure>
-      <figure class="shot"><img src="img/settings-appearance.png" alt="Theme settings" loading="lazy" width="1584" height="961" /><figcaption>Dark, Glass, Amethyst, or a theme you make</figcaption></figure>
     </section>
 
     <section id="privacy" class="privacy">
+      <svg class="shield" viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6L12 3Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m9 12 2 2 4-4"/></svg>
       <h2>No accounts. No analytics. No telemetry.</h2>
-      <p>Merkava keeps everything on your PC and only talks to Mojang, Modrinth, CurseForge, the mod loaders, Adoptium and Ely.by when you use something that needs them. Requests carry nothing that identifies you.</p>
-      <a class="link" href="https://github.com/shybruh/merkava#privacy">Read the full privacy details →</a>
+      <p>Merkava keeps everything on your PC. It only talks to Mojang, Modrinth, CurseForge, the mod loaders, Java's download site and your account's sign-in service when you use something that needs them, and to e4mc or playit.gg only when you share. Requests carry nothing that identifies you.</p>
+      <a class="link" href="https://github.com/shybruh/merkava#privacy">See every service it talks to →</a>
+    </section>
+
+    <section id="faq" class="faq">
+      <h2>Questions</h2>
+      <details>
+        <summary>Is it free?</summary>
+        <p>Yes, and open source under the GPL-3.0. There are no ads and nothing to buy.</p>
+      </details>
+      <details>
+        <summary>Do I need to own Minecraft?</summary>
+        <p>To play on normal online servers, yes: sign in with the Microsoft account that owns the game. Ely.by and offline accounts work for single player, LAN and servers that allow them.</p>
+      </details>
+      <details>
+        <summary>Windows says it protected my PC. Is that safe?</summary>
+        <p>The builds aren't code-signed yet, so SmartScreen warns the first time. Click <b>More info → Run anyway</b>. The source is public and every release is built on GitHub Actions.</p>
+      </details>
+      <details>
+        <summary>Can I bring my instances from another launcher?</summary>
+        <p>Yes. Import finds instances from Prism, MultiMC, CurseForge, the Modrinth App, ATLauncher and the vanilla launcher, or any folder you pick.</p>
+      </details>
+      <details>
+        <summary>Do my friends need Merkava to join?</summary>
+        <p>No. They paste the address into Minecraft's multiplayer screen, from whatever launcher they use. For a modded world they need the same mods as you, as always.</p>
+      </details>
+      <details>
+        <summary>Mac or Linux?</summary>
+        <p>Not yet. Merkava is Windows only for now.</p>
+      </details>
     </section>
 
     <section class="final">
+      <img src="img/merkava-mark.svg" alt="" width="56" height="56" />
       <h2>Ready to play?</h2>
-      <a class="btn primary" href="https://github.com/shybruh/merkava/releases/latest">Download Merkava</a>
-      <p class="fine">Play with an Ely.by or offline account. Microsoft sign-in is coming once Mojang approves it.</p>
-      <p class="fine">The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click <b>More info → Run anyway</b>.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/shybruh/merkava/releases/latest">Download Merkava</a>
+        <a class="btn" href="https://github.com/shybruh/merkava/blob/main/CHANGELOG.md">What's new</a>
+      </div>
     </section>
   </main>
 
   <footer>
-    <p>Merkava is free software under the <a href="https://github.com/shybruh/merkava/blob/main/LICENSE">GPL-3.0</a>.</p>
-    <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+    <p>Merkava is free software under the <a href="https://github.com/shybruh/merkava/blob/main/LICENSE">GPL-3.0</a>. <a href="https://github.com/shybruh/merkava">Source on GitHub</a>.</p>
+    <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. e4mc and playit.gg are run by their own developers.</p>
     <p class="ai">Built with help from AI models, Claude Opus 5.5 (Anthropic) and Qwen 3.8 (Alibaba).</p>
   </footer>
 
