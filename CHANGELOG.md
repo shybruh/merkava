@@ -15,6 +15,11 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [0.7.1] - 2026-12-11
+
+### Fixed
+- **Sharing a server through playit failed with "failed to parse body".** playit.gg changed how new tunnels are requested, and Merkava now uses the new format (the free "Automatic" location). Merkava also waits for playit's agent to connect before setting up the tunnel. Before, playit refused the tunnel because it didn't know the agent's version yet, and the agent then showed as offline on playit.gg.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

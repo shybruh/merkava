@@ -172,8 +172,9 @@ fn explain(e: ApiErr) -> String {
             "RequiresPlayitPremium" | "RegionRequiresPlayitPremium" | "PublicPortRequiresPlayitPremium" => {
                 "playit needs Premium for that. Free accounts still work with the default settings.".into()
             }
-            "AgentVersionTooOld" => "Merkava's copy of playit is too old. Update Merkava.".into(),
-            "AgentOverLimit" | "TooManyTunnels" | "TunnelLimitReached" => {
+            "AgentVersionTooOld" => "playit's agent didn't connect in time. Check your internet connection, then turn sharing off and on.".into(),
+            "AccountHasFlaggedTunnel" => "playit has flagged a tunnel on your account. Check playit.gg.".into(),
+            "AgentOverLimit" | "AccountTunnelLimitReached" | "AccountUnassignedTunnelLimitReached" => {
                 "Your playit account has as many tunnels as it can. Delete one on playit.gg, then try again.".into()
             }
             other => format!("playit couldn't do that ({other})"),
@@ -413,6 +414,19 @@ fn find<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|t| t["id"] == id)
 }
 
+/// The create request in playit's current shape (as playit.gg's own site sends it; the
+/// older `ports`/`alloc` shape in the agent's api.rs is no longer accepted).
+/// Region "global" is the free "Automatic" location.
+fn create_body(agent_id: &str, name: &str, port: u16) -> Value {
+    json!({
+        "name": tunnel_name(name),
+        "protocol": { "type": "tunnel-type", "details": "minecraft-java" },
+        "origin": { "type": "agent", "data": { "agent_id": agent_id, "config": local_config(port) } },
+        "endpoint": { "type": "region", "details": { "region": "global", "port": null } },
+        "enabled": true,
+    })
+}
+
 /// Makes sure this server has a tunnel pointing at its port. Returns the tunnel id.
 async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, id: &str, name: &str, port: u16) -> Result<String, ApiErr> {
     let run = call(client, Some(secret), "/v1/agents/rundata", json!({})).await?;
@@ -429,20 +443,18 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
             return Ok(tunnel.clone());
         }
     }
-    let created = call(
-        client,
-        Some(secret),
-        "/v1/tunnels/create",
-        json!({
-            "ports": { "type": "tunnel-type", "details": "minecraft-java" },
-            "origin": { "type": "agent", "data": { "agent_id": agent_id, "config": local_config(port) } },
-            "enabled": true,
-            "alloc": null,
-            "name": tunnel_name(name),
-            "firewall_id": null,
-        }),
-    )
-    .await?;
+    let body = create_body(&agent_id, name, port);
+    // playit only accepts a tunnel once the agent has connected and told it its version
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let created = loop {
+        match call(client, Some(secret), "/v1/tunnels/create", body.clone()).await {
+            // (until then playit calls its version unknown, which it reports as too old)
+            Err(ApiErr::Fail(code)) if code.starts_with("AgentVersion") && Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+            other => break other?,
+        }
+    };
     let tunnel = created["id"].as_str().ok_or_else(|| ApiErr::Other("playit didn't return the new tunnel".into()))?.to_string();
     save_tunnel(app, id, &tunnel).map_err(ApiErr::Other)?;
     Ok(tunnel)
@@ -587,6 +599,11 @@ mod tests {
         let t = json!({ "id": "x", "agent_config": local_config(25566) });
         assert_eq!(tunnel_port(&t).as_deref(), Some("25566"));
         assert!(find(&json!([t]), "x").is_some());
+        let body = create_body("a", "Fabric Server", 25565);
+        assert_eq!(body["protocol"]["details"], "minecraft-java");
+        assert_eq!(body["endpoint"]["details"]["region"], "global");
+        assert_eq!(body["origin"]["data"]["config"]["fields"][1]["value"], "25565");
+        assert!(body.get("ports").is_none() && body.get("alloc").is_none());
         assert!(valid_secret("0a1b2c") && !valid_secret("") && !valid_secret("xyz") && !valid_secret("abc"));
         assert_eq!(claim_code().unwrap().len(), 10);
     }
