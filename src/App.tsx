@@ -10,6 +10,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { CrashDoctorDialog } from "@/components/instance/CrashDoctorDialog";
 import { ModProblemsDialog } from "@/components/instance/ModProblemsDialog";
 import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
+import { ReviewServerModsDialog } from "@/components/instance/ReviewServerModsDialog";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { defaultServer, makeInstance } from "@/lib/instance-defaults";
@@ -90,6 +91,9 @@ export default function App() {
     /** Opened by Play: play once they're in (or anyway) */
     play?: { world?: string };
   } | null>(null);
+  /** A new modpack server whose client-side mods are being reviewed */
+  const [reviewServer, setReviewServer] = useState<string | null>(null);
+  const reviewing = instances.find((i) => i.id === reviewServer) ?? null;
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
   instancesRef.current = instances;
@@ -248,10 +252,11 @@ export default function App() {
         }));
         await new Promise((r) => setTimeout(r, 150));
       }
-      store.save(instance.id, (i) => ({ ...i, installing: undefined }));
+      store.save(instance.id, (i) => ({ ...i, installing: undefined, packClientOnly: kind === "server" ? [] : undefined }));
       toast.success(`${pack.title} is ready`, {
         description: `Installed as “${name}”`,
       });
+      if (kind === "server") setReviewServer(instance.id);
       return;
     }
 
@@ -295,6 +300,8 @@ export default function App() {
         toast.success(`${title} is ready`, {
           description: `${installed.mods.length} mods installed as “${name}”`,
         });
+        // A new server: pick which client-side mods stay before it's started
+        if (installed.packClientOnly) setReviewServer(instance.id);
       }
     } catch (e) {
       store.patch(instance.id, (i) => ({ ...i, installing: undefined }));
@@ -431,6 +438,11 @@ export default function App() {
         return;
       }
     }
+    // A new modpack server: its client-side mods are reviewed before the first start
+    if (isServer && instance.packClientOnly) {
+      setReviewServer(instance.id);
+      return;
+    }
     if (!skipModCheck && instance.loader !== "vanilla") {
       // A check that fails shouldn't stop anyone playing
       const problems = await checkMods(instance.id).catch(() => [] as ModProblem[]);
@@ -510,8 +522,7 @@ export default function App() {
   async function stopInstance(instance: Instance, force = false) {
     try {
       await stopInstanceCommand(instance.id, force);
-      if (instance.kind === "server" && !force)
-        toast(`Stopping ${instance.name}…`);
+      if (instance.kind === "server" && !force) toast(`Stopping ${instance.name}…`);
     } catch (e) {
       toast.error(`Couldn't stop ${instance.name}`, { description: String(e) });
     }
@@ -627,6 +638,7 @@ export default function App() {
         onPlayAnyway={() => modWarning && launchInstance(modWarning.instance, modWarning.world, true)}
       />
       <UpdatePrompt />
+      {reviewing && <ReviewServerModsDialog instance={reviewing} open onOpenChange={(o) => !o && setReviewServer(null)} />}
       <BlockedFilesDialog
         key={blocked?.instanceId}
         instance={instances.find((i) => i.id === blocked?.instanceId) ?? null}

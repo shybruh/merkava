@@ -80,7 +80,9 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
           <ProjectIcon project={pack} className="size-12" />
           <div className="min-w-0 space-y-1">
             <DialogTitle className="truncate">Install {pack.title}</DialogTitle>
-            <DialogDescription>by {pack.author} · from {sourceName[pack.source]}</DialogDescription>
+            <DialogDescription>
+              by {pack.author} · from {sourceName[pack.source]}
+            </DialogDescription>
           </div>
         </DialogHeader>
 
@@ -115,12 +117,10 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
                     ))}
                   </SelectContent>
                 </Select>
+              ) : versionsError ? (
+                <p className="flex h-8 items-center truncate text-sm text-destructive">{versionsError}</p>
               ) : (
-                versionsError ? (
-                  <p className="flex h-8 items-center truncate text-sm text-destructive">{versionsError}</p>
-                ) : (
-                  <SelectSkeleton />
-                )
+                <SelectSkeleton />
               )}
             </div>
           </div>
@@ -134,7 +134,12 @@ export function InstallModpackDialog({ pack, existing, onClose, onInstall }: Ins
 
           <LocationField path={path} customParent={customParent} onCustomParentChange={setCustomParent} />
 
-          {kind === "server" && <EulaField checked={eula} onChange={setEula} />}
+          {kind === "server" && (
+            <>
+              <p className="-mt-2 text-xs text-muted-foreground">After it downloads, you pick which client-side mods stay on the server.</p>
+              <EulaField checked={eula} onChange={setEula} />
+            </>
+          )}
         </div>
 
         <DialogFooter>

@@ -210,6 +210,17 @@ pub fn view_by_id(app: &AppHandle, id: &str) -> Result<InstanceView, String> {
     view(app, read_meta(&dir)?, &dir)
 }
 
+/// A server just installed from a modpack: its client-side mods are waiting for the player's review.
+/// `files`: the mod jars the pack itself marks client-only.
+pub(crate) fn set_pack_client_only(dir: &Path, files: &[String]) -> Result<(), String> {
+    let mut meta = read_meta(dir)?;
+    meta.rest.insert(PACK_CLIENT_ONLY.into(), files.into());
+    write_meta(dir, &meta)
+}
+
+/// Key in merkava.json while a new modpack server's client-side mods are waiting for review
+pub(crate) const PACK_CLIENT_ONLY: &str = "packClientOnly";
+
 fn write_meta(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
     write_atomic(&dir.join(META_FILE), &serde_json::to_vec_pretty(meta).map_err(err)?)
 }

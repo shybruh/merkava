@@ -102,3 +102,12 @@ export async function makeServer(from: string, server: Instance, leaveOut: strin
   if (!isTauri()) return server;
   return invoke<Instance>("instance_make_server", { from, instance: server, path: server.path, leaveOut });
 }
+
+/** A new modpack server's review is done: removes `leaveOut` from the server's mods folder */
+export async function serverModsReviewed(server: Instance, leaveOut: string[]): Promise<Instance> {
+  if (!isTauri()) {
+    const gone = new Set(leaveOut);
+    return { ...server, packClientOnly: undefined, mods: server.mods.filter((m) => !(m.fileName && gone.has(m.fileName))) };
+  }
+  return invoke<Instance>("server_mods_reviewed", { id: server.id, leaveOut });
+}

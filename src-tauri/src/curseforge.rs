@@ -818,6 +818,8 @@ pub(crate) async fn install_archive(
     let mut plan = Vec::new();
     let mut mods = Vec::new();
     let mut blocked = Vec::new();
+    // Client-only mods kept for the player to review (new servers only)
+    let mut client_only: Vec<String> = Vec::new();
     for entry in wanted {
         let project = projects.get(&entry.project_id);
         let Some(file) = files.get(&entry.file_id) else {
@@ -825,17 +827,22 @@ pub(crate) async fn install_archive(
             return Err(format!("CurseForge no longer has the version of {title} this pack needs"));
         };
         let title = project.map(|p| p.name.clone()).unwrap_or_else(|| file.display_name.clone());
-        // CurseForge packs have no per-side list; skip files tagged client-only on servers
-        let tagged = |t: &str| file.game_versions.iter().any(|v| v == t);
-        if kind == Kind::Server && tagged("Client") && !tagged("Server") {
-            continue;
-        }
         let folder = match project.and_then(|p| p.class_id) {
             Some(CLASS_RESOURCE_PACKS) => "resourcepacks",
             Some(CLASS_SHADERS) => "shaderpacks",
             Some(CLASS_DATAPACKS) => "datapacks",
             _ => "mods",
         };
+        // CurseForge packs have no per-side list; on servers, files tagged client-only are skipped,
+        // except mods on a new server, which the player reviews (the files that can't be downloaded
+        // directly are skipped, so the player isn't sent to the website for a mod the server won't use)
+        let tagged = |t: &str| file.game_versions.iter().any(|v| v == t);
+        if kind == Kind::Server && tagged("Client") && !tagged("Server") {
+            if update || folder != "mods" || file.download_url.is_none() {
+                continue;
+            }
+            client_only.push(file.file_name.clone());
+        }
         if !mr::file_name_ok(&file.file_name) {
             return Err(format!("The modpack has an unsafe file name: {:?}", file.file_name));
         }
@@ -896,6 +903,9 @@ pub(crate) async fn install_archive(
         m.pack = true;
     }
 
+    if kind == Kind::Server && !update {
+        instances::set_pack_client_only(&dir, &client_only)?;
+    }
     let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: manifest.version.unwrap_or_default(), version_id: String::new(), mods };
     Ok((pack, blocked))
 }

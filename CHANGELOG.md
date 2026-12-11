@@ -19,6 +19,7 @@ Template for the next release (copy it above the newest one):
 
 ### Added
 - **Make a server from a game instance.** In an instance's Settings, Copy & share → Make a server… copies its mods and configs into a new server. Mods that say they're client-only (minimaps, shaders, HUDs and the like) are listed with the reason (the mod's own files, Modrinth or CurseForge) and left off by default; tick any you want to keep. Mods another mod on the server needs are kept and marked, and mods that don't say which side they're for are kept too. The game instance itself isn't changed.
+- **Modpacks installed as a server get the same review.** Before, Merkava quietly skipped the files a pack marks client-only. Now they're downloaded and listed with everything else Merkava detects, and you pick which stay before the server first starts. If you close the review, pressing Start opens it again. Pack updates still skip client-only files as before.
 
 ### Changed
 - **Your sign-ins are now encrypted on disk.** On Windows, the file that keeps your Microsoft and Ely.by sign-ins is encrypted for your Windows user, so another program or a copy of the file on another PC can't read your tokens. Existing sign-ins are converted the first time Merkava starts; you don't need to sign in again.

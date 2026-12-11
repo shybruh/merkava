@@ -1147,9 +1147,15 @@ pub(crate) async fn install_archive(
     let side = if kind == Kind::Server { "server" } else { "client" };
     let mut plan = Vec::new();
     let mut indexed_mods: Vec<(String, String)> = Vec::new(); // (sha1, jar name)
+    // Client-only mods kept for the player to review (new servers only)
+    let mut client_only: Vec<String> = Vec::new();
     for f in &index.files {
         if f.env.as_ref().and_then(|e| e.get(side)).is_some_and(|s| s == "unsupported") {
-            continue;
+            let mod_jar = f.path.strip_prefix("mods/").filter(|j| !j.contains('/') && j.ends_with(".jar"));
+            match mod_jar {
+                Some(jar) if kind == Kind::Server && !update => client_only.push(jar.to_string()),
+                _ => continue,
+            }
         }
         let Some(rel) = safe_relative(&f.path) else { return Err(format!("The modpack has an unsafe path: {}", f.path)) };
         let url = f.downloads.first().ok_or_else(|| format!("{} has no download link", f.path))?;
@@ -1211,6 +1217,9 @@ pub(crate) async fn install_archive(
     mods.dedup_by(|a, b| a.id == b.id);
     for m in &mut mods {
         m.pack = true;
+    }
+    if kind == Kind::Server && !update {
+        instances::set_pack_client_only(&dir, &client_only)?;
     }
     Ok((mc, loader, loader_version, mods))
 }

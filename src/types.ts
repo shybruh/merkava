@@ -144,6 +144,9 @@ export interface Instance {
   icon?: string | null;
   /** Pack files still to be downloaded by hand from CurseForge; kept by the backend */
   manualFiles?: ManualFile[];
+  /** A server just installed from a modpack whose client-side mods haven't been reviewed yet:
+   *  the mod files the pack itself marks client-only. Cleared by the review. */
+  packClientOnly?: string[];
 }
 
 /** A mod or modpack from a Modrinth/CurseForge search */

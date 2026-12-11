@@ -50,6 +50,8 @@ struct Signals {
     client_side_only: bool,
     ignore_all_versions: bool,
     minecraft_client_dep: bool,
+    /// The modpack it came with marks it client-only
+    pack_client_only: bool,
     /// Modrinth's (client_side, server_side)
     modrinth: Option<(String, String)>,
     curseforge_client: bool,
@@ -61,6 +63,9 @@ fn classify(s: &Signals) -> (Side, Option<String>) {
     }
     if s.client_side_only {
         return (Side::Client, Some("Its mods.toml says it's client-only".into()));
+    }
+    if s.pack_client_only {
+        return (Side::Client, Some("The modpack marks it client-only".into()));
     }
     if let Some((_, server)) = &s.modrinth {
         if server == "unsupported" {
@@ -129,6 +134,15 @@ pub async fn server_mod_sides(app: AppHandle, state: State<'_, JavaState>, id: S
         })
         .collect();
 
+    let pack_client_only: HashSet<String> = meta
+        .rest
+        .get(instances::PACK_CLIENT_ONLY)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.as_str().map(str::to_lowercase))
+        .collect();
+
     let mods_dir = dir.join("mods");
     let jars = tauri::async_runtime::spawn_blocking(move || read_jars(&mods_dir)).await.map_err(|e| e.to_string())?;
 
@@ -152,6 +166,7 @@ pub async fn server_mod_sides(app: AppHandle, state: State<'_, JavaState>, id: S
             client_side_only: info.client_side_only,
             ignore_all_versions: info.ignore_all_versions,
             minecraft_client_dep: info.minecraft_client_dep,
+            pack_client_only: pack_client_only.contains(&file.to_lowercase()),
             modrinth: versions.get(&sha1).and_then(|v| sides.get(&v.project_id)).cloned(),
             curseforge_client: k.filter(|k| k.1 == "curseforge").and_then(|k| k.2.parse::<u64>().ok()).is_some_and(|id| cf_client.contains(&id)),
         };
@@ -167,6 +182,32 @@ pub async fn server_mod_sides(app: AppHandle, state: State<'_, JavaState>, id: S
     mark_needed(&mut out, &infos);
     out.sort_by_key(|m| m.title.to_lowercase());
     Ok(out)
+}
+
+/// The player reviewed a new modpack server's client-side mods: delete `leave_out` from its
+/// mods folder (the server's own copies) and stop asking.
+#[tauri::command]
+pub fn server_mods_reviewed(app: AppHandle, id: String, leave_out: Vec<String>) -> Result<instances::InstanceView, String> {
+    instances::modify_meta(&app, &id, |meta, dir| {
+        if meta.kind != instances::Kind::Server {
+            return Err("Only servers have their client-side mods reviewed".into());
+        }
+        let leave_out: HashSet<String> = leave_out.iter().map(|f| f.to_lowercase()).collect();
+        if let Some(bad) = leave_out.iter().find(|f| f.contains(['/', '\\']) || f.starts_with('.')) {
+            return Err(format!("Not a mod file: {bad}"));
+        }
+        for entry in std::fs::read_dir(dir.join("mods")).into_iter().flatten().flatten() {
+            if leave_out.contains(&entry.file_name().to_string_lossy().to_lowercase()) {
+                std::fs::remove_file(entry.path()).map_err(|e| format!("Couldn't remove {}: {e}", entry.path().display()))?;
+            }
+        }
+        if let Some(Value::Array(mods)) = meta.rest.get_mut("mods") {
+            mods.retain(|m| !m.get("fileName").and_then(Value::as_str).is_some_and(|f| leave_out.contains(&f.to_lowercase())));
+        }
+        meta.rest.remove(instances::PACK_CLIENT_ONLY);
+        Ok(())
+    })?;
+    instances::view_by_id(&app, &id)
 }
 
 /// (file name, metadata, sha1) of each enabled jar directly in `mods/`
@@ -202,6 +243,7 @@ mod tests {
         assert_eq!(side(Signals { client_side_only: true, ..Default::default() }), Side::Client);
         assert_eq!(side(Signals { modrinth: mr("required", "unsupported"), ..Default::default() }), Side::Client);
         assert_eq!(side(Signals { curseforge_client: true, ..Default::default() }), Side::Client);
+        assert_eq!(side(Signals { pack_client_only: true, modrinth: mr("required", "optional"), ..Default::default() }), Side::Client);
         assert_eq!(side(Signals { ignore_all_versions: true, modrinth: mr("required", "optional"), ..Default::default() }), Side::Maybe);
         assert_eq!(side(Signals { minecraft_client_dep: true, ..Default::default() }), Side::Maybe);
         assert_eq!(side(Signals { modrinth: mr("optional", "required"), ..Default::default() }), Side::Both);
@@ -278,7 +320,8 @@ mod live {
                 environment: info.environment,
                 client_side_only: info.client_side_only,
                 ignore_all_versions: info.ignore_all_versions,
-            minecraft_client_dep: info.minecraft_client_dep,
+                minecraft_client_dep: info.minecraft_client_dep,
+                pack_client_only: false,
                 modrinth: versions.get(sha1).and_then(|v| sides.get(&v.project_id)).cloned(),
                 curseforge_client: false,
             };
@@ -291,5 +334,36 @@ mod live {
             println!("{:?} {} | {:?} | needed by {:?}", m.side, m.file_name, m.reason, m.needed_by);
         }
         println!("both: {}", mods.iter().filter(|m| m.side == Side::Both).count());
+    }
+}
+
+#[cfg(test)]
+mod live_pack {
+    use super::*;
+
+    /// Installs a Modrinth pack (MERKAVA_PACK, a slug) as a new server in a temp folder (network): its
+    /// client-only mods are downloaded and listed for review instead of skipped.
+    #[tokio::test]
+    #[ignore]
+    async fn live_modpack_server_keeps_client_mods_for_review() {
+        let client = minecraft::http_client();
+        let dir = std::env::temp_dir().join("merkava-pack-server-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("merkava.json"), r#"{"id":"x","kind":"server","name":"Test"}"#).unwrap();
+        let versions: Vec<Value> = minecraft::get_json(&client, &format!("https://api.modrinth.com/v2/project/{}/version", std::env::var("MERKAVA_PACK").unwrap_or("cobblemon-fabric".into()))).await.unwrap();
+        let id = versions[0]["id"].as_str().unwrap();
+        mr::install_pack(&client, &dir, instances::Kind::Server, id, false, &dir.join(".cache"), |_, _| {}).await.unwrap();
+
+        let meta = instances::read_meta(&dir).unwrap();
+        let listed: Vec<String> = meta.rest[instances::PACK_CLIENT_ONLY].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        println!("pack marks {} client-only: {listed:?}", listed.len());
+        for f in &listed {
+            assert!(dir.join("mods").join(f).is_file(), "{f} should be downloaded for the review");
+        }
+        let jars = read_jars(&dir.join("mods"));
+        let flagged = jars.iter().filter(|(f, i, _)| listed.contains(f) || i.environment == Some("CLIENT")).count();
+        println!("{} jars, {flagged} flagged", jars.len());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -89,6 +89,7 @@ pub fn run() {
             instances::instance_duplicate,
             instances::instance_make_server,
             server_mods::server_mod_sides,
+            server_mods::server_mods_reviewed,
             instances::instance_move,
             cache::cache_load,
             cache::cache_save,
