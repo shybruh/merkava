@@ -73,8 +73,13 @@ export async function serverModSides(id: string): Promise<ServerMod[]> {
   if (!isTauri()) {
     await new Promise((r) => setTimeout(r, 600));
     return [
-      { fileName: "iris.jar", title: "Iris Shaders", side: "client", reason: "Its fabric.mod.json says it's client-only" },
-      { fileName: "sodium.jar", title: "Sodium", side: "client", reason: "Its fabric.mod.json says it's client-only" },
+      {
+        fileName: "iris.jar",
+        title: "Iris Shaders",
+        side: "client",
+        reason: "Its fabric.mod.json or quilt.mod.json says it's client-only",
+      },
+      { fileName: "sodium.jar", title: "Sodium", side: "client", reason: "Its fabric.mod.json or quilt.mod.json says it's client-only" },
       {
         fileName: "puzzles.jar",
         title: "Puzzles Lib",

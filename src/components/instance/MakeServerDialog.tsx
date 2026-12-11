@@ -35,8 +35,13 @@ function ModRow({ mod, onServer, onChange }: { mod: ServerMod; onServer: boolean
         aria-label={`Put ${mod.title} on the server`}
       />
       <label htmlFor={id} className="grid min-w-0 flex-1 cursor-pointer gap-0.5">
-        <span className={cn("truncate text-sm", !onServer && "text-muted-foreground line-through decoration-foreground/30")}>
-          {mod.title}
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className={cn("max-w-[70%] shrink-0 truncate text-sm", !onServer && "text-muted-foreground line-through decoration-foreground/30")}>
+            {mod.title}
+          </span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground/70" title={mod.fileName}>
+            {mod.fileName}
+          </span>
         </span>
         {(note || mod.neededBy) && (
           <span className="text-xs text-muted-foreground">

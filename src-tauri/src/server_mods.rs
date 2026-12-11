@@ -49,6 +49,7 @@ struct Signals {
     environment: Option<&'static str>,
     client_side_only: bool,
     ignore_all_versions: bool,
+    minecraft_client_dep: bool,
     /// Modrinth's (client_side, server_side)
     modrinth: Option<(String, String)>,
     curseforge_client: bool,
@@ -56,7 +57,7 @@ struct Signals {
 
 fn classify(s: &Signals) -> (Side, Option<String>) {
     if s.environment == Some("CLIENT") {
-        return (Side::Client, Some("Its fabric.mod.json says it's client-only".into()));
+        return (Side::Client, Some("Its fabric.mod.json or quilt.mod.json says it's client-only".into()));
     }
     if s.client_side_only {
         return (Side::Client, Some("Its mods.toml says it's client-only".into()));
@@ -71,6 +72,9 @@ fn classify(s: &Signals) -> (Side, Option<String>) {
     }
     if s.ignore_all_versions {
         return (Side::Maybe, Some("Its mods.toml says servers don't need it".into()));
+    }
+    if s.minecraft_client_dep {
+        return (Side::Maybe, Some("Its mods.toml only needs Minecraft on the client".into()));
     }
     if s.environment == Some("SERVER") || s.modrinth.as_ref().is_some_and(|(_, server)| server == "required" || server == "optional") {
         return (Side::Both, None);
@@ -147,6 +151,7 @@ pub async fn server_mod_sides(app: AppHandle, state: State<'_, JavaState>, id: S
             environment: info.environment,
             client_side_only: info.client_side_only,
             ignore_all_versions: info.ignore_all_versions,
+            minecraft_client_dep: info.minecraft_client_dep,
             modrinth: versions.get(&sha1).and_then(|v| sides.get(&v.project_id)).cloned(),
             curseforge_client: k.filter(|k| k.1 == "curseforge").and_then(|k| k.2.parse::<u64>().ok()).is_some_and(|id| cf_client.contains(&id)),
         };
@@ -198,6 +203,7 @@ mod tests {
         assert_eq!(side(Signals { modrinth: mr("required", "unsupported"), ..Default::default() }), Side::Client);
         assert_eq!(side(Signals { curseforge_client: true, ..Default::default() }), Side::Client);
         assert_eq!(side(Signals { ignore_all_versions: true, modrinth: mr("required", "optional"), ..Default::default() }), Side::Maybe);
+        assert_eq!(side(Signals { minecraft_client_dep: true, ..Default::default() }), Side::Maybe);
         assert_eq!(side(Signals { modrinth: mr("optional", "required"), ..Default::default() }), Side::Both);
         assert_eq!(side(Signals { modrinth: mr("unknown", "unknown"), ..Default::default() }), Side::Unknown);
         assert_eq!(side(Signals::default()), Side::Unknown);
@@ -212,6 +218,28 @@ mod tests {
         let bytes = zip.finish().unwrap().into_inner();
         let info = read_jar(std::io::Cursor::new(bytes), 0);
         assert!(info.client_side_only && info.ignore_all_versions);
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("META-INF/neoforge.mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"[[mods]]
+modId=\"hud\"
+[[dependencies.hud]]
+modId=\"minecraft\"
+type=\"required\"
+side=\"CLIENT\"
+").unwrap();
+        let info = read_jar(std::io::Cursor::new(zip.finish().unwrap().into_inner()), 0);
+        assert!(info.minecraft_client_dep && !info.client_side_only);
+    }
+
+    #[test]
+    fn quilt_environment_is_read() {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("quilt.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"quilt_loader":{"id":"zoom","version":"1.0"},"minecraft":{"environment":"client"}}"#).unwrap();
+        let info = read_jar(std::io::Cursor::new(zip.finish().unwrap().into_inner()), 0);
+        assert_eq!(info.environment, Some("CLIENT"));
     }
 
     #[test]
@@ -250,6 +278,7 @@ mod live {
                 environment: info.environment,
                 client_side_only: info.client_side_only,
                 ignore_all_versions: info.ignore_all_versions,
+            minecraft_client_dep: info.minecraft_client_dep,
                 modrinth: versions.get(sha1).and_then(|v| sides.get(&v.project_id)).cloned(),
                 curseforge_client: false,
             };

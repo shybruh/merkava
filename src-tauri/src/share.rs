@@ -317,6 +317,8 @@ pub(crate) struct JarInfo {
     pub(crate) client_side_only: bool,
     /// Forge/NeoForge `displayTest="IGNORE_ALL_VERSION"`: servers don't need it (often a client-only mod)
     pub(crate) ignore_all_versions: bool,
+    /// Forge/NeoForge: its Minecraft dependency says `side="CLIENT"` (a hint that it's client-only)
+    pub(crate) minecraft_client_dep: bool,
     fabric: bool,
     quilt: bool,
     forge: bool,
@@ -611,6 +613,9 @@ fn read_mods_toml(text: &str, from: Meta, info: &mut JarInfo) {
     let finish_dep = |dep: &mut Dep, name: &str, info: &mut JarInfo| {
         let d = std::mem::take(dep);
         if let Some(id) = d.id {
+            if id == "minecraft" && d.side == Some("CLIENT") {
+                info.minecraft_client_dep = true;
+            }
             let req = Require { id, needed_by: name.to_string(), side: d.side.unwrap_or("BOTH"), from, unless: None, range: d.range };
             if d.incompatible {
                 info.breaks.push(req);
@@ -738,6 +743,12 @@ fn read_quilt_json(v: &Value, info: &mut JarInfo) {
     };
     info.requires.extend(read("depends"));
     info.breaks.extend(read("breaks"));
+    // Quilt keeps the side under "minecraft", next to "quilt_loader"
+    match v.pointer("/minecraft/environment").and_then(Value::as_str) {
+        Some("client") => info.environment = Some("CLIENT"),
+        Some("dedicated_server") => info.environment = Some("SERVER"),
+        _ => {}
+    }
 }
 
 /// Mod metadata the way the loaders read it: Fabric accepts raw tabs and line breaks inside
