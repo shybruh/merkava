@@ -5,44 +5,61 @@
 # Merkava
 
 **A fast, lightweight Minecraft launcher for Windows.**
-Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Games and servers side by side.
+Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Play with friends without port forwarding.
 
-[![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5) ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4) ![Installer size](https://img.shields.io/badge/installer-~4%20MB-EB76C5) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
+[![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5) ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4) ![Installer size](https://img.shields.io/badge/installer-~5%20MB-EB76C5) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
-[Download](#download) · [Features](#features) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source) · [Roadmap](#roadmap)
+[Website](https://merkava.shyy.rip) · [Download](#download) · [Features](#features) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source)
 
 </div>
 
 ---
 
-## Why Merkava
-
-- **Small and quick.** A ~4 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
-- **One place for everything.** Play modded instances and host servers for your friends from the same window.
-- **Doesn't break your stuff.** Updates back up first, keep your worlds and settings, and leave the mods you added yourself alone.
-- **Make it yours.** Paint your own skin in a built-in 3D skin editor, and theme the whole launcher, from one accent colour to every single colour and corner.
-
-## Screenshots
-
 <p align="center">
   <img src="docs/screenshots/instance-mods.png" alt="An instance's mods, with Optimise and update checks" width="100%" />
 </p>
 
+## Why Merkava
+
+- **Small and quick.** A ~5 MB installer. It uses Windows' own WebView2 instead of shipping a browser, and the backend is Rust.
+- **Games and servers in one place.** Play modded instances and run servers from the same window.
+- **Play with friends, no router settings.** Share your world or your server with an address your friends paste in. No port forwarding, and it works on mobile data too.
+- **Doesn't break your stuff.** Updates back up first and can be undone. When a game crashes, Merkava says why in plain words and offers the fix.
+- **Make it yours.** Paint your own skin in a 3D skin editor, and theme the whole launcher, from one accent colour to every colour and corner.
+
+## Screenshots
+
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/add-mods.png" alt="Adding mods from Modrinth" /></td>
-    <td width="50%"><img src="docs/screenshots/modpacks.png" alt="Browsing modpacks" /></td>
+    <td width="50%"><img src="docs/screenshots/mod-details.png" alt="A mod's page inside Merkava" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Modrinth and CurseForge search, dependencies included</sub></td>
+    <td align="center"><sub>Mod pages without leaving the launcher</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/optimise-dialog.png" alt="Optimise picks performance mods" /></td>
+    <td width="50%"><img src="docs/screenshots/modpacks.png" alt="Browsing modpacks" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Optimise: the well-known performance mods in one click</sub></td>
     <td align="center"><sub>Modpacks as a game or a server</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/instances.png" alt="Instances page" /></td>
-    <td width="50%"><img src="docs/screenshots/settings-appearance.png" alt="Appearance settings" /></td>
+    <td width="50%"><img src="docs/screenshots/host-lan-dialog.png" alt="Host for friends with e4mc" /></td>
+    <td width="50%"><img src="docs/screenshots/host-server-dialog.png" alt="Share a server through playit.gg" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Games and servers in one list</sub></td>
+    <td align="center"><sub>Host your world for friends (e4mc)</sub></td>
+    <td align="center"><sub>Share a server with a fixed address (playit.gg)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/skins.png" alt="The skin library" /></td>
+    <td width="50%"><img src="docs/screenshots/amethyst.png" alt="The Amethyst theme" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Skins and capes, your Microsoft skin added for you</sub></td>
     <td align="center"><sub>Dark, Glass, Amethyst, or a theme you make</sub></td>
   </tr>
 </table>
@@ -54,7 +71,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Ga
 
 ## Download
 
-Grab the latest build from **[Releases](https://github.com/shybruh/merkava/releases)**:
+Grab the latest build from **[Releases](https://github.com/shybruh/merkava/releases/latest)**:
 
 | File | What it is |
 |---|---|
@@ -66,93 +83,104 @@ Merkava tells you when a new version is out and updates itself in one click, the
 > [!NOTE]
 > The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
 
-> [!IMPORTANT]
-> **Microsoft sign-in is waiting on Mojang.** It's built in, but only starts working once Mojang approves Merkava for Minecraft sign-in. Until then you can play with an **[Ely.by](https://ely.by) account** (free, with skins, for single player and Ely.by servers) or an offline account (single player and servers with `online-mode=false`).
+Sign in with your **Microsoft** account in the browser, or play with an **[Ely.by](https://ely.by)** account (free, with skins) or an offline account.
 
 ## Features
 
 ### Instances
 - Vanilla, **Fabric**, **Quilt**, **Forge** (1.7.10+) and **NeoForge**, for games and dedicated servers
-- Search, sort, pin and group instances; duplicate them; drag and drop files straight onto them
+- Search, sort, pin and group instances, give them icons, duplicate them, and drag and drop files straight onto them
 - **Import** from Prism / MultiMC, CurseForge, Modrinth App, ATLauncher, the vanilla launcher or any folder
-- Play time tracking and plain-English crash hints
+- Move an instance's folder anywhere, even to another drive
+- **My settings:** save your keybinds, video and sound settings, server list and popular mods' settings once, and every new instance starts with them
+- Play time tracking
 
 ### Mods and content
 - Search and install from **Modrinth** and **CurseForge**, with required dependencies resolved and downloaded in parallel
-- Mod details inside the app: description, screenshots, versions that fit your instance, and dependencies
-- Modpacks (`.mrpack` and CurseForge zips) from the browser or a local file
+- Mod pages inside the app: description, screenshots, versions that fit your instance, and dependencies
+- Modpacks (`.mrpack` and CurseForge zips) from the browser or a local file. CurseForge files that can only be downloaded on the website **put themselves in place**: click Download, and Merkava picks the file up from your Downloads folder and checks it
 - Resource packs, shaders, data packs and worlds (including CurseForge maps)
-- Updates for mods, packs and modpacks, with a backup first
+- Updates for mods, packs and modpacks, with a backup first and **Undo** if something breaks. Pick any other version of a mod, too
 - **Optimise:** one click adds the well-known performance mods that have a build for your version
-- A mod check before launch catches duplicates, mods for the wrong loader and missing dependencies
-- Export any instance as a `.mrpack` to share it
+- **A check before launch** catches duplicates, mods for the wrong loader or Minecraft version, missing or too-old dependencies and mods that can't run together, with the fix next to each problem
+- Export any instance as a `.mrpack` or a plain `.zip` to share it
+
+### Playing with friends
+- **Host your world (games):** the **Host** button adds [e4mc](https://modrinth.com/mod/e4mc), a free community mod. Open your world to LAN and Merkava shows an address friends join from any launcher. Only you need the mod
+- **Share a server (servers):** connect your own free [playit.gg](https://playit.gg) account once, turn on **Share while it runs**, and the server gets an address that stays the same every time. Merkava runs playit's own agent (checked against a fixed checksum) only while the server runs
+- No port forwarding either way, and both work behind mobile data and shared internet (CGNAT)
 
 ### Servers
 - One-click Fabric, Quilt, Forge, NeoForge and vanilla servers
 - Live console, `server.properties` editor, EULA handling and automatic free ports
+- Server list setup: the icon and the two-line message, with Minecraft's colours and a live preview
 - Optional Ely.by sign-in for players, so friends with Ely.by accounts can join with online mode on
+- **Protected from Log4Shell** on every version that needs it, using Mojang's official fix
 - Backups before launch, with retention
+
+### When things go wrong
+- **Crash doctor:** press **Why?** after a crash and Merkava reads the crash report, says in plain words what happened and which mod is most likely the cause, and offers the fix
+- **Smaller, faster backups:** each backup only stores what changed, so backing up before every launch is quick, and each one still restores on its own
 
 ### Game options
 - Window size or fullscreen, join a server on launch, open a world straight from the launcher (1.20+)
 - Process priority, dedicated GPU preference, minimize or hide the launcher while playing
-- Java managed for you: the right version is downloaded automatically, or you can pick your own
+- Java managed for you: the right version is downloaded automatically, or you can pick your own. Memory is one slider, and the garbage collector is picked to suit your Java
 
 ### Accounts
-- **Microsoft** sign-in with a code on Microsoft's own page (your password never reaches Merkava), staying signed in between games. Upload skins and switch capes from the Skins page. **Pending Mojang's approval**
+- **Microsoft** sign-in in your own browser (saved passwords and Windows Hello work; Merkava never sees your password), with a code as a fallback. Upload skins and switch capes from the Skins page, and the skin you wear is added to your library after you sign in
 - **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
 - Offline accounts for single player and LAN
 
 ### Skins
 - A **skin editor** in panes you open, close, resize and maximise: a 3D view, the flat texture and a reference board
 - **3D view** works like Blender: orbit, pan, zoom to the pointer, grid floor, front/side/top views on 1, 3 and 7
-- **Texture** zooms down to the pixel and drags around
 - **References:** paste (Ctrl+V) or drop pictures, move and resize them, Alt+click to take colours from them
-- **Eyedropper:** hold Alt with any tool, or pick a colour from anywhere on screen
 - Layers (show/hide, opacity, reorder, merge, import a PNG as a layer), pencil, eraser, fill, colour picker, shade and noise tools, 1–3 pixel brushes, mirror painting and undo
 - Paint the base or the outer layer; classic or slim arms
 - A skin library: start from a plain figure or a blank canvas, import a PNG or any player's skin by name (Minecraft or Ely.by), export PNGs
 
 ### Looks
 - Dark, Glass (Windows Mica/Acrylic) and **Amethyst** themes
-- **Custom themes**: a simple editor (accent, surface, a soft background gradient, corner roundness) and an advanced one for every colour, applied live. Share them with Export and Import.
+- **Custom themes**: a simple editor (accent, surface, a soft background gradient, corner roundness) and an advanced one for every colour, applied live. Share them with Export and Import
 
-### Downloads
-- 32 downloads at a time, biggest files first, streamed straight to disk with live speed
-- Every file is checked against its SHA-1, and stalled connections are retried automatically
-
-### Updates
-- Checks for a new Merkava when it starts (you can turn that off in Settings → About) and offers it in a corner card with what's new
-- One click downloads it, checks its signature, installs it and restarts. The portable `Merkava.exe` replaces itself where it is
+### Speed
+- Starts with just the Instances list; everything else loads quietly in the background
+- Search results, mod pages and pictures are remembered between restarts, so they show straight away
+- 32 downloads at a time, biggest files first, streamed straight to disk. Every file is checked against its SHA-1, and stalled connections are retried
 
 ## Privacy
 
 Merkava has **no accounts system, no analytics and no telemetry**. The only thing it does on its own is check GitHub for a new version of Merkava, and you can turn that off.
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
-- Your settings, your instances and their files, backups, and the game files it downloads
-- Account names and UUIDs (`accounts.json`). For Ely.by accounts, also the sign-in token Ely.by gives back; for Microsoft accounts, the tokens that keep you signed in. **Your password is never saved:** Ely.by gets it once, when you sign in, and a Microsoft password only goes to Microsoft's own page.
+- Your settings, your instances and their files, backups, the game files it downloads, and a cache of search results and pictures (Settings → Storage → **Clear cache**)
+- Account names and UUIDs (`accounts.json`), plus the tokens that keep you signed in. **Your password is never saved:** a Microsoft password only goes to Microsoft's own page, and Ely.by gets yours once, when you sign in
+- If you connect playit.gg: the key playit gives Merkava's agent, in `playit\`. **Disconnect playit** deletes it
 
 **Who it talks to, and only when you use the feature that needs it:**
 
 | Service | Why |
 |---|---|
 | Mojang (`piston-meta.mojang.com`, `piston-data.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`) | Minecraft versions, game files and assets |
-| Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, mods, packs, modpacks, update checks, identifying mod files by hash |
+| Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, mods, packs, modpacks, update checks, identifying mod files by hash, and the e4mc mod for **Host** |
 | CurseForge (`api.curseforge.com` and its download CDN) | Search, mods, packs, modpacks, maps |
 | Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
 | Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
-| Ely.by (`authserver.ely.by`) | Signing in, and checking or refreshing the sign-in before a game starts. In game, skins and server sign-in go to Ely.by too |
-| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by (only with an Ely.by account or server) |
-| Mojang (`api.mojang.com`, `sessionserver.mojang.com`, `textures.minecraft.net`), Ely.by (`skinsystem.ely.by`) | Only when you import a player's skin by name on the Skins page |
-| GitHub (`github.com`, `objects.githubusercontent.com`) | Checking for a new Merkava (`latest.json` of the newest release) and downloading it when you choose to update. Can be turned off in Settings → About |
-| Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes. Your password goes to Microsoft's own page, never to Merkava |
+| Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
+| Ely.by (`authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and checking the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
+| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by |
+| Mojang (`api.mojang.com`, `sessionserver.mojang.com`) | Only when you import a player's skin by name on the Skins page |
+| e4mc | Only while you host a world: the e4mc mod in your game connects to e4mc's relays, and your friends' connections go through them |
+| playit.gg (`api.playit.gg`, and the agent from `github.com/playit-cloud`) | Only if you share a server: connecting your playit account, setting up the server's tunnel, and running playit's agent while the server runs. Players connect through playit's network |
+| GitHub (`github.com`, `objects.githubusercontent.com`) | Checking for a new Merkava and downloading it when you choose to update. Can be turned off in Settings → About |
 
-Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves.
+Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves. e4mc and playit.gg are free services run by others, not by Merkava.
 
 **Changes outside its own folders:**
 - Turning on *Prefer dedicated GPU* adds an entry for Java under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`. Merkava keeps track of the entries it adds.
+- When you finish a CurseForge download by hand, Merkava watches your Downloads folder and copies the finished file into the instance. It doesn't delete or move anything there.
 - Deleting a world moves it to the Recycle Bin. Deleting an instance only removes its files if you tick that option.
 
 ## Building from source
@@ -184,7 +212,7 @@ Put the contents of `merkava.key.pub` in `tauri.conf.json`, and add two reposito
 
 ### Continuous builds
 
-Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.5.0` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
+Every push and pull request is built on GitHub Actions (`.github/workflows/build.yml`), and the installer and portable exe are uploaded as artifacts. Pushing a tag like `v0.7.2` also creates a draft release with both files attached and that version's notes from [CHANGELOG.md](CHANGELOG.md) as the description. The build stops early if the changelog has no section for the version, or if the tag doesn't match the version in `package.json`. Push the version bump first, then tag: a tag marks the commit you're on when you make it.
 
 Tagged builds are signed for the updater and also attach `latest.json` (made by `scripts/latest-json.ps1`), which lists the new version, its notes, and the setup and portable exe with their signatures. Running copies read it from the newest **published** release, so nobody is offered an update until you publish the draft.
 
@@ -201,20 +229,26 @@ src-tauri/src/              Rust backend
   minecraft.rs              version JSONs, downloads (SHA-1 checked), launch arguments, Fabric/Quilt
   forge.rs                  Forge and NeoForge install (runs the installer's processors itself)
   launch.rs                 starting and stopping games and servers, logs, play time, GPU preference
-  instances.rs              instance registry, per-instance merkava.json, duplicate, import
+  log4j.rs                  Log4Shell protection for servers
+  instances.rs              instance registry, per-instance merkava.json, duplicate, import, move
   modrinth.rs, curseforge.rs  search, installs with dependencies, modpacks
+  manual.rs                 picking up CurseForge files downloaded by hand
   packs.rs, worlds.rs       resource packs, shaders, data packs, worlds and maps
-  updates.rs                mod, pack and modpack updates
-  share.rs                  .mrpack export and the pre-launch mod check
+  updates.rs                mod, pack and modpack updates, undo
+  share.rs                  .mrpack and .zip export, the pre-launch mod check
+  crash.rs                  the crash doctor
   imports.rs                importing from other launchers and local modpack files
   drop.rs                   sorting dropped files into an instance
   perf.rs                   "Optimise"
-  backups.rs                zip backups, restore and retention
+  backups.rs, snapshot.rs   backups that only store what changed, restore and retention
+  my_settings.rs            "My settings" for new instances
+  playit.rs                 sharing servers through playit.gg
   java.rs                   Java detection and Adoptium downloads
   accounts.rs               saved accounts
   elyby.rs                  Ely.by sign-in and authlib-injector
   microsoft.rs              Microsoft sign-in, skins and capes
   skins.rs                  importing skins by player name
+  cache.rs                  the saved search results and pictures
   app_update.rs             Merkava self-update (installer and portable)
   settings.rs               launcher settings
 ```
@@ -227,15 +261,14 @@ Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`,
 
 - [x] Vanilla, Fabric, Quilt, Forge and NeoForge: games and servers
 - [x] Modrinth and CurseForge: mods, packs, shaders, modpacks, maps
-- [x] Updates, backups, worlds and data packs
-- [x] Import from other launchers, `.mrpack` export, drag and drop
-- [x] Faster parallel downloads
-- [x] Ely.by accounts with skins
-- [x] Custom themes and in-app mod details
+- [x] Updates with undo, backups, worlds and data packs
+- [x] Import from other launchers, `.mrpack` and `.zip` export, drag and drop
+- [x] Microsoft and Ely.by accounts, skin upload and capes
 - [x] Skin editor and skin library
-- [x] Microsoft sign-in, skin upload and capes (built; waiting on Mojang's approval)
+- [x] Custom themes and in-app mod pages
 - [x] Self-update
-- [x] Skin editor panes, reference pictures and Blender-style 3D view
+- [x] Crash doctor and the pre-launch conflict check
+- [x] Playing with friends: e4mc for worlds, playit.gg for servers
 - [ ] Code-signed builds
 
 ## License
@@ -244,7 +277,7 @@ Merkava is free software under the [GNU General Public License v3.0](LICENSE) or
 
 ## Disclaimer
 
-Merkava is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
+Merkava is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB. e4mc and playit.gg are run by their own developers, not by Merkava.
 
 ---
 
