@@ -5,6 +5,7 @@ mod cache;
 mod crash;
 mod curseforge;
 mod data_root;
+mod news;
 mod drop;
 mod elyby;
 mod microsoft;
@@ -66,6 +67,9 @@ pub fn run() {
             data_root::data_move,
             data_root::data_take_web_storage,
             data_root::app_restart,
+            news::news_java,
+            news::news_article,
+            news::news_article_link,
             app_update::app_update_kind,
             app_update::app_update_check,
             app_update::app_update_install,

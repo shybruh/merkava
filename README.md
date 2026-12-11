@@ -142,6 +142,9 @@ Sign in with your **Microsoft** account in the browser, or play with an **[Ely.b
 - Paint the base or the outer layer; classic or slim arms
 - A skin library: start from a plain figure or a blank canvas, import a PNG or any player's skin by name (Minecraft or Ely.by), export PNGs
 
+### News
+- A **News** tab with Minecraft: Java Edition updates (releases and snapshots) from Mojang's own launcher feed. Read the full patch notes in Merkava or open them on minecraft.net. Turn it off in Settings → Appearance and Merkava downloads no news at all
+
 ### Looks
 - Dark, Glass (Windows Mica/Acrylic) and **Amethyst** themes
 - **Custom themes**: a simple editor (accent, surface, a soft background gradient, corner roundness) and an advanced one for every colour, applied live. Share them with Export and Import
@@ -170,6 +173,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
 | Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
 | CreeperHost (`maven.creeperhost.net`), BMCLAPI (`bmclapi2.bangbang93.com`) | Only when Forge's own server is too slow: the same Forge installer and libraries, checked against Forge's checksums |
+| Mojang (`launchercontent.mojang.com`), minecraft.net | Only when you open the News tab: the list of Java updates, their pictures and patch notes, and checking an article's link before opening it in your browser |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
 | Ely.by (`authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and checking the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
@@ -245,6 +249,7 @@ src-tauri/src/              Rust backend
   perf.rs                   "Optimise"
   backups.rs, snapshot.rs   backups that only store what changed, restore and retention
   my_settings.rs            "My settings" for new instances
+  news.rs                   the News tab's Java updates
   playit.rs                 sharing servers through playit.gg
   java.rs                   Java detection and Adoptium downloads
   accounts.rs               saved accounts

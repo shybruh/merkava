@@ -1,4 +1,4 @@
-export type Page = "instances" | "modpacks" | "skins" | "settings";
+export type Page = "instances" | "modpacks" | "skins" | "news" | "settings";
 
 export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
 

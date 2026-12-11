@@ -6,8 +6,11 @@ import { ThemeEditor } from "@/components/settings/ThemeEditor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppearance } from "@/lib/appearance";
+import { setNewsEnabled, useNewsEnabled } from "@/lib/news";
 import { BASE_SURFACE, backgroundImage, importTheme, newTheme, type BaseTheme, type CustomTheme } from "@/lib/custom-theme";
 import { cn } from "@/lib/utils";
 
@@ -101,6 +104,8 @@ export function AppearanceSettings() {
           </div>
         </CardContent>
       </Card>
+
+      <SidebarCard />
 
       {custom && (
         <Card>
@@ -287,5 +292,28 @@ function ImportDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Which pages show in the sidebar */
+function SidebarCard() {
+  const news = useNewsEnabled();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Sidebar</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-center gap-4">
+          <div className="flex-1">
+            <Label htmlFor="show-news">Show the News tab</Label>
+            <p className="text-xs text-muted-foreground">
+              Minecraft: Java Edition updates from Mojang. When it's off, Merkava doesn't download any news.
+            </p>
+          </div>
+          <Switch id="show-news" checked={news} onCheckedChange={setNewsEnabled} />
+        </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -12,6 +12,7 @@ import { ModProblemsDialog } from "@/components/instance/ModProblemsDialog";
 import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import { ReviewServerModsDialog } from "@/components/instance/ReviewServerModsDialog";
 import { dataLocation } from "@/lib/data-location";
+import { useNewsEnabled } from "@/lib/news";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { defaultServer, makeInstance } from "@/lib/instance-defaults";
@@ -53,6 +54,7 @@ const pages = {
   modpacks: () => import("@/pages/ModpacksPage").then((m) => ({ default: m.ModpacksPage })),
   settings: () => import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
   skins: () => import("@/pages/SkinsPage").then((m) => ({ default: m.SkinsPage })),
+  news: () => import("@/pages/NewsPage").then((m) => ({ default: m.NewsPage })),
   // A mod's description (Markdown and HTML cleaning)
   body: () => import("@/lib/project-body"),
 };
@@ -60,6 +62,7 @@ const InstancePage = lazy(pages.instance);
 const ModpacksPage = lazy(pages.modpacks);
 const SettingsPage = lazy(pages.settings);
 const SkinsPage = lazy(pages.skins);
+const NewsPage = lazy(pages.news);
 
 function preloadPages() {
   const all = Object.values(pages);
@@ -98,6 +101,11 @@ export default function App() {
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
   instancesRef.current = instances;
+  // Turned off in Settings: leave the News page if it's open
+  const newsEnabled = useNewsEnabled();
+  useEffect(() => {
+    if (!newsEnabled) setPage((p) => (p === "news" ? "instances" : p));
+  }, [newsEnabled]);
   // The portable/custom data folder couldn't be used this time (read-only, drive not connected)
   useEffect(() => {
     dataLocation()
@@ -546,6 +554,7 @@ export default function App() {
       <Sidebar
         page={page}
         onNavigate={navigate}
+        hidden={newsEnabled ? [] : ["news"]}
         account={{
           accounts,
           activeAccount,
@@ -619,6 +628,7 @@ export default function App() {
                     onCreate={createInstance}
                   />
                 ))}
+              {page === "news" && newsEnabled && <NewsPage />}
               {page === "settings" && <SettingsPage />}
             </Suspense>
           </main>
