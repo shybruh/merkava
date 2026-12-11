@@ -5,6 +5,10 @@
 //! (see elyby.rs) also keep an access token, which never leaves the backend.
 //! Microsoft accounts (see microsoft.rs) keep a Microsoft refresh token and a Minecraft token,
 //! which never leave the backend either.
+//!
+//! On Windows the file is encrypted for the signed-in Windows user (DPAPI), so another user, or a
+//! copy of the file on another PC, can't read the tokens. Plain files from older versions are read
+//! once and rewritten encrypted.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
@@ -80,11 +84,17 @@ pub struct MicrosoftTokens {
     pub xuid: String,
 }
 
-/// 32 random hex digits (std's hasher seeds come from the OS's random source)
+/// 32 random hex digits from the OS's secure random source
 fn random_hex() -> String {
-    let a = RandomState::new().hash_one(std::time::SystemTime::now());
-    let b = RandomState::new().hash_one(std::process::id());
-    format!("{a:016x}{b:016x}")
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        // Practically never happens; std's hasher keys are seeded from the OS's random source too
+        let a = RandomState::new().hash_one(std::time::SystemTime::now());
+        let b = RandomState::new().hash_one(std::process::id());
+        bytes[..8].copy_from_slice(&a.to_le_bytes());
+        bytes[8..].copy_from_slice(&b.to_le_bytes());
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -95,11 +105,56 @@ fn file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(settings::data_dir(app)?.join("accounts.json"))
 }
 
+/// Starts an encrypted accounts file; anything else is the plain JSON older versions wrote
+const SEALED: &[u8] = b"MERKAVA-DPAPI-1\n";
+
+/// What the accounts file held
+enum Stored {
+    Sealed(Accounts),
+    /// Plain JSON from an older version (or a platform without DPAPI)
+    Plain(Accounts),
+}
+
+/// The file's bytes as accounts. Err when it's encrypted but can't be decrypted here.
+fn open(bytes: &[u8]) -> Result<Stored, String> {
+    match bytes.strip_prefix(SEALED) {
+        Some(sealed) => Ok(Stored::Sealed(serde_json::from_slice(&secret::unseal(sealed)?).unwrap_or_default())),
+        None => Ok(Stored::Plain(serde_json::from_slice(bytes).unwrap_or_default())),
+    }
+}
+
+/// The accounts as file bytes: encrypted where the platform can
+fn close(accounts: &Accounts) -> Result<Vec<u8>, String> {
+    let json = serde_json::to_vec_pretty(accounts).map_err(err)?;
+    Ok(match secret::seal(&json)? {
+        Some(sealed) => [SEALED, &sealed].concat(),
+        None => json,
+    })
+}
+
 pub(crate) fn load(app: &AppHandle) -> Result<Accounts, String> {
-    match std::fs::read_to_string(file(app)?) {
-        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
-        Err(e) => Err(err(e)),
+    let path = file(app)?;
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Accounts::default()),
+        Err(e) => return Err(err(e)),
+    };
+    match open(&bytes) {
+        Ok(Stored::Sealed(accounts)) => Ok(accounts),
+        Ok(Stored::Plain(accounts)) => {
+            // From an older version: rewrite it encrypted straight away
+            if secret::AVAILABLE && !bytes.is_empty() {
+                save(app, &accounts)?;
+            }
+            Ok(accounts)
+        }
+        Err(e) => {
+            // Encrypted for another Windows user or PC: its tokens are no use here. Keep the file
+            // aside (not deleted) and start with no accounts, so the player can sign in again.
+            eprintln!("[accounts] can't decrypt accounts.json ({e}); moving it aside");
+            let _ = std::fs::rename(&path, path.with_extension("json.unreadable"));
+            Ok(Accounts::default())
+        }
     }
 }
 
@@ -107,8 +162,66 @@ pub(crate) fn save(app: &AppHandle, accounts: &Accounts) -> Result<(), String> {
     let path = file(app)?;
     std::fs::create_dir_all(path.parent().unwrap()).map_err(err)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(accounts).map_err(err)?).map_err(err)?;
+    std::fs::write(&tmp, close(accounts)?).map_err(err)?;
     std::fs::rename(&tmp, &path).map_err(err)
+}
+
+/// Encryption tied to the signed-in Windows user (DPAPI). Elsewhere the file stays plain.
+mod secret {
+    #[cfg(windows)]
+    pub const AVAILABLE: bool = true;
+    #[cfg(not(windows))]
+    pub const AVAILABLE: bool = false;
+
+    /// Mixed into the encryption, so another program's DPAPI calls can't open this file by accident
+    #[cfg(windows)]
+    const ENTROPY: &[u8] = b"com.merkava.launcher/accounts";
+
+    #[cfg(windows)]
+    fn dpapi(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let entropy = CRYPT_INTEGER_BLOB { cbData: ENTROPY.len() as u32, pbData: ENTROPY.as_ptr() as *mut u8 };
+        let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        // SAFETY: the input blobs point at live slices for the whole call (Windows only reads them);
+        // on success Windows allocates `output` with LocalAlloc, copied out below and freed once.
+        let ok = unsafe {
+            if protect {
+                CryptProtectData(&input, std::ptr::null(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+            } else {
+                CryptUnprotectData(&input, std::ptr::null_mut(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+            }
+        };
+        if ok == 0 || output.pbData.is_null() {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: Windows returned `cbData` bytes at `pbData`
+        let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+        unsafe { LocalFree(output.pbData as _) };
+        Ok(bytes)
+    }
+
+    /// Encrypted bytes, or None where there's no DPAPI
+    #[cfg(windows)]
+    pub fn seal(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        dpapi(data, true).map(Some).map_err(|e| format!("Couldn't encrypt the accounts file: {e}"))
+    }
+
+    #[cfg(not(windows))]
+    pub fn seal(_data: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        Ok(None)
+    }
+
+    #[cfg(windows)]
+    pub fn unseal(data: &[u8]) -> Result<Vec<u8>, String> {
+        dpapi(data, false)
+    }
+
+    #[cfg(not(windows))]
+    pub fn unseal(_data: &[u8]) -> Result<Vec<u8>, String> {
+        Err("this platform can't decrypt it".into())
+    }
 }
 
 /// Minecraft's rule: 3–16 letters, digits or underscores.
@@ -185,6 +298,46 @@ mod tests {
         // What a vanilla offline-mode server gives these names
         assert_eq!(offline_uuid("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f");
         assert_eq!(offline_uuid("jeb_"), "a762f560-4fce-3236-812a-b80efff0b62b");
+    }
+
+    fn sample() -> Accounts {
+        let mut a = Accounts { accounts: vec![Account { uuid: "u".into(), username: "Steve".into(), kind: AccountType::Elyby }], ..Default::default() };
+        a.tokens.insert("u".into(), "secret-token-123".into());
+        a
+    }
+
+    #[test]
+    fn client_tokens_are_random_hex() {
+        let (a, b) = (random_hex(), random_hex());
+        assert!(a.len() == 32 && a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn saved_file_hides_tokens_and_reads_back() {
+        let bytes = close(&sample()).unwrap();
+        if secret::AVAILABLE {
+            assert!(bytes.starts_with(SEALED));
+            assert!(!String::from_utf8_lossy(&bytes).contains("secret-token-123"));
+        }
+        let Ok(Stored::Sealed(back) | Stored::Plain(back)) = open(&bytes) else { panic!("couldn't read it back") };
+        assert_eq!(back.tokens.get("u").map(String::as_str), Some("secret-token-123"));
+    }
+
+    #[test]
+    fn old_plain_files_still_load() {
+        let plain = serde_json::to_vec(&sample()).unwrap();
+        assert!(matches!(open(&plain), Ok(Stored::Plain(a)) if a.accounts[0].username == "Steve"));
+    }
+
+    #[test]
+    fn tampered_files_are_refused() {
+        if secret::AVAILABLE {
+            let mut bytes = close(&sample()).unwrap();
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0xff;
+            assert!(open(&bytes).is_err());
+        }
     }
 
     #[test]

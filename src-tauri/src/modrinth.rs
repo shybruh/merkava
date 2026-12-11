@@ -296,6 +296,28 @@ struct ApiProjectMeta {
     icon_url: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct ApiProjectSides {
+    id: String,
+    #[serde(default)]
+    client_side: String,
+    #[serde(default)]
+    server_side: String,
+}
+
+/// Each project's (client_side, server_side): "required", "optional", "unsupported" or "unknown"
+pub(crate) async fn project_sides(client: &reqwest::Client, ids: &[String]) -> HashMap<String, (String, String)> {
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(100) {
+        let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
+        let url = format!("{API}/projects?ids={}", encode(&json_list(&refs)));
+        if let Ok(projects) = minecraft::get_json::<Vec<ApiProjectSides>>(client, &url).await {
+            out.extend(projects.into_iter().map(|p| (p.id, (p.client_side, p.server_side))));
+        }
+    }
+    out
+}
+
 pub(crate) async fn projects_meta(client: &reqwest::Client, ids: &[String]) -> Vec<ModMeta> {
     let mut out = Vec::new();
     for chunk in ids.chunks(100) {

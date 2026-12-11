@@ -910,6 +910,74 @@ pub async fn instance_duplicate(app: AppHandle, store: State<'_, InstanceStore>,
     view(&app, meta, &dir)
 }
 
+/// Make a server instance from a game instance: `instance` is the new server (made by the
+/// frontend), and the game's mods (except `leave_out`), configs and KubeJS scripts are copied
+/// into it. Only copies: the game instance isn't changed.
+#[tauri::command]
+pub async fn instance_make_server(
+    app: AppHandle,
+    store: State<'_, InstanceStore>,
+    from: String,
+    mut instance: InstanceMeta,
+    path: String,
+    leave_out: Vec<String>,
+) -> Result<InstanceView, String> {
+    let src = instance_path(&app, &from)?;
+    if read_meta(&src)?.kind != Kind::Client {
+        return Err("Servers can only be made from game instances".into());
+    }
+    if instance.kind != Kind::Server {
+        return Err("The new instance has to be a server".into());
+    }
+    instance.validate()?;
+    let dir = PathBuf::from(&path);
+    {
+        let _guard = store.lock.lock().map_err(err)?;
+        let registry = read_registry(&settings::data_dir(&app)?)?;
+        if registry.instances.iter().any(|e| e.id == instance.id || e.path == dir) {
+            return Err("Another instance already uses this folder".into());
+        }
+        create_on_disk(&dir, &instance)?;
+    }
+
+    let (from_dir, to_dir) = (src.clone(), dir.clone());
+    let copied = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let leave_out: HashSet<String> = leave_out.into_iter().map(|f| f.to_lowercase()).collect();
+        let mods = from_dir.join("mods");
+        if mods.is_dir() {
+            std::fs::create_dir_all(to_dir.join("mods")).map_err(err)?;
+            for entry in std::fs::read_dir(&mods).map_err(err)?.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let lower = name.to_lowercase();
+                // Disabled mods (.jar.disabled) stay behind too
+                if !entry.path().is_file() || !lower.ends_with(".jar") || leave_out.contains(&lower) {
+                    continue;
+                }
+                std::fs::copy(entry.path(), to_dir.join("mods").join(&name)).map_err(|e| format!("Couldn't copy {name}: {e}"))?;
+            }
+        }
+        for sub in ["config", "defaultconfigs", "kubejs"] {
+            if from_dir.join(sub).is_dir() {
+                copy_tree(&from_dir.join(sub), &to_dir.join(sub), &[])?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)?;
+    if let Err(e) = copied {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+
+    let _guard = store.lock.lock().map_err(err)?;
+    let data = settings::data_dir(&app)?;
+    let mut registry = read_registry(&data)?;
+    registry.instances.push(RegistryEntry { id: instance.id.clone(), path: dir.clone() });
+    write_registry(&data, &registry)?;
+    view(&app, instance, &dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -304,15 +304,19 @@ pub async fn instance_export_zip(app: AppHandle, id: String, path: String, optio
 pub(crate) struct JarInfo {
     /// Mod ids it adds (with display names), and ids it also provides
     pub(crate) mods: Vec<(String, String)>,
-    provides: Vec<String>,
+    pub(crate) provides: Vec<String>,
     /// Version of each mod id it adds (and provides), as its metadata says
     pub(crate) versions: HashMap<String, String>,
     /// Required mod ids, from each metadata file the jar has
-    requires: Vec<Require>,
+    pub(crate) requires: Vec<Require>,
     /// Mods it says it can't run with (Fabric/Quilt `breaks`, NeoForge `type="incompatible"`)
     breaks: Vec<Require>,
     /// Fabric/Quilt mods marked client-only (or server-only) are skipped on the other side
-    environment: Option<&'static str>,
+    pub(crate) environment: Option<&'static str>,
+    /// Forge/NeoForge `clientSideOnly=true`: the loader skips it on servers
+    pub(crate) client_side_only: bool,
+    /// Forge/NeoForge `displayTest="IGNORE_ALL_VERSION"`: servers don't need it (often a client-only mod)
+    pub(crate) ignore_all_versions: bool,
     fabric: bool,
     quilt: bool,
     forge: bool,
@@ -332,17 +336,24 @@ enum Meta {
 }
 
 #[derive(Debug)]
-struct Require {
-    id: String,
+pub(crate) struct Require {
+    pub(crate) id: String,
     /// Display name of the mod that needs it
     needed_by: String,
     /// "BOTH", "CLIENT" or "SERVER"
-    side: &'static str,
+    pub(crate) side: &'static str,
     from: Meta,
     /// Quilt's `unless`: not needed when this mod is there
     unless: Option<String>,
     /// Which versions will do (None: any)
     range: Option<Range>,
+}
+
+#[cfg(test)]
+impl Require {
+    pub(crate) fn for_test(id: &str) -> Self {
+        Require { id: id.into(), needed_by: String::new(), side: "BOTH", from: Meta::Fabric, unless: None, range: None }
+    }
 }
 
 /// A version requirement as the metadata writes it
@@ -638,6 +649,16 @@ fn read_mods_toml(text: &str, from: Meta, info: &mut JarInfo) {
                 if let (Some(name), Some(last)) = (toml_value(line), info.mods.last_mut()) {
                     current_name = name.clone();
                     last.1 = name;
+                }
+            }
+            (Section::Mod, "displayTest") => {
+                if toml_value(line).is_some_and(|v| v.eq_ignore_ascii_case("IGNORE_ALL_VERSION")) {
+                    info.ignore_all_versions = true;
+                }
+            }
+            (_, "clientSideOnly") => {
+                if toml_value(line).as_deref() == Some("true") {
+                    info.client_side_only = true;
                 }
             }
             (Section::Dep, "modId") => dep.id = toml_value(line),

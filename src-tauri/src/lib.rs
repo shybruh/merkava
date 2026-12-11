@@ -21,6 +21,7 @@ mod modrinth;
 mod packs;
 mod perf;
 mod settings;
+mod server_mods;
 mod share;
 mod skins;
 mod snapshot;
@@ -86,6 +87,8 @@ pub fn run() {
             my_settings::my_settings_apply,
             my_settings::my_settings_clear,
             instances::instance_duplicate,
+            instances::instance_make_server,
+            server_mods::server_mod_sides,
             instances::instance_move,
             cache::cache_load,
             cache::cache_save,

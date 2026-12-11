@@ -239,6 +239,13 @@ async fn files_by_id(client: &reqwest::Client, ids: &[u64]) -> Result<HashMap<u6
     Ok(out)
 }
 
+/// Of these files, the ones CurseForge tags "Client" and not "Server" (empty when CurseForge can't be reached)
+pub(crate) async fn client_only_files(client: &reqwest::Client, ids: &[u64]) -> std::collections::HashSet<u64> {
+    let files = if ids.is_empty() { HashMap::new() } else { files_by_id(client, ids).await.unwrap_or_default() };
+    let tagged = |f: &CfFile, t: &str| f.game_versions.iter().any(|v| v == t);
+    files.into_values().filter(|f| tagged(f, "Client") && !tagged(f, "Server")).map(|f| f.id).collect()
+}
+
 // ---------- helpers ----------
 
 fn loader_type(loader: &str) -> Option<u32> {

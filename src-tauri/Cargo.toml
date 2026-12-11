@@ -38,6 +38,10 @@ base64 = "0.23"
 trash = "5"
 tauri-plugin-updater = "2"
 
+# Encrypts accounts.json for the Windows user (DPAPI)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

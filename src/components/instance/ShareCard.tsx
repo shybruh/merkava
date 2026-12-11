@@ -2,7 +2,7 @@
 // or a plain zip with every file inside.
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Copy, FileArchive, Loader2, PackageOpen } from "lucide-react";
+import { Copy, FileArchive, Loader2, PackageOpen, Server } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MakeServerDialog } from "@/components/instance/MakeServerDialog";
 import { folderName } from "@/lib/launcher-settings";
 import { formatBytes } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
@@ -45,6 +46,7 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
   const isServer = instance.kind === "server";
 
   const [dupOpen, setDupOpen] = useState(false);
+  const [serverOpen, setServerOpen] = useState(false);
   const [dupName, setDupName] = useState("");
   const [copyWorlds, setCopyWorlds] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
@@ -119,7 +121,9 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
       <CardHeader>
         <CardTitle>Copy & share</CardTitle>
         <CardDescription>
-          {isServer ? "Make a copy to try changes safely." : "Make a copy to try changes safely, or export a modpack for friends."}
+          {isServer
+            ? "Make a copy to try changes safely."
+            : "Make a copy to try changes safely, export a modpack for friends, or make a server from it."}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
@@ -145,9 +149,14 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
               <FileArchive className="size-4" />
               Export as .zip…
             </Button>
+            <Button variant="outline" disabled={busy} onClick={() => setServerOpen(true)}>
+              <Server className="size-4" />
+              Make a server…
+            </Button>
           </>
         )}
       </CardContent>
+      {!isServer && <MakeServerDialog instance={instance} open={serverOpen} onOpenChange={setServerOpen} />}
 
       <Dialog open={dupOpen} onOpenChange={(o) => !duplicating && setDupOpen(o)}>
         <DialogContent>
