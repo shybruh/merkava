@@ -117,16 +117,24 @@ fn export_plan(dir: &Path, options: &ExportOptions) -> Vec<(String, PathBuf, boo
     plan
 }
 
-fn write_pack(target: &Path, index: &Value, bundled: &[(String, PathBuf)]) -> Result<(), String> {
-    let tmp = target.with_extension("mrpack-part");
+/// Write a zip through a temporary file, so a failed export never leaves half a file behind.
+/// `texts` are written first, then each file at `prefix` + its path.
+fn write_zip(target: &Path, texts: &[(&str, Vec<u8>)], files: &[(String, PathBuf)], prefix: &str) -> Result<(), String> {
+    let tmp = target.with_extension("part");
     let result = (|| {
         let mut zip = zip::ZipWriter::new(BufWriter::new(File::create(&tmp).map_err(|e| format!("Can't write {}: {e}", target.display()))?));
-        let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("modrinth.index.json", options).map_err(err)?;
-        zip.write_all(&serde_json::to_vec_pretty(index).map_err(err)?).map_err(err)?;
-        for (rel, path) in bundled {
+        let deflated = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        // Jars and zips are compressed already: storing them is much faster and hardly bigger
+        let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in texts {
+            zip.start_file(*name, deflated).map_err(err)?;
+            zip.write_all(bytes).map_err(err)?;
+        }
+        for (rel, path) in files {
             let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-            zip.start_file(format!("overrides/{rel}"), options.large_file(size >= u32::MAX as u64)).map_err(err)?;
+            let packed = [".jar", ".zip", ".png", ".mca"].iter().any(|ext| rel.to_lowercase().ends_with(ext));
+            let options = if packed { stored } else { deflated };
+            zip.start_file(format!("{prefix}{rel}"), options.large_file(size >= u32::MAX as u64)).map_err(err)?;
             let mut file = File::open(path).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
             std::io::copy(&mut file, &mut zip).map_err(err)?;
         }
@@ -224,13 +232,69 @@ pub async fn instance_export(app: AppHandle, state: State<'_, JavaState>, id: St
     });
     let target = PathBuf::from(path);
     let (linked, bundled_count) = (files.len(), bundled.len());
+    let index = serde_json::to_vec_pretty(&index).map_err(err)?;
     tauri::async_runtime::spawn_blocking({
         let target = target.clone();
-        move || write_pack(&target, &index, &bundled)
+        move || write_zip(&target, &[("modrinth.index.json", index)], &bundled, "overrides/")
     })
     .await
     .map_err(err)??;
     Ok(ExportResult { linked, bundled: bundled_count, size_bytes: std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0) })
+}
+
+fn loader_title(loader: &str) -> &'static str {
+    match loader {
+        "fabric" => "Fabric",
+        "quilt" => "Quilt",
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
+        _ => "no mod loader",
+    }
+}
+
+/// What goes in the README of a zip export: what to install, and where the files go
+fn zip_readme(name: &str, mc: &str, loader: &str, loader_version: &str) -> String {
+    let needs = match loader {
+        "" | "vanilla" => format!("Minecraft {mc}"),
+        l if loader_version.is_empty() => format!("Minecraft {mc} with {}", loader_title(l)),
+        l => format!("Minecraft {mc} with {} {loader_version}", loader_title(l)),
+    };
+    format!(
+        "{name}\r\n\r\nNeeds {needs}.\r\n\r\nTo play it:\r\n\
+         1. In your launcher, make a new instance (or profile) for {needs}.\r\n\
+         2. Open that instance's folder (the one with mods, config and saves in it; for the official launcher it's .minecraft).\r\n\
+         3. Copy everything from this zip into it, except this README. Replace files if asked.\r\n\r\n\
+         Exported from Merkava.\r\n"
+    )
+}
+
+/// Save a game instance as a plain zip: its folders exactly as they are (all mods inside, nothing
+/// linked), plus a README with the Minecraft and loader version. For friends who install by hand
+/// or use a launcher that doesn't take .mrpack files.
+#[tauri::command]
+pub async fn instance_export_zip(app: AppHandle, id: String, path: String, options: ExportOptions) -> Result<ExportResult, String> {
+    let dir = instances::instance_path(&app, &id)?;
+    let meta = instances::read_meta(&dir)?;
+    if meta.kind != Kind::Client {
+        return Err("Only game instances can be exported this way".into());
+    }
+    let text = |key: &str| meta.rest.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let mc = text("mcVersion");
+    let loader_version = text("loaderVersion");
+    let loader_version = loader_version.strip_prefix(&format!("{mc}-")).unwrap_or(&loader_version).to_string();
+    let readme = zip_readme(&meta.name, &mc, &text("loader"), &loader_version).into_bytes();
+    let target = PathBuf::from(path);
+    let count = tauri::async_runtime::spawn_blocking({
+        let target = target.clone();
+        move || -> Result<usize, String> {
+            let files: Vec<(String, PathBuf)> = export_plan(&dir, &options).into_iter().map(|(rel, path, _)| (rel, path)).collect();
+            write_zip(&target, &[("README.txt", readme)], &files, "")?;
+            Ok(files.len())
+        }
+    })
+    .await
+    .map_err(err)??;
+    Ok(ExportResult { linked: 0, bundled: count, size_bytes: std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0) })
 }
 
 // ---------- mod check ----------
@@ -1224,6 +1288,30 @@ displayName=\"Flywheel\"
                 println!("   {} | {} | {:?}", p.kind, p.message, p.files);
             }
         }
+    }
+
+    #[test]
+    fn zip_export_keeps_folders_and_explains_itself() {
+        let dir = std::env::temp_dir().join("merkava-export-zip");
+        let _ = std::fs::remove_dir_all(&dir);
+        for f in ["mods/sodium.jar", "mods/off.jar.disabled", "config/sodium-options.json", "options.txt"] {
+            let path = dir.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        let options = ExportOptions { version: String::new(), config: true, resource_packs: true, shaders: true, options: false, worlds: false };
+        let files: Vec<(String, PathBuf)> = export_plan(&dir, &options).into_iter().map(|(r, p, _)| (r, p)).collect();
+        let target = dir.join("out.zip");
+        let readme = zip_readme("Survival", "1.21.1", "fabric", "0.16.10");
+        assert!(readme.contains("Needs Minecraft 1.21.1 with Fabric 0.16.10."), "{readme}");
+        write_zip(&target, &[("README.txt", readme.into_bytes())], &files, "").unwrap();
+        let zip = zip::ZipArchive::new(File::open(&target).unwrap()).unwrap();
+        let mut names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
+        names.sort();
+        assert_eq!(names, ["README.txt", "config/sodium-options.json", "mods/sodium.jar"]);
+        assert!(!dir.join("out.part").exists());
+        assert_eq!(zip_readme("V", "1.21.1", "vanilla", ""), zip_readme("V", "1.21.1", "", ""));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

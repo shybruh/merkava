@@ -45,6 +45,12 @@ export async function exportInstance(id: string, path: string, options: ExportOp
   return invoke<ExportResult>("instance_export", { id, path, options });
 }
 
+/** A plain zip of the instance's folders with every file inside, plus a README */
+export async function exportInstanceZip(id: string, path: string, options: ExportOptions): Promise<ExportResult> {
+  if (!isTauri()) return { linked: 0, bundled: 52, sizeBytes: 180_000_000 };
+  return invoke<ExportResult>("instance_export_zip", { id, path, options });
+}
+
 /** Likely problems with the instance's mods (empty when it looks fine) */
 export async function checkMods(id: string): Promise<ModProblem[]> {
   if (!isTauri()) return [];

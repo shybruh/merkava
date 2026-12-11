@@ -70,6 +70,7 @@ pub fn run() {
             settings::settings_set_java_defaults,
             settings::settings_set_game,
             share::instance_export,
+            share::instance_export_zip,
             share::mods_check,
             my_settings::my_settings_info,
             my_settings::my_settings_save,

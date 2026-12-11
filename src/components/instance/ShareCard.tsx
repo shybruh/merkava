@@ -1,7 +1,8 @@
-// Duplicate an instance, or export it as an .mrpack to give to friends.
+// Duplicate an instance, or export it to give to friends: as an .mrpack (mods linked to Modrinth)
+// or a plain zip with every file inside.
 import { useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Copy, Loader2, PackageOpen } from "lucide-react";
+import { Copy, FileArchive, Loader2, PackageOpen } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { folderName } from "@/lib/launcher-settings";
 import { formatBytes } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
-import { duplicateInstance, exportInstance, type ExportOptions } from "@/lib/share";
+import { duplicateInstance, exportInstance, exportInstanceZip, type ExportOptions } from "@/lib/share";
 import type { Instance } from "@/types";
 
 function Check({
@@ -48,7 +49,15 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
   const [copyWorlds, setCopyWorlds] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
-  const [exportOpen, setExportOpen] = useState(false);
+  /** Which export the dialog is for (null: closed) */
+  const [exportAs, setExportAs] = useState<"mrpack" | "zip" | null>(null);
+  // Kept while the dialog fades out, so its text doesn't switch on the way
+  const [shown, setShown] = useState<"mrpack" | "zip">("mrpack");
+  const zip = shown === "zip";
+  const openExport = (as: "mrpack" | "zip") => {
+    setShown(as);
+    setExportAs(as);
+  };
   const [exporting, setExporting] = useState(false);
   const [options, setOptions] = useState<ExportOptions>({
     version: instance.modpack?.version ?? "1.0.0",
@@ -79,18 +88,24 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
   }
 
   async function exportPack() {
-    const path = await save({
-      title: "Export as modpack",
-      defaultPath: `${folderName(instance.name)}-${options.version.trim() || "1.0.0"}.mrpack`,
-      filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
-    });
+    const path = await save(
+      zip
+        ? { title: "Export as zip", defaultPath: `${folderName(instance.name)}.zip`, filters: [{ name: "Zip file", extensions: ["zip"] }] }
+        : {
+            title: "Export as modpack",
+            defaultPath: `${folderName(instance.name)}-${options.version.trim() || "1.0.0"}.mrpack`,
+            filters: [{ name: "Modrinth modpack", extensions: ["mrpack"] }],
+          },
+    );
     if (!path) return;
     setExporting(true);
     try {
-      const result = await exportInstance(instance.id, path, options);
-      setExportOpen(false);
+      const result = zip ? await exportInstanceZip(instance.id, path, options) : await exportInstance(instance.id, path, options);
+      setExportAs(null);
       toast.success(`Exported ${instance.name}`, {
-        description: `${formatBytes(result.sizeBytes)}. ${result.linked} files download from Modrinth on import, ${result.bundled} are inside the pack.`,
+        description: zip
+          ? `${formatBytes(result.sizeBytes)}, ${result.bundled} files. The README inside says what to install.`
+          : `${formatBytes(result.sizeBytes)}. ${result.linked} files download from Modrinth on import, ${result.bundled} are inside the pack.`,
       });
     } catch (e) {
       toast.error("Couldn't export", { description: String(e) });
@@ -121,10 +136,16 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
           Duplicate…
         </Button>
         {!isServer && (
-          <Button variant="outline" disabled={busy} onClick={() => setExportOpen(true)}>
-            <PackageOpen className="size-4" />
-            Export as .mrpack…
-          </Button>
+          <>
+            <Button variant="outline" disabled={busy} onClick={() => openExport("mrpack")}>
+              <PackageOpen className="size-4" />
+              Export as .mrpack…
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => openExport("zip")}>
+              <FileArchive className="size-4" />
+              Export as .zip…
+            </Button>
+          </>
         )}
       </CardContent>
 
@@ -163,20 +184,25 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
         </DialogContent>
       </Dialog>
 
-      <Dialog open={exportOpen} onOpenChange={(o) => !exporting && setExportOpen(o)}>
+      <Dialog open={exportAs !== null} onOpenChange={(o) => !exporting && !o && setExportAs(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Export {instance.name}</DialogTitle>
+            <DialogTitle>
+              Export {instance.name} as {zip ? "a zip" : "an .mrpack"}
+            </DialogTitle>
             <DialogDescription>
-              An .mrpack opens in Merkava, Modrinth App, Prism and most launchers. Mods Modrinth hosts are linked, so the file stays small;
-              the rest (like CurseForge-only mods) go inside it.
+              {zip
+                ? "The instance's folders with every mod inside, for friends who install by hand or use any launcher: they copy it into their instance folder. A README inside says which Minecraft and mod loader to use. Bigger than an .mrpack."
+                : "An .mrpack opens in Merkava, Modrinth App, Prism and most launchers. Mods Modrinth hosts are linked, so the file stays small; the rest (like CurseForge-only mods) go inside it."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label htmlFor="pack-version">Version</Label>
-              <Input id="pack-version" className="w-40" value={options.version} onChange={(e) => set({ version: e.target.value })} />
-            </div>
+            {!zip && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="pack-version">Version</Label>
+                <Input id="pack-version" className="w-40" value={options.version} onChange={(e) => set({ version: e.target.value })} />
+              </div>
+            )}
             <div className="grid gap-3">
               <p className="text-sm font-medium">Include, besides mods</p>
               <Check
