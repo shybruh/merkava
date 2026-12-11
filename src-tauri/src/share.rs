@@ -371,8 +371,8 @@ impl Range {
     }
 
     /// Whether version `have` fits. None when either side can't be read, so it isn't reported.
-    fn matches(&self, have: &str) -> Option<bool> {
-        let have = version_core(have)?;
+    fn matches(&self, have_str: &str) -> Option<bool> {
+        let have = version_core(have_str)?;
         match self {
             Range::Fabric(list) => {
                 let results: Vec<Option<bool>> = list.iter().map(|p| fabric_matches(p, &have)).collect();
@@ -384,7 +384,8 @@ impl Range {
                     Some(false)
                 }
             }
-            Range::Maven(s) => maven_matches(s, &have),
+            // Maven reads past a dash: 1.20.1-4.15.0 sits between 1.20.1-4 and 1.20.1-5
+            Range::Maven(s) => maven_matches(s, &maven_core(have_str)?),
         }
     }
 
@@ -517,6 +518,24 @@ fn maven_groups(s: &str) -> Vec<(String, bool, String, bool)> {
     out
 }
 
+/// The numbers of a version as Maven orders them, reading on past dashes: "1.20.1-4.15.0" is
+/// [1, 20, 1, 4, 15, 0]. Stops at the first part that isn't a number ("1.0-beta" is [1, 0]).
+fn maven_core(v: &str) -> Option<Vec<u64>> {
+    let v = v.trim().split('+').next()?;
+    let mut out = Vec::new();
+    for seg in v.split(['.', '-']) {
+        let digits: String = seg.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            break;
+        }
+        out.push(digits.parse().ok()?);
+        if digits.len() < seg.len() {
+            break;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 fn maven_matches(s: &str, have: &[u64]) -> Option<bool> {
     use std::cmp::Ordering::*;
     let groups = maven_groups(s);
@@ -525,7 +544,7 @@ fn maven_matches(s: &str, have: &[u64]) -> Option<bool> {
     }
     let mut unknown = false;
     for (lo, lo_in, hi, hi_in) in groups {
-        let bound = |b: &str| if b.is_empty() { Some(None) } else { version_core(b).map(Some) };
+        let bound = |b: &str| if b.is_empty() { Some(None) } else { maven_core(b).map(Some) };
         let (Some(lo), Some(hi)) = (bound(&lo), bound(&hi)) else {
             unknown = true;
             continue;
@@ -907,6 +926,12 @@ fn check_jars(jars: &[(String, JarInfo)], loader: &str, mc: &str, side: &str) ->
     let mut available: HashSet<&str> = BUILT_IN.into_iter().collect();
     // Version and jar of each mod id (only ids a jar adds or provides itself, not nested ones)
     let mut versions: HashMap<&str, (&str, &str)> = HashMap::new();
+    // Sinytra Connector runs Fabric mods on Forge and NeoForge (its mod sits in META-INF/jarjar)
+    let connector = matches!(loader, "forge" | "neoforge") && jars.iter().any(|(_, i)| i.mods.iter().map(|(id, _)| id).chain(&i.nested).any(|id| id == "connectormod"));
+    let fits_loader = |info: &JarInfo, loader: &str, mc: &str| match fits_loader(info, loader, mc) {
+        Some(false) if connector && info.fabric => Some(true),
+        fits => fits,
+    };
     for (file, info) in jars.iter().copied() {
         let fits = fits_loader(info, loader, mc);
         if fits == Some(false) {
@@ -959,7 +984,7 @@ fn check_jars(jars: &[(String, JarInfo)], loader: &str, mc: &str, side: &str) ->
             let dep = &req.id;
             if dep == "minecraft" {
                 if let Some(range) = req.range.as_ref().filter(|_| plain_mc(mc)) {
-                    if range.matches(mc) == Some(false) && reported.insert((dep.clone(), file.clone())) {
+                    if range.matches(mc) == Some(false) && !forge_lets_through(range, loader, mc) && reported.insert((dep.clone(), file.clone())) {
                         problems.push(ModProblem {
                             kind: "minecraft",
                             message: format!("{} is made for Minecraft {}, not {mc}", req.needed_by, range.describe()),
@@ -1031,6 +1056,15 @@ fn check_jars(jars: &[(String, JarInfo)], loader: &str, mc: &str, side: &str) ->
 }
 
 /// A release number like 1.21.1 or 26.3 (snapshots are skipped: mods write those differently)
+/// Forge and NeoForge load mods whose Minecraft range stops just short of the running version:
+/// Spore's "[1.20,1.20.1)" on 1.20.1 and JEI's "[1.21, 1.21.1)" on 1.21.1 both load without a word.
+/// So on those loaders a mod only counts as made for another version when its range doesn't even
+/// take in this version's major line (1.20 for 1.20.1).
+fn forge_lets_through(range: &Range, loader: &str, mc: &str) -> bool {
+    let line: Vec<&str> = mc.split('.').take(2).collect();
+    matches!(loader, "forge" | "neoforge") && line.len() == 2 && range.matches(&line.join(".")) == Some(true)
+}
+
 fn plain_mc(mc: &str) -> bool {
     !mc.is_empty() && mc.split('.').all(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
 }
@@ -1220,6 +1254,74 @@ displayName=\"Flywheel\"
         let p = check_jars(&[("c.jar".into(), create), ("f.jar".into(), flywheel)], "neoforge", "1.21.1", "CLIENT");
         assert_eq!(p.len(), 1, "{p:?}");
         assert_eq!(p[0].message, "Create needs Flywheel 1.0 or newer, below 2.0, but 0.6.11 is installed");
+    }
+
+    /// A Forge mods.toml for one mod with these dependencies: (mod id, version range)
+    fn forge_mod(id: &str, version: &str, deps: &[(&str, &str)]) -> JarInfo {
+        let mut toml = format!("[[mods]]\nmodId=\"{id}\"\nversion=\"{version}\"\ndisplayName=\"{id}\"\n");
+        for (dep, range) in deps {
+            toml += &format!("[[dependencies.{id}]]\nmodId=\"{dep}\"\nmandatory=true\nversionRange=\"{range}\"\nside=\"BOTH\"\n");
+        }
+        jar(&[("META-INF/mods.toml", &toml)])
+    }
+
+    // All four were flagged in DeceasedCraft (CurseForge, Forge 1.20.1), which loads fine
+    #[test]
+    fn maven_versions_read_past_the_dash() {
+        let tps = || forge_mod("tp_shooting", "5.1.1", &[("shouldersurfing", "[1.20.1-4,1.20.1-5)")]);
+        let ss = forge_mod("shouldersurfing", "1.20.1-4.15.0", &[]);
+        let p = check_jars(&[("t.jar".into(), tps()), ("s.jar".into(), ss)], "forge", "1.20.1", "CLIENT");
+        assert!(p.is_empty(), "{p:?}");
+        let ss5 = forge_mod("shouldersurfing", "1.20.1-5.0.0", &[]);
+        let p = check_jars(&[("t.jar".into(), tps()), ("s.jar".into(), ss5)], "forge", "1.20.1", "CLIENT");
+        assert_eq!(p.len(), 1, "{p:?}");
+    }
+
+    #[test]
+    fn forge_takes_a_minecraft_range_that_stops_just_short() {
+        for range in ["[1.20,1.20.1)", "[1.20, 1.20.1,)"] {
+            let spore = forge_mod("spore", "2.1.5", &[("minecraft", range)]);
+            assert!(check_jars(&[("s.jar".into(), spore)], "forge", "1.20.1", "CLIENT").is_empty(), "{range}");
+        }
+        // Made for another line altogether still counts
+        let old = forge_mod("old", "1.0", &[("minecraft", "[1.19,1.20)")]);
+        assert_eq!(check_jars(&[("o.jar".into(), old)], "forge", "1.20.1", "CLIENT").len(), 1);
+        let newer = forge_mod("newer", "1.0", &[("minecraft", "[1.20.2,1.21)")]);
+        assert_eq!(check_jars(&[("n.jar".into(), newer)], "forge", "1.20.1", "CLIENT").len(), 1);
+    }
+
+    #[test]
+    fn connector_runs_fabric_mods_on_forge() {
+        let fabric = || jar(&[("fabric.mod.json", r#"{"id":"resistancebalancer","name":"Resistance Balancer","depends":{"fabric-api":"*"}}"#)]);
+        let alone = check_jars(&[("r.jar".into(), fabric())], "forge", "1.20.1", "CLIENT");
+        assert_eq!(alone.len(), 1, "{alone:?}");
+        let connector = forge_mod("connectormod", "1.0.0-beta.47", &[]);
+        let p = check_jars(&[("r.jar".into(), fabric()), ("c.jar".into(), connector)], "forge", "1.20.1", "CLIENT");
+        assert!(p.is_empty(), "{p:?}");
+    }
+
+    /// MERKAVA_MODS="dir;loader;mc" cargo test --lib live_check_mods_folder -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_check_mods_folder() {
+        let spec = std::env::var("MERKAVA_MODS").unwrap();
+        let [dir, loader, mc] = spec.split(';').collect::<Vec<_>>()[..] else { panic!("dir;loader;mc") };
+        let jars: Vec<(String, JarInfo)> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".jar"))
+            .map(|n| {
+                let f = File::open(Path::new(dir).join(&n)).unwrap();
+                let info = read_jar(std::io::BufReader::new(f), 0);
+                (n, info)
+            })
+            .collect();
+        let p = check_jars(&jars, loader, mc, "CLIENT");
+        println!("{} jars, {} problems", jars.len(), p.len());
+        for x in &p {
+            println!("  {}", x.message);
+        }
     }
 
     #[test]

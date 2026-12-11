@@ -863,6 +863,12 @@ pub(crate) async fn install_archive(
             mods.push(entry);
         }
     }
+    if !blocked.is_empty() {
+        progress("Looking for the website-only files on Modrinth…".into(), 4.0);
+        let (from_modrinth, still_blocked) = fetch_from_modrinth(client, dir.as_path(), blocked).await;
+        plan.extend(from_modrinth);
+        blocked = still_blocked;
+    }
     let started = std::time::Instant::now();
     minecraft::download_missing(client, plan, |done, total, bytes, total_bytes| {
         let percent = if total_bytes > 0 { 5.0 + bytes as f64 / total_bytes as f64 * 87.0 } else { 5.0 };
@@ -885,6 +891,24 @@ pub(crate) async fn install_archive(
 
     let pack = InstalledPack { mc: manifest.minecraft.version, loader, loader_version, version: manifest.version.unwrap_or_default(), version_id: String::new(), mods };
     Ok((pack, blocked))
+}
+
+/// Many files CurseForge only serves on its website are also on Modrinth, byte for byte. Split
+/// `blocked` into downloads from Modrinth (checked against CurseForge's SHA-1, so it's the exact
+/// file the pack lists) and the files still left to download by hand. If Modrinth can't be
+/// reached, every file stays a manual one.
+pub(crate) async fn fetch_from_modrinth(client: &reqwest::Client, dir: &Path, blocked: Vec<BlockedFile>) -> (Vec<Download>, Vec<BlockedFile>) {
+    let hashes: Vec<String> = blocked.iter().filter_map(|b| b.sha1.clone()).collect();
+    let hosted = mr::hosted_by_hash(client, &hashes).await.unwrap_or_default();
+    let mut plan = Vec::new();
+    let mut left = Vec::new();
+    for b in blocked {
+        match b.sha1.as_ref().and_then(|h| hosted.get(h)) {
+            Some(f) => plan.push(Download { url: f.url.clone(), path: dir.join(&b.folder).join(&b.file_name), sha1: b.sha1.clone(), size: b.size }),
+            None => left.push(b),
+        }
+    }
+    (plan, left)
 }
 
 // ---------- updates ----------

@@ -194,7 +194,19 @@ fn check(meta: &mut InstanceMeta, dir: &Path, downloads: Option<&Path>) -> Resul
 
 /// What's still missing. With `scan`, first looks in the Downloads folder for finished downloads.
 #[tauri::command]
-pub async fn manual_files_check(app: AppHandle, id: String, scan: bool) -> Result<ManualCheck, String> {
+pub async fn manual_files_check(app: AppHandle, state: tauri::State<'_, crate::java::JavaState>, id: String, scan: bool) -> Result<ManualCheck, String> {
+    if scan {
+        // Packs installed before Merkava looked on Modrinth: fetch what it has first
+        let dir = instances::instance_path(&app, &id)?;
+        let waiting: Vec<ManualFile> = pending(&instances::read_meta(&dir)?).into_iter().filter(|f| !in_place(&dir, f)).collect();
+        if !waiting.is_empty() {
+            let (plan, _) = crate::curseforge::fetch_from_modrinth(&state.client, &dir, waiting).await;
+            // If it fails, those files simply stay on the list to download by hand
+            if !plan.is_empty() {
+                let _ = crate::minecraft::download_all(&state.client, plan).await;
+            }
+        }
+    }
     let downloads = if scan { app.path().download_dir().ok() } else { None };
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {

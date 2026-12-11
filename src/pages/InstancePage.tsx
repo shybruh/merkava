@@ -117,8 +117,15 @@ export function InstancePage({
                 {instance.loaderVersion && ` ${instance.loaderVersion}`}
               </Badge>
               {instance.modpack && (
-                <Badge variant="outline" className="max-w-56 truncate">
-                  {instance.modpack.title} {instance.modpack.version}
+                <Badge
+                  variant="outline"
+                  className="max-w-56 justify-start"
+                  title={`${instance.modpack.title} ${instance.modpack.version}`}
+                >
+                  {/* The badge centres its content, so the text truncates in its own span */}
+                  <span className="min-w-0 truncate">
+                    {instance.modpack.title} {instance.modpack.version}
+                  </span>
                 </Badge>
               )}
               <span className="ml-0.5 whitespace-nowrap">

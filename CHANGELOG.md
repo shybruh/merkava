@@ -17,7 +17,12 @@ Template for the next release (copy it above the newest one):
 
 ## [0.7.3] - 2026-12-11
 
+### Changed
+- **CurseForge packs need far fewer files downloaded by hand.** When a mod's author only allows downloads from the CurseForge website, Merkava now looks for the exact same file on Modrinth (matched by checksum) and downloads it from there. In DeceasedCraft that took the list from 11 files to 2. Packs installed before this update pick the files up the next time you press Play or Finish.
+
 ### Fixed
+- **Forge and NeoForge packs were warned they "may not start" when they ran fine.** The check before launch was stricter than the loaders themselves. It no longer flags mods whose Minecraft range stops just short of your version (Forge and NeoForge load those), reads Maven versions with dashes correctly (Shoulder Surfing 1.20.1-4.15.0 fits "1.20.1-4 to below 1.20.1-5"), and knows that Sinytra Connector runs Fabric mods on Forge. DeceasedCraft went from 4 false warnings to none, and The Pixelmon Modpack from 1 to none.
+- The modpack name in the instance header was cut off at both ends when it was long. It now cuts off at the end, and the full name shows on hover.
 - **Installing NeoForge could fail with "Couldn't download log4j-core-2.22.1.jar: The system cannot find the file specified".** NeoForge lists some libraries twice, and Merkava downloaded both copies at the same time into the same temporary file, so one could move the other's file away. Each file is now downloaded once, and every download writes to a temporary file of its own.
 - **Installing Forge could sit on "Downloading Forge…" for many minutes.** Forge's own server is sometimes very slow. When it sends less than 64 KB a second, Merkava now switches to a mirror (CreeperHost, then BMCLAPI) for the installer and Forge's libraries. Mirrors are only used for files whose checksum Merkava already has from Forge, so a mirror can't give you a different file. The download also shows how much has arrived and how fast, so it no longer looks stuck.
 
