@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncWriteExt;
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -95,7 +95,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn runtimes_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(err)?.join("runtimes"))
+    Ok(crate::data_root::dir(app).join("runtimes"))
 }
 
 // ── Detection ──────────────────────────────────────────────

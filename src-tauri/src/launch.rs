@@ -648,6 +648,11 @@ pub fn last_log(state: &LaunchState, id: &str) -> Vec<String> {
 }
 
 /// Running, or between "Play" and the process starting
+/// Whether any instance is running or starting
+pub fn anything_busy(state: &LaunchState) -> bool {
+    !state.running.lock().unwrap().is_empty() || !state.starting.lock().unwrap().is_empty()
+}
+
 pub fn is_busy(state: &LaunchState, id: &str) -> bool {
     state.running.lock().unwrap().contains_key(id) || state.starting.lock().unwrap().contains(id)
 }

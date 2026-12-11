@@ -12,6 +12,10 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    // Inside a portable or custom data folder, so nothing is left behind elsewhere
+    if crate::data_root::get(app).mode != crate::data_root::Mode::Default {
+        return Ok(crate::data_root::dir(app).join("cache"));
+    }
     // Its own folder: the app's cache dir also holds the web view's data, which isn't ours to touch
     Ok(app.path().app_cache_dir().map_err(err)?.join("merkava-cache"))
 }

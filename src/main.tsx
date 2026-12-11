@@ -4,6 +4,7 @@ import App from "./App";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppearanceProvider } from "@/lib/appearance";
+import { takeWebStorage } from "@/lib/data-location";
 import { InstancesProvider } from "@/lib/instances";
 import { LauncherSettingsProvider } from "@/lib/launcher-settings";
 import "./index.css";
@@ -17,17 +18,20 @@ document.addEventListener("contextmenu", (e) => {
   if (!editable && !hasSelection) e.preventDefault();
 });
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <AppearanceProvider>
-      <LauncherSettingsProvider>
-        <InstancesProvider>
-          <TooltipProvider>
-            <App />
-            <Toaster position="bottom-right" />
-          </TooltipProvider>
-        </InstancesProvider>
-      </LauncherSettingsProvider>
-    </AppearanceProvider>
-  </React.StrictMode>,
+// After the data folder moved, its handed-over storage (skins, themes) goes in before anything reads it
+void takeWebStorage().finally(() =>
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <AppearanceProvider>
+        <LauncherSettingsProvider>
+          <InstancesProvider>
+            <TooltipProvider>
+              <App />
+              <Toaster position="bottom-right" />
+            </TooltipProvider>
+          </InstancesProvider>
+        </LauncherSettingsProvider>
+      </AppearanceProvider>
+    </React.StrictMode>,
+  ),
 );

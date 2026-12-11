@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 /// Flags older versions filled in by default. Settings that still have them are read as blank,
 /// since Merkava no longer adds JVM flags unless the user types them.
@@ -66,8 +66,9 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+/// Merkava's data folder (see data_root.rs: default, portable, custom or --data-dir)
 pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map_err(err)
+    Ok(crate::data_root::dir(app))
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -78,6 +79,9 @@ fn load(app: &AppHandle) -> Result<StoredSettings, String> {
     match std::fs::read_to_string(settings_file(app)?) {
         Ok(text) => {
             let mut stored: StoredSettings = serde_json::from_str(&text).unwrap_or_default();
+            // Kept relative to the data folder outside the default one, so the folder can move
+            let root = data_dir(app)?;
+            stored.instances_dir = stored.instances_dir.map(|d| crate::data_root::from_stored(&root, &d));
             if stored.java_defaults.jvm_args == OLD_DEFAULT_JVM_ARGS {
                 stored.java_defaults.jvm_args.clear();
             }
@@ -93,7 +97,9 @@ fn save(app: &AppHandle, settings: &StoredSettings) -> Result<(), String> {
     std::fs::create_dir_all(file.parent().unwrap()).map_err(err)?;
     // Write to a temp file then rename so a crash never leaves a half-written settings.json
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(settings).map_err(err)?).map_err(err)?;
+    let root = data_dir(app)?;
+    let settings = StoredSettings { instances_dir: settings.instances_dir.as_deref().map(|d| crate::data_root::to_stored(&root, d)), ..settings.clone() };
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&settings).map_err(err)?).map_err(err)?;
     std::fs::rename(&tmp, &file).map_err(err)
 }
 

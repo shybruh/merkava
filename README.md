@@ -78,6 +78,8 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 | `Merkava_x.y.z_x64-setup.exe` | Installer (Start menu shortcut, uninstaller) |
 | `Merkava.exe` | Portable, runs from anywhere |
 
+**Keeping everything in one folder.** By default Merkava keeps its data in your user's app-data folder. To keep it all together instead (settings, accounts, instances, Java, game files, skins and themes), use Settings → Storage → **Make portable**, which moves it into a `MerkavaData` folder next to `Merkava.exe`. Making an empty `MerkavaData` folder there yourself works too. **Move to a folder** puts it anywhere else, for example on another drive. For scripts and shortcuts, `--data-dir <path>` or the `MERKAVA_DATA_DIR` environment variable picks the folder and wins over the rest. Instance paths are saved relative to that folder, so you can move it or change drive letters. If the folder can't be used (read-only, drive not connected), Merkava starts with the default folder and says why.
+
 Merkava tells you when a new version is out and updates itself in one click, the installed copy and the portable one alike. Every update is checked against Merkava's signing key before it's installed.
 
 > [!NOTE]
@@ -153,7 +155,7 @@ Sign in with your **Microsoft** account in the browser, or play with an **[Ely.b
 
 Merkava has **no accounts system, no analytics and no telemetry**. The only thing it does on its own is check GitHub for a new version of Merkava, and you can turn that off.
 
-**What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\` and your instances folder):
+**What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\`, or your portable or chosen data folder, and your instances folder):
 - Your settings, your instances and their files, backups, the game files it downloads, and a cache of search results and pictures (Settings → Storage → **Clear cache**)
 - Account names and UUIDs (`accounts.json`), plus the tokens that keep you signed in. **Your password is never saved:** a Microsoft password only goes to Microsoft's own page, and Ely.by gets yours once, when you sign in
 - If you connect playit.gg: the key playit gives Merkava's agent, in `playit\`. **Disconnect playit** deletes it
@@ -250,11 +252,12 @@ src-tauri/src/              Rust backend
   microsoft.rs              Microsoft sign-in, skins and capes
   skins.rs                  importing skins by player name
   cache.rs                  the saved search results and pictures
+  data_root.rs              where the data lives (default, portable, chosen folder, --data-dir)
   app_update.rs             Merkava self-update (installer and portable)
   settings.rs               launcher settings
 ```
 
-Data lives in `%APPDATA%\com.merkava.launcher\`: shared `assets/`, `libraries/`, `versions/` and `runtimes/`, plus `settings.json`, `accounts.json`, `instances.json` and `backups/`. Instances live in `instances/` there unless you choose another folder.
+Data lives in `%APPDATA%\com.merkava.launcher\` by default, or wherever `data_root.rs` points (`--data-dir`, a portable `MerkavaData` folder, or one chosen in Settings): shared `assets/`, `libraries/`, `versions/` and `runtimes/`, plus `settings.json`, `accounts.json`, `instances.json` and `backups/`. Instances live in `instances/` there unless you choose another folder.
 
 </details>
 

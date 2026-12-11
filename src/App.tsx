@@ -11,6 +11,7 @@ import { CrashDoctorDialog } from "@/components/instance/CrashDoctorDialog";
 import { ModProblemsDialog } from "@/components/instance/ModProblemsDialog";
 import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import { ReviewServerModsDialog } from "@/components/instance/ReviewServerModsDialog";
+import { dataLocation } from "@/lib/data-location";
 import type { ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { defaultServer, makeInstance } from "@/lib/instance-defaults";
@@ -97,6 +98,12 @@ export default function App() {
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
   instancesRef.current = instances;
+  // The portable/custom data folder couldn't be used this time (read-only, drive not connected)
+  useEffect(() => {
+    dataLocation()
+      .then((l) => l.notice && toast.warning("Using the default data folder", { description: l.notice, duration: 20000 }))
+      .catch(() => {});
+  }, []);
   // A world opened to LAN with e4mc got a public address: say so, with a copy button
   useEffect(
     () =>

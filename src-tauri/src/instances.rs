@@ -164,7 +164,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 fn read_registry(data: &Path) -> Result<Registry, String> {
     match std::fs::read_to_string(data.join(REGISTRY_FILE)) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("instances.json is damaged: {e}")),
+        Ok(text) => {
+            let mut registry: Registry = serde_json::from_str(&text).map_err(|e| format!("instances.json is damaged: {e}"))?;
+            // Relative paths are inside the data folder (portable or custom data folders)
+            for entry in &mut registry.instances {
+                entry.path = crate::data_root::from_stored(data, &entry.path);
+            }
+            Ok(registry)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
         Err(e) => Err(err(e)),
     }
@@ -172,7 +179,10 @@ fn read_registry(data: &Path) -> Result<Registry, String> {
 
 fn write_registry(data: &Path, registry: &Registry) -> Result<(), String> {
     std::fs::create_dir_all(data).map_err(err)?;
-    write_atomic(&data.join(REGISTRY_FILE), &serde_json::to_vec_pretty(registry).map_err(err)?)
+    let stored = Registry {
+        instances: registry.instances.iter().map(|e| RegistryEntry { id: e.id.clone(), path: crate::data_root::to_stored(data, &e.path) }).collect(),
+    };
+    write_atomic(&data.join(REGISTRY_FILE), &serde_json::to_vec_pretty(&stored).map_err(err)?)
 }
 
 pub fn read_meta(dir: &Path) -> Result<InstanceMeta, String> {

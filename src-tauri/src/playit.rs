@@ -84,7 +84,7 @@ fn set_status(app: &AppHandle, id: &str, status: Status) {
 // ---------- files ----------
 
 fn dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(err)?.join("playit"))
+    Ok(crate::data_root::dir(app).join("playit"))
 }
 
 fn secret_file(app: &AppHandle) -> Result<PathBuf, String> {

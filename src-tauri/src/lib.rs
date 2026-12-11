@@ -4,6 +4,7 @@ mod backups;
 mod cache;
 mod crash;
 mod curseforge;
+mod data_root;
 mod drop;
 mod elyby;
 mod microsoft;
@@ -28,16 +29,12 @@ mod snapshot;
 mod updates;
 mod worlds;
 
-use tauri::Manager;
 
 /// Root folder for launcher data (assets/, libraries/, versions/, runtimes/, settings.json).
-/// On Windows this is %APPDATA%\com.merkava.launcher
+/// By default %APPDATA%\com.merkava.launcher on Windows; see data_root.rs.
 #[tauri::command]
-fn get_data_dir(app: tauri::AppHandle) -> Result<String, String> {
-    app.path()
-        .app_data_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .map_err(|e| e.to_string())
+fn get_data_dir(app: tauri::AppHandle) -> String {
+    data_root::dir(&app).to_string_lossy().into_owned()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -47,8 +44,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_update::PendingUpdate::default())
-        .setup(|_| {
+        .setup(|app| {
             app_update::clean_up_old_exe();
+            // The data folder is worked out first, so the window's own storage (skins, themes)
+            // can live in it too when it's portable or custom
+            data_root::init(app.handle());
+            let config = app.config().app.windows.first().cloned().ok_or("No window in tauri.conf.json")?;
+            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            if let Some(dir) = data_root::webview_dir(app.handle()) {
+                window = window.data_directory(dir);
+            }
+            window.build()?;
             Ok(())
         })
         .manage(java::JavaState::new())
@@ -56,6 +62,10 @@ pub fn run() {
         .manage(launch::LaunchState::default())
         .invoke_handler(tauri::generate_handler![
             get_data_dir,
+            data_root::data_location,
+            data_root::data_move,
+            data_root::data_take_web_storage,
+            data_root::app_restart,
             app_update::app_update_kind,
             app_update::app_update_check,
             app_update::app_update_install,
