@@ -482,12 +482,38 @@ enum Failure {
     Fatal(String),
 }
 
+const FORGE_MAVEN_ROOT: &str = "https://maven.minecraftforge.net/";
+
+/// Other places that serve the same files as Forge's own server, which is sometimes slow enough
+/// that an install looks stuck. Only used when the file's SHA-1 is known, so a mirror can't hand
+/// over anything but the exact file Forge publishes.
+const FORGE_MIRRORS: [&str; 2] = ["https://maven.creeperhost.net/", "https://bmclapi2.bangbang93.com/maven/"];
+
+/// Where a file can come from, the original first.
+fn sources(d: &Download) -> Vec<String> {
+    let mut out = vec![d.url.clone()];
+    if let (Some(_), Some(path)) = (&d.sha1, d.url.strip_prefix(FORGE_MAVEN_ROOT)) {
+        out.extend(FORGE_MIRRORS.iter().map(|m| format!("{m}{path}")));
+    }
+    out
+}
+
+/// While another source is left to try, give up on one slower than this after `SLOW_AFTER`.
+const SLOW_BYTES_PER_SEC: u64 = 64 * 1024;
+const SLOW_AFTER: Duration = Duration::from_secs(15);
+
+fn too_slow(got: u64, elapsed: Duration) -> bool {
+    elapsed >= SLOW_AFTER && got < SLOW_BYTES_PER_SEC * elapsed.as_secs()
+}
+
 /// One attempt: stream the body, hash it as it arrives, and move it into place only when the
 /// checksum matches. Bytes received are added to `received` as they come in (and taken back out
-/// if the attempt fails), so progress moves smoothly even on big files.
-async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> Result<u64, Failure> {
+/// if the attempt fails), so progress moves smoothly even on big files. With `give_up_if_slow`,
+/// a trickling download is dropped so the next source can be tried.
+async fn fetch(client: &reqwest::Client, d: &Download, url: &str, give_up_if_slow: bool, received: &AtomicU64) -> Result<u64, Failure> {
     use tokio::io::AsyncWriteExt;
-    let resp = client.get(&d.url).send().await.map_err(|e| Failure::Retry(e.to_string()))?;
+    let started = std::time::Instant::now();
+    let resp = client.get(url).send().await.map_err(|e| Failure::Retry(e.to_string()))?;
     let status = resp.status();
     if !status.is_success() {
         let msg = format!("server said {status}");
@@ -498,7 +524,7 @@ async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> 
         tokio::fs::create_dir_all(parent).await.map_err(|e| Failure::Fatal(e.to_string()))?;
     }
     let size = resp.content_length().unwrap_or(d.size);
-    let part = d.path.with_extension("part-merkava");
+    let part = part_path(&d.path);
     let mut hasher = Sha1::new();
     let mut got = 0u64;
     let mut stream = resp.bytes_stream();
@@ -511,6 +537,9 @@ async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> 
                 body.extend_from_slice(&chunk);
                 got += chunk.len() as u64;
                 received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                if give_up_if_slow && too_slow(got, started.elapsed()) {
+                    return Err(Failure::Retry("too slow".into()));
+                }
             }
             check_hash(d, &mut hasher)?;
             tokio::fs::write(&part, &body).await.map_err(|e| Failure::Fatal(e.to_string()))?;
@@ -523,6 +552,9 @@ async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> 
                 out.write_all(&chunk).await.map_err(|e| Failure::Fatal(e.to_string()))?;
                 got += chunk.len() as u64;
                 received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                if give_up_if_slow && too_slow(got, started.elapsed()) {
+                    return Err(Failure::Retry("too slow".into()));
+                }
             }
             out.flush().await.map_err(|e| Failure::Fatal(e.to_string()))?;
             drop(out);
@@ -538,6 +570,23 @@ async fn fetch(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> 
     result.map(|_| got)
 }
 
+/// Where an attempt writes before moving the file into place. Each attempt gets its own name, so
+/// two downloads of the same file (another install running at the same time) can't move or delete
+/// each other's half-written file.
+fn part_path(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{name}.{}-{n}.part-merkava", std::process::id()))
+}
+
+/// The same file listed twice (Forge's installer and version list share libraries) is downloaded once.
+fn unique_by_path(mut downloads: Vec<Download>) -> Vec<Download> {
+    let mut seen = std::collections::HashSet::new();
+    downloads.retain(|d| seen.insert(d.path.clone()));
+    downloads
+}
+
 fn check_hash(d: &Download, hasher: &mut Sha1) -> Result<(), Failure> {
     let Some(expected) = &d.sha1 else { return Ok(()) };
     let actual: String = std::mem::take(hasher).finalize().iter().map(|b| format!("{b:02x}")).collect();
@@ -549,17 +598,27 @@ fn check_hash(d: &Download, hasher: &mut Sha1) -> Result<(), Failure> {
 }
 
 async fn download_counted(client: &reqwest::Client, d: &Download, received: &AtomicU64) -> Result<u64, String> {
+    let sources = sources(d);
+    let mut dead = vec![false; sources.len()];
     let mut last_error = String::new();
-    for attempt in 0..4u64 {
-        if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(400 * attempt * attempt)).await;
+    // Each source once first (moving on from a slow one), then retries over those still worth asking
+    for attempt in 0..(sources.len() + 3) {
+        let first_round = attempt < sources.len();
+        let Some(i) = (0..sources.len()).map(|k| (attempt + k) % sources.len()).find(|&i| !dead[i]) else { break };
+        if !first_round {
+            let n = (attempt + 1 - sources.len()) as u64;
+            tokio::time::sleep(Duration::from_millis(400 * n * n)).await;
         }
-        match fetch(client, d, received).await {
+        let another_left = first_round && attempt + 1 < sources.len();
+        match fetch(client, d, &sources[i], another_left, received).await {
             Ok(n) => return Ok(n),
             Err(Failure::Retry(e)) => last_error = e,
             Err(Failure::Fatal(e)) => {
-                last_error = e;
-                break;
+                // A mirror missing a file doesn't make the file missing
+                if last_error.is_empty() || i == 0 {
+                    last_error = e;
+                }
+                dead[i] = true;
             }
         }
     }
@@ -571,10 +630,24 @@ pub async fn download_one(client: &reqwest::Client, d: &Download) -> Result<u64,
     download_counted(client, d, &AtomicU64::new(0)).await
 }
 
+/// `download_one`, calling `progress(bytes_so_far)` a few times a second so a big file doesn't
+/// look stuck.
+pub async fn download_one_with_progress(client: &reqwest::Client, d: &Download, progress: impl Fn(u64)) -> Result<u64, String> {
+    let received = AtomicU64::new(0);
+    let download = download_counted(client, d, &received);
+    tokio::pin!(download);
+    loop {
+        match tokio::time::timeout(Duration::from_millis(250), &mut download).await {
+            Ok(result) => return result,
+            Err(_) => progress(received.load(Ordering::Relaxed)),
+        }
+    }
+}
+
 /// Download all of these at once, replacing what's there. If any fails, the ones that finished
 /// are deleted again, so a half-done install doesn't leave stray files behind.
 pub async fn download_all(client: &reqwest::Client, downloads: Vec<Download>) -> Result<(), String> {
-    let results: Vec<(PathBuf, Result<u64, String>)> = stream::iter(downloads)
+    let results: Vec<(PathBuf, Result<u64, String>)> = stream::iter(unique_by_path(downloads))
         .map(|d| {
             let client = client.clone();
             async move {
@@ -614,7 +687,7 @@ pub async fn download_missing(
     progress: impl Fn(usize, usize, u64, u64),
 ) -> Result<(), String> {
     // Checking ~4000 files one by one is slow; check many at once
-    let mut missing: Vec<Download> = stream::iter(plan)
+    let mut missing: Vec<Download> = stream::iter(unique_by_path(plan))
         .map(|d| async move { (!is_present(&d).await).then_some(d) })
         .buffer_unordered(64)
         .filter_map(|d| async move { d })
@@ -1143,6 +1216,95 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
+    /// NeoForge lists log4j-core in both its installer and version libraries. Downloading it twice
+    /// at once made one copy move the other's half-written file away ("os error 2").
+    #[test]
+    fn a_file_listed_twice_is_downloaded_once() {
+        let lib = |url: &str| Download { url: url.into(), path: PathBuf::from("libraries/log4j-core-2.22.1.jar"), sha1: None, size: 0 };
+        let other = Download { url: "c".into(), path: PathBuf::from("libraries/other.jar"), sha1: None, size: 0 };
+        let plan = unique_by_path(vec![lib("a"), other, lib("b")]);
+        assert_eq!(plan.iter().map(|d| d.url.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    }
+
+    #[test]
+    fn forge_files_have_mirrors_only_with_a_checksum() {
+        let d = |url: &str, sha1: Option<&str>| Download { url: url.into(), path: PathBuf::from("x.jar"), sha1: sha1.map(Into::into), size: 0 };
+        let forge = "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar";
+        assert_eq!(
+            sources(&d(forge, Some("66bfea9963bfa60d88bab6b2750e74a958392715"))),
+            [
+                forge.to_string(),
+                "https://maven.creeperhost.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar".into(),
+                "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar".into(),
+            ]
+        );
+        // Without a checksum there's no way to tell a mirror's file is the right one
+        assert_eq!(sources(&d(forge, None)), [forge]);
+        let mojang = "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar";
+        assert_eq!(sources(&d(mojang, Some("a"))), [mojang]);
+    }
+
+    #[test]
+    fn slow_means_under_64_kb_a_second_after_15_seconds() {
+        assert!(!too_slow(0, Duration::from_secs(14)));
+        assert!(too_slow(655_360, Duration::from_secs(60)), "Forge's server on a bad day: 11 KB/s");
+        assert!(!too_slow(6_078_070, Duration::from_secs(16)), "a mirror: 370 KB/s");
+    }
+
+    /// The Forge installer arrives in reasonable time even when Forge's own server crawls.
+    #[test]
+    #[ignore]
+    fn live_forge_installer_download() {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = http_client();
+            let dir = std::env::temp_dir().join("merkava-forge-mirror");
+            let _ = std::fs::remove_dir_all(&dir);
+            let url = "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar";
+            let d = Download { url: url.into(), path: dir.join("forge.jar"), sha1: Some("66bfea9963bfa60d88bab6b2750e74a958392715".into()), size: 0 };
+            let started = std::time::Instant::now();
+            let n = download_one_with_progress(&client, &d, |_| {}).await.unwrap();
+            println!("{n} bytes in {:.1?}", started.elapsed());
+            assert_eq!(sha1_hex(&std::fs::read(&d.path).unwrap()), "66bfea9963bfa60d88bab6b2750e74a958392715");
+            assert!(started.elapsed() < Duration::from_secs(90));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    #[test]
+    fn every_attempt_writes_to_its_own_part_file() {
+        let path = Path::new("libraries/log4j-core-2.22.1.jar");
+        let (a, b) = (part_path(path), part_path(path));
+        assert_ne!(a, b);
+        for p in [&a, &b] {
+            assert_eq!(p.parent(), path.parent());
+            let name = p.file_name().unwrap().to_string_lossy();
+            assert!(name.starts_with("log4j-core-2.22.1.jar.") && name.ends_with(".part-merkava"), "{name}");
+        }
+    }
+
+    /// Two downloads of one file running at the same time both succeed, and nothing is left behind.
+    #[test]
+    #[ignore]
+    fn live_same_file_twice_at_once() {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = http_client();
+            let dir = std::env::temp_dir().join("merkava-download-twice");
+            let _ = std::fs::remove_dir_all(&dir);
+            let url = "https://libraries.minecraft.net/org/apache/logging/log4j/log4j-core/2.22.1/log4j-core-2.22.1.jar";
+            let d = || Download { url: url.into(), path: dir.join("log4j-core-2.22.1.jar"), sha1: None, size: 0 };
+            let (first, second) = (d(), d());
+            let (a, b) = tokio::join!(download_one(&client, &first), download_one(&client, &second));
+            a.unwrap();
+            b.unwrap();
+            download_missing(&client, vec![d(), d()], |_, _, _, _| {}).await.unwrap();
+            let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            assert_eq!(names, ["log4j-core-2.22.1.jar"]);
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
     #[test]
     fn rules() {
         assert!(rules_allow(&[]));
@@ -1363,7 +1525,8 @@ white-list=false
             let e = download_one(&client, &bad).await.unwrap_err();
             println!("bad hash: {e} in {:.1}s", start.elapsed().as_secs_f64());
             assert!(e.contains("checksum"));
-            assert!(!dir.join("client.jar").exists() && !dir.join("client.part-merkava").exists());
+            assert!(!dir.join("client.jar").exists());
+            assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".part-merkava")));
             let good = Download { url, path: dir.join("client.jar"), sha1: Some("a7e5a6024bfd3cd614625aa05629adf760020304".into()), size: 0 };
             assert_eq!(download_one(&client, &good).await.unwrap(), std::fs::metadata(dir.join("client.jar")).unwrap().len());
             let _ = std::fs::remove_dir_all(&dir);

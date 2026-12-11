@@ -167,6 +167,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | CurseForge (`api.curseforge.com` and its download CDN) | Search, mods, packs, modpacks, maps |
 | Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
 | Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
+| CreeperHost (`maven.creeperhost.net`), BMCLAPI (`bmclapi2.bangbang93.com`) | Only when Forge's own server is too slow: the same Forge installer and libraries, checked against Forge's checksums |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
 | Ely.by (`authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and checking the sign-in before a game. In game, skins and server sign-in go to Ely.by too |

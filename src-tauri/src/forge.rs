@@ -350,8 +350,13 @@ pub async fn install(client: &reqwest::Client, layout: &Layout, job: Install<'_>
             Ok(r) => r.text().await.ok().map(|t| t.trim().to_lowercase()).filter(|t| t.len() == 40),
             Err(_) => None,
         };
-        minecraft::download_one(client, &Download { url: url.clone(), path: installer_path.clone(), sha1, size: 0 })
-            .await
+        let started = std::time::Instant::now();
+        let d = Download { url: url.clone(), path: installer_path.clone(), sha1, size: 0 };
+        minecraft::download_one_with_progress(client, &d, |bytes| {
+            let mb = bytes as f64 / 1_048_576.0;
+            progress(format!("Downloading {label} {} ({mb:.1} MB{})…", job.version, minecraft::speed_text(started, bytes)), None);
+        })
+        .await
             .map_err(|e| format!("Couldn't download {label} {} for Minecraft {}: {e}", job.version, job.mc))?;
     }
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&installer_path).map_err(err)?).map_err(|e| format!("The {label} installer is damaged: {e}"))?;

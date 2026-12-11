@@ -15,6 +15,12 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [0.7.3] - 2026-12-11
+
+### Fixed
+- **Installing NeoForge could fail with "Couldn't download log4j-core-2.22.1.jar: The system cannot find the file specified".** NeoForge lists some libraries twice, and Merkava downloaded both copies at the same time into the same temporary file, so one could move the other's file away. Each file is now downloaded once, and every download writes to a temporary file of its own.
+- **Installing Forge could sit on "Downloading Forge…" for many minutes.** Forge's own server is sometimes very slow. When it sends less than 64 KB a second, Merkava now switches to a mirror (CreeperHost, then BMCLAPI) for the installer and Forge's libraries. Mirrors are only used for files whose checksum Merkava already has from Forge, so a mirror can't give you a different file. The download also shows how much has arrived and how fast, so it no longer looks stuck.
+
 ## [0.7.2] - 2026-12-11
 
 ### Added
