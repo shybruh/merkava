@@ -299,6 +299,11 @@ pub fn maven_path(name: &str) -> Option<String> {
     let (name, ext) = name.split_once('@').unwrap_or((name, "jar"));
     let parts: Vec<&str> = name.split(':').collect();
     let (group, artifact, version) = (parts.first()?, parts.get(1)?, parts.get(2)?);
+    // Names come from loader installers and metadata: never let one reach outside libraries/
+    let unsafe_part = |p: &str| p.is_empty() || p == "." || p == ".." || p.contains(['/', '\\']) || p.contains("..");
+    if parts.iter().chain([&ext]).any(|p| unsafe_part(p)) || group.split('.').any(str::is_empty) {
+        return None;
+    }
     let classifier = parts.get(3).map(|c| format!("-{c}")).unwrap_or_default();
     Some(format!("{}/{artifact}/{version}/{artifact}-{version}{classifier}.{ext}", group.replace('.', "/")))
 }
@@ -1169,6 +1174,12 @@ mod tests {
     #[test]
     fn maven_paths() {
         assert_eq!(maven_path("com.mojang:brigadier:1.0.18").unwrap(), "com/mojang/brigadier/1.0.18/brigadier-1.0.18.jar");
+        // Nothing may point outside libraries/
+        assert_eq!(maven_path("a:..:1"), None);
+        assert_eq!(maven_path("a:b:../../evil"), None);
+        assert_eq!(maven_path("..:b:1"), None);
+        assert_eq!(maven_path("a:b:1@/../x"), None);
+        assert_eq!(maven_path(r"a:b\c:1"), None);
         assert_eq!(
             maven_path("org.lwjgl:lwjgl:3.3.3:natives-windows").unwrap(),
             "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar"

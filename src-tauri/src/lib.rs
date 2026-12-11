@@ -13,6 +13,9 @@ mod imports;
 mod instances;
 mod java;
 mod launch;
+mod log4j;
+mod playit;
+mod manual;
 mod minecraft;
 mod modrinth;
 mod packs;
@@ -61,6 +64,8 @@ pub fn run() {
             microsoft::account_add_microsoft_start,
             microsoft::account_add_microsoft_poll,
             microsoft::account_add_microsoft_browser,
+            manual::manual_files_check,
+            manual::manual_files_dismiss,
             microsoft::account_microsoft_browser_reopen,
             microsoft::account_microsoft_browser_cancel,
             microsoft::microsoft_wardrobe,
@@ -154,7 +159,18 @@ pub fn run() {
             worlds::world_delete,
             worlds::world_import,
             worlds::world_install,
+            playit::playit_link,
+            playit::playit_link_reopen,
+            playit::playit_link_cancel,
+            playit::playit_unlink,
+            playit::playit_state,
+            playit::playit_apply,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                playit::shutdown();
+            }
+        });
 }

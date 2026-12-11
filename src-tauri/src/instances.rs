@@ -27,7 +27,7 @@ const RUNTIME_FIELDS: [&str; 4] = ["path", "backups", "installing", "icon"];
 const ICON_FILE: &str = "merkava-icon.png";
 const SERVER_ICON_FILE: &str = "server-icon.png";
 /// Fields only the backend changes once an instance exists (see `crate::modrinth`)
-const BACKEND_FIELDS: [&str; 3] = ["mods", "playTimeMs", crate::my_settings::PENDING];
+const BACKEND_FIELDS: [&str; 4] = ["mods", "playTimeMs", crate::my_settings::PENDING, crate::manual::FIELD];
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -57,6 +57,9 @@ pub struct ServerSettings {
     /// Run with authlib-injector so Ely.by accounts can join (with online mode on)
     #[serde(default)]
     pub ely_by: bool,
+    /// Share it through playit.gg while it runs (see playit.rs)
+    #[serde(default)]
+    pub playit: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -482,10 +485,18 @@ pub async fn image_data_url(state: State<'_, crate::java::JavaState>, url: Strin
     if !url.starts_with("https://") {
         return Err("Only https links are allowed".into());
     }
-    let response = state.client.get(&url).send().await.map_err(err)?.error_for_status().map_err(err)?;
-    let bytes = response.bytes().await.map_err(err)?;
-    if bytes.len() > 8 * 1024 * 1024 {
+    const MAX: usize = 8 * 1024 * 1024;
+    let mut response = state.client.get(&url).send().await.map_err(err)?.error_for_status().map_err(err)?;
+    if response.content_length().is_some_and(|n| n > MAX as u64) {
         return Err("That picture is too big".into());
+    }
+    // Stop reading as soon as it's too big, whatever the server claimed
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(err)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX {
+            return Err("That picture is too big".into());
+        }
     }
     let b: &[u8] = &bytes;
     let mime = if b.starts_with(PNG_MAGIC) {
@@ -1058,7 +1069,7 @@ mod tests {
         let dir = temp(&format!("whitelist-{mc}"));
         std::fs::create_dir_all(&dir).unwrap();
         let port = 25598;
-        let settings = ServerSettings { port, max_players: 5, motd: "test".into(), online_mode: false, pvp: true, difficulty: "normal".into(), eula_accepted: true, whitelist: false, ely_by: false };
+        let settings = ServerSettings { port, max_players: 5, motd: "test".into(), online_mode: false, pvp: true, difficulty: "normal".into(), eula_accepted: true, whitelist: false, ely_by: false, playit: false };
         write_server_files(&dir, &settings).unwrap();
         let jar = tauri::async_runtime::block_on(async {
             let client = reqwest::Client::builder().user_agent("Merkava-test").build().unwrap();

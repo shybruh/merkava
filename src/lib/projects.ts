@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { DiskCache, onCacheClear } from "@/lib/disk-cache";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { mockModpacks, mockMods, mockPackVersions } from "@/lib/mock-data";
-import type { InstalledMod, Instance, ModLoader, ModSource, Project, ProjectVersion } from "@/types";
+import type { InstalledMod, Instance, ManualFile, ModLoader, ModSource, Project, ProjectVersion } from "@/types";
 
 export const sourceName: Record<ModSource, string> = { modrinth: "Modrinth", curseforge: "CurseForge" };
 
@@ -373,14 +373,7 @@ async function previewMeta(ids: string[]): Promise<ModMeta[]> {
 }
 
 /** A pack file whose author only allows downloads from the CurseForge website */
-export interface BlockedFile {
-  title: string;
-  fileName: string;
-  /** Folder inside the instance it goes in: mods, resourcepacks, shaderpacks… */
-  folder: string;
-  /** Its download page */
-  url: string;
-}
+export type BlockedFile = ManualFile;
 
 export interface PackInstallResult {
   instance: Instance;

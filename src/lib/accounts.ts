@@ -54,6 +54,18 @@ async function change(command: string, args: Record<string, string>): Promise<Ac
   return isTauri() ? invoke<AccountsState>(command, args) : previewChange(command, value);
 }
 
+const OPEN_MENU = "merkava:open-account-menu";
+
+/** Opens the sidebar's account menu, e.g. from a Play button when nobody is signed in */
+// A moment later: otherwise the click that asked for it counts as a click outside and closes it again
+export const openAccountMenu = () => void setTimeout(() => window.dispatchEvent(new Event(OPEN_MENU)), 50);
+
+/** For the account menu: runs `fn` whenever something asks for it to open */
+export function onOpenAccountMenu(fn: () => void) {
+  window.addEventListener(OPEN_MENU, fn);
+  return () => window.removeEventListener(OPEN_MENU, fn);
+}
+
 /** What the backend answers when Ely.by wants the two-factor code (elyby.rs NEEDS_2FA) */
 export const ELYBY_NEEDS_2FA = "ELYBY_2FA";
 

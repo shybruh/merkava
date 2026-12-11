@@ -332,6 +332,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
             add_play_time(&app, &id, started.elapsed());
         }
         if kind == Kind::Server {
+            crate::playit::server_stopped(&app, &id);
             if let Err(e) = instances::sync_from_properties(&app, &id) {
                 eprintln!("[launch] couldn't read back server.properties for {id}: {e}");
             }
@@ -544,6 +545,11 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     // Ely.by: authlib-injector sends skins and server sign-in to Ely.by instead of Mojang.
     // A JVM argument, so it goes first (before the main class or -jar).
     let mut args = args;
+    // Servers of 1.7–1.18.0 are open to Log4Shell without this (clients get Mojang's fix already)
+    if meta.kind == Kind::Server {
+        let guard = crate::log4j::server_jvm_args(&mc_version, &layout.root)?;
+        args.splice(0..0, guard);
+    }
     if elyby_client || elyby_server {
         emit_progress(app, id, "Getting authlib-injector for Ely.by…", None);
         let jar = crate::elyby::authlib_injector(app, client).await?;
@@ -555,7 +561,16 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     if meta.kind == Kind::Client {
         set_gpu_preference(app, &java_exe, settings::game_options(app).map(|g| g.prefer_dedicated_gpu).unwrap_or(false));
     }
-    spawn(app, id, meta.kind, &java_exe, &args, &dir, priority_flags(&game.priority))
+    spawn(app, id, meta.kind, &java_exe, &args, &dir, priority_flags(&game.priority))?;
+    if meta.kind == Kind::Server {
+        crate::playit::server_started(app, id);
+    }
+    Ok(())
+}
+
+/// Whether this instance's game or server is running
+pub fn is_running(app: &AppHandle, id: &str) -> bool {
+    app.state::<LaunchState>().running.lock().unwrap().contains_key(id)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

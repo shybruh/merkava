@@ -209,11 +209,28 @@ fn read_redirect(request_line: &str, expected_state: &str) -> Redirect {
 }
 
 /// The page the browser shows once it's sent back: plain, matching Merkava's dark look
-fn finish_page(ok: bool, message: &str) -> String {
-    let (title, color) = if ok { ("You're signed in", "#34d399") } else { ("Sign-in didn't finish", "#f87171") };
-    let message = message.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+/// The page the browser shows once sign-in is over. `ok`: `text` is the player's name; otherwise what went wrong.
+fn finish_page(ok: bool, text: &str) -> String {
+    let text = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let logo = include_str!("../../src/assets/merkava-mark.svg");
+    let (logo_style, heading, message) = if ok {
+        let heading = if text.is_empty() { "You're signed in".to_string() } else { format!("Welcome, <em>{text}</em>") };
+        ("", heading, "Your account is added. You can close this tab.".to_string())
+    } else {
+        ("opacity:.55;filter:grayscale(.6)", "Sign-in didn't finish".to_string(), text)
+    };
     let body = format!(
-        "<!doctype html><html><head><meta charset=utf-8><title>Merkava</title><style>         body{{margin:0;height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#e5e5e5;font:15px system-ui,sans-serif}}         div{{text-align:center;max-width:420px;padding:24px}}h1{{font-size:20px;color:{color};margin:0 0 8px}}p{{color:#a3a3a3;margin:0}}         </style></head><body><div><h1>{title}</h1><p>{message}</p></div></body></html>"
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Merkava</title><style>
+*{{box-sizing:border-box}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#e5e5e5;font:15px system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}}
+main{{text-align:center;max-width:380px;padding:24px}}
+.mark{{display:block;width:84px;height:84px;margin:0 auto 22px}}
+.mark svg{{width:100%;height:100%;display:block}}
+.word{{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#6e6e74;margin-bottom:26px}}
+h1{{font-size:24px;margin:0 0 8px;font-weight:700}}
+h1 em{{font-style:normal;background:linear-gradient(90deg,#EB76C5,#885BD5);-webkit-background-clip:text;background-clip:text;color:transparent}}
+p{{margin:0;color:#a1a1a6;line-height:1.5}}
+</style></head><body><main><div class="mark" style="{logo_style}">{logo}</div><div class="word">Merkava</div><h1>{heading}</h1><p>{message}</p></main></body></html>"#
     );
     format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
 }
@@ -298,7 +315,7 @@ pub async fn account_add_microsoft_browser(app: AppHandle, state: State<'_, Java
     match &result {
         Ok(s) => {
             let name = s.accounts.iter().find(|a| Some(&a.uuid) == s.active.as_ref()).map(|a| a.username.clone()).unwrap_or_default();
-            respond(stream, true, &format!("{name} is added to Merkava. You can close this tab.")).await
+            respond(stream, true, &name).await
         }
         Err(e) => respond(stream, false, &format!("{e} Go back to Merkava to try again.")).await,
     }
@@ -622,6 +639,21 @@ mod tests {
         );
         assert!(matches!(read_redirect("GET /?error=invalid_request&error_description=AADSTS50011%3A+bad+redirect&state=xyz HTTP/1.1", "xyz"),
             Redirect::Refused(m) if m.contains("bad redirect")));
+    }
+
+    #[test]
+    fn finish_page_shows_the_name_safely() {
+        let split = |page: &str| page.split("\r\n\r\n").nth(1).unwrap().to_string();
+        let page = finish_page(true, "Steve");
+        assert!(page.contains("Welcome, <em>Steve</em>") && page.contains("<svg"));
+        let body = split(&page);
+        assert!(page.contains(&format!("Content-Length: {}", body.len())));
+        assert!(finish_page(false, "<script>x</script>").contains("&lt;script&gt;"));
+        if let Ok(dir) = std::env::var("MERKAVA_DUMP_PAGES") {
+            std::fs::write(format!("{dir}/ok.html"), body).unwrap();
+            let fail = finish_page(false, "This Microsoft account doesn't own Minecraft. Go back to Merkava to try again.");
+            std::fs::write(format!("{dir}/fail.html"), split(&fail)).unwrap();
+        }
     }
 
     #[test]

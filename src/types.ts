@@ -53,6 +53,8 @@ export interface ServerSettings {
   whitelist?: boolean;
   /** Runs with authlib-injector so Ely.by accounts can join (with online mode on) */
   elyBy?: boolean;
+  /** Shared through playit.gg while it runs, so friends can join without port forwarding */
+  playit?: boolean;
 }
 
 export interface Backup {
@@ -100,6 +102,18 @@ export interface InstallState {
   message: string;
 }
 
+/** A modpack file only downloadable from the CurseForge website (src-tauri/src/manual.rs) */
+export interface ManualFile {
+  title: string;
+  fileName: string;
+  /** Folder inside the instance it goes in: mods, resourcepacks, shaderpacks… */
+  folder: string;
+  /** Its download page */
+  url: string;
+  sha1?: string;
+  size?: number;
+}
+
 export interface Instance {
   id: string;
   kind: InstanceKind;
@@ -128,6 +142,8 @@ export interface Instance {
   group?: string;
   /** Its picture as a data URL (read from its folder by the backend; not saved in merkava.json) */
   icon?: string | null;
+  /** Pack files still to be downloaded by hand from CurseForge; kept by the backend */
+  manualFiles?: ManualFile[];
 }
 
 /** A mod or modpack from a Modrinth/CurseForge search */

@@ -29,6 +29,7 @@ import {
 import { useAccounts } from "@/lib/accounts";
 import { folderName, uniquePath, useLauncherSettings } from "@/lib/launcher-settings";
 import { checkMods, type ModProblem } from "@/lib/share";
+import { checkManualFiles } from "@/lib/manual";
 import { mockMcVersions } from "@/lib/mock-data";
 import {
   installModpackFiles,
@@ -85,7 +86,9 @@ export default function App() {
   /** CurseForge pack files the user has to download by hand */
   const [blocked, setBlocked] = useState<{
     instanceId: string;
-    files: BlockedFile[];
+    files?: BlockedFile[];
+    /** Opened by Play: play once they're in (or anyway) */
+    play?: { world?: string };
   } | null>(null);
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
@@ -285,7 +288,9 @@ export default function App() {
       }
       if (manual.length) {
         setBlocked({ instanceId: instance.id, files: manual });
-        toast.warning(`${title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} a manual download`);
+        toast.warning(
+          `${title} is installed, but ${manual.length} ${manual.length === 1 ? "file needs" : "files need"} downloading from CurseForge`,
+        );
       } else {
         toast.success(`${title} is ready`, {
           description: `${installed.mods.length} mods installed as “${name}”`,
@@ -415,6 +420,17 @@ export default function App() {
   async function launchInstance(instance: Instance, world?: string, skipModCheck = false) {
     if (busy || running.has(instance.id) || !canLaunch(instance)) return;
     const isServer = instance.kind === "server";
+    // Pack files still to download from CurseForge: without them the game won't start, so finish
+    // those first (finished downloads are picked up from Downloads on the way)
+    if (!skipModCheck && instance.manualFiles?.length) {
+      const check = await checkManualFiles(instance.id, instance.manualFiles, instance.mods).catch(() => null);
+      if (check)
+        store.patch(instance.id, (i) => ({ ...i, manualFiles: check.missing.length ? check.missing : undefined, mods: check.mods }));
+      if (check?.missing.length) {
+        setBlocked({ instanceId: instance.id, play: { world } });
+        return;
+      }
+    }
     if (!skipModCheck && instance.loader !== "vanilla") {
       // A check that fails shouldn't stop anyone playing
       const problems = await checkMods(instance.id).catch(() => [] as ModProblem[]);
@@ -569,6 +585,7 @@ export default function App() {
                     instances={instances}
                     mcVersions={mcVersions}
                     canPlay={(i) => !busy && canLaunch(i)}
+                    hasAccount={!!activeAccount}
                     launch={launch}
                     running={running}
                     onStop={(id) => {
@@ -613,9 +630,18 @@ export default function App() {
       />
       <UpdatePrompt />
       <BlockedFilesDialog
+        key={blocked?.instanceId}
         instance={instances.find((i) => i.id === blocked?.instanceId) ?? null}
-        files={blocked?.files ?? []}
+        files={blocked?.files}
         onClose={() => setBlocked(null)}
+        onPlay={
+          blocked?.play
+            ? () => {
+                const instance = instancesRef.current.find((i) => i.id === blocked.instanceId);
+                if (instance) void launchInstance({ ...instance, manualFiles: undefined }, blocked.play?.world);
+              }
+            : undefined
+        }
       />
     </div>
   );

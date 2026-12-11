@@ -314,6 +314,7 @@ pub async fn modpack_install_file(app: AppHandle, state: State<'_, JavaState>, i
         curseforge::install_archive(&state.client, &dir, kind, &file, false, progress).await?
     };
     mr::apply_pack(&app, &id, &pack)?;
+    crate::manual::remember(&app, &id, &blocked)?;
     mr::emit(&app, &id, "Done", 100.0);
     Ok(PackInstallResult { instance: instances::view_by_id(&app, &id)?, blocked })
 }

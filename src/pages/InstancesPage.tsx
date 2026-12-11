@@ -50,6 +50,8 @@ interface InstancesPageProps {
   instances: Instance[];
   mcVersions: string[];
   canPlay: (instance: Instance) => boolean;
+  /** Someone is signed in (games need it; servers don't) */
+  hasAccount: boolean;
   launch: LaunchState;
   /** Ids of instances that are running */
   running: Set<string>;
@@ -73,6 +75,7 @@ export function InstancesPage({
   instances: all,
   mcVersions,
   canPlay,
+  hasAccount,
   launch,
   running,
   onStop,
@@ -146,6 +149,7 @@ export function InstancesPage({
       onOpen={() => onOpen(i.id)}
       onPlay={() => onPlay(i.id)}
       playDisabled={!canPlay(i)}
+      needsAccount={!hasAccount}
       groups={groups}
       onPin={(pinned) => onUpdate(i.id, (x) => ({ ...x, pinned: pinned || undefined }))}
       onGroup={(g) => onUpdate(i.id, (x) => ({ ...x, group: g }))}

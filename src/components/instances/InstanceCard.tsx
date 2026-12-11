@@ -12,8 +12,10 @@ import {
   Play,
   Square,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
+import { openAccountMenu } from "@/lib/accounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +43,8 @@ interface InstanceCardProps {
   onOpen: () => void;
   onPlay: () => void;
   playDisabled?: boolean;
+  /** Nobody is signed in: the Play spot offers to add an account instead */
+  needsAccount?: boolean;
   /** Groups that exist, for "Move to group" */
   groups?: string[];
   onPin?: (pinned: boolean) => void;
@@ -62,6 +66,7 @@ export function InstanceCard({
   onOpen,
   onPlay,
   playDisabled,
+  needsAccount,
   groups = [],
   onPin,
   onGroup,
@@ -169,6 +174,20 @@ export function InstanceCard({
             }}
           >
             <Square className="size-3.5 fill-current" />
+          </Button>
+        ) : needsAccount && !installing && !isServer ? (
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label="Add an account to play"
+            title="Minecraft needs an account to play"
+            className="rounded-full opacity-0 transition-opacity group-hover/instance:opacity-100 group-focus-within/instance:opacity-100"
+            onClick={(e) => {
+              e.stopPropagation();
+              openAccountMenu();
+            }}
+          >
+            <UserPlus className="size-4" />
           </Button>
         ) : (
           // Hidden (not just dimmed) when it can't be used, e.g. while another instance is launching

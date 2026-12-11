@@ -533,6 +533,7 @@ pub async fn modpack_update(app: AppHandle, state: State<'_, JavaState>, id: Str
     let old = mr::mods_of(&meta);
     let (mods, _) = instances::modify_meta(&app, &id, |_, dir| merge_pack_mods(dir, &old, pack.mods.clone()))?;
     mr::apply_pack(&app, &id, &InstalledPack { mods, ..pack })?;
+    crate::manual::remember(&app, &id, &blocked)?;
     mr::emit(&app, &id, "Done", 100.0);
     Ok(ModpackUpdateResult { instance: instances::view_by_id(&app, &id)?, blocked, backed_up })
 }

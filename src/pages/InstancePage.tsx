@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, FolderOpen, Loader2, Play, Square, Users } from "lucide-react";
+import { ArrowLeft, Download, FolderOpen, Loader2, Play, Square, UserPlus, Users } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -8,6 +8,8 @@ import { ConsoleTab } from "@/components/instance/ConsoleTab";
 import { JavaTab } from "@/components/instance/JavaTab";
 import { ContentTab } from "@/components/instance/ContentTab";
 import { HostDialog } from "@/components/instance/HostDialog";
+import { PlayitDialog } from "@/components/instance/PlayitDialog";
+import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import { ServerTab } from "@/components/instance/ServerTab";
 import { SettingsTab } from "@/components/instance/SettingsTab";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
@@ -18,6 +20,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatPlayTime, formatRelative, loaderLabel } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
 import { useHostAddress } from "@/lib/host";
+import { previewPlayitStarted, usePlayit } from "@/lib/playit";
+import { openAccountMenu } from "@/lib/accounts";
 import type { Account, Instance } from "@/types";
 
 type Tab = "mods" | "console" | "java" | "server" | "backups" | "settings";
@@ -58,13 +62,31 @@ export function InstancePage({
   const installing = instance.installing;
   const needsEula = isServer && !instance.server?.eulaAccepted;
   // Servers don't need a Microsoft account to start
-  const playBlocked = busy || !!installing || needsEula || (!isServer && !account);
+  const needsAccount = !isServer && !account;
+  const playBlocked = busy || !!installing || needsEula || needsAccount;
+  // A dimmed Play button always says why
+  const playHint = installing
+    ? "Wait for the install to finish"
+    : needsEula
+      ? "Accept the Minecraft EULA in the Server tab first"
+      : busy
+        ? "Another instance is starting"
+        : undefined;
   // Files in use: no restoring backups or deleting while it runs
   const locked = busy || running || !!installing;
   // A server asked to stop can take a while to save; a second click kills it
   const [stopRequested, setStopRequested] = useState(false);
   const [hostOpen, setHostOpen] = useState(false);
-  const hostAddress = useHostAddress(instance.id, running);
+  const [manualOpen, setManualOpen] = useState(false);
+  const manualLeft = instance.manualFiles?.length ?? 0;
+  const e4mcAddress = useHostAddress(instance.id, running);
+  const playit = usePlayit(instance.id);
+  const sharing = isServer && !!instance.server?.playit && running;
+  const hostAddress = isServer ? (sharing && playit.status.state === "online" ? playit.status.address : null) : e4mcAddress;
+  // Preview: there's no backend to start sharing when the server starts
+  useEffect(() => {
+    if (!isTauri() && running && isServer && instance.server?.playit) previewPlayitStarted(instance.id);
+  }, [running, isServer, instance.id, instance.server?.playit]);
   useEffect(() => {
     if (!running) setStopRequested(false);
   }, [running]);
@@ -109,18 +131,28 @@ export function InstancePage({
               </span>
             </div>
           </div>
-          {!isServer && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className={hostAddress ? "text-emerald-300 hover:text-emerald-200" : undefined}
-              title={hostAddress ? `Friends can join at ${hostAddress}` : "Let friends join your world over the internet"}
-              onClick={() => setHostOpen(true)}
-            >
-              {hostAddress ? <span className="size-2 animate-pulse rounded-full bg-emerald-400" /> : <Users className="size-3.5" />}
-              {hostAddress ? "Hosting" : "Host"}
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className={hostAddress ? "text-emerald-300 hover:text-emerald-200" : undefined}
+            title={
+              hostAddress
+                ? `Friends can join at ${hostAddress}`
+                : isServer
+                  ? "Let friends join this server over the internet"
+                  : "Let friends join your world over the internet"
+            }
+            onClick={() => setHostOpen(true)}
+          >
+            {hostAddress ? (
+              <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
+            ) : sharing && playit.status.state === "starting" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Users className="size-3.5" />
+            )}
+            {hostAddress ? "Hosting" : "Host"}
+          </Button>
           <Button variant="ghost" size="icon-sm" aria-label="Open folder" title={instance.path} onClick={openFolder} disabled={!isTauri()}>
             <FolderOpen className="size-4" />
           </Button>
@@ -136,17 +168,43 @@ export function InstancePage({
               <Square className="size-3.5 fill-current" />
               {isServer && stopRequested ? "Force stop" : "Stop"}
             </Button>
-          ) : (
+          ) : needsAccount && !installing ? (
+            // Nobody signed in: the button says so and takes you there, instead of just being grey
             <Button
-              className="h-9 min-w-28 rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500"
-              disabled={playBlocked}
-              onClick={() => onPlay()}
+              variant="outline"
+              className="h-9 min-w-28 rounded-lg font-semibold"
+              title="Minecraft needs an account to play"
+              onClick={openAccountMenu}
             >
-              {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
-              {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
+              <UserPlus className="size-4" />
+              Add account
             </Button>
+          ) : (
+            <span title={playHint}>
+              <Button
+                className="h-9 min-w-28 rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500"
+                disabled={playBlocked}
+                onClick={() => onPlay()}
+              >
+                {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
+                {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
+              </Button>
+            </span>
           )}
         </div>
+
+        {manualLeft > 0 && !installing && !manualOpen && (
+          <div className="flex items-center gap-3 rounded-xl bg-amber-500/10 px-3 py-2 text-sm">
+            <Download className="size-4 shrink-0 text-amber-300" />
+            <span className="min-w-0 flex-1 text-amber-100/90">
+              {manualLeft === 1 ? "1 file still needs" : `${manualLeft} files still need`} downloading from CurseForge before this pack can
+              start.
+            </span>
+            <Button size="sm" variant="outline" onClick={() => setManualOpen(true)}>
+              Finish
+            </Button>
+          </div>
+        )}
 
         {(installing || launch) && (
           <div className="space-y-1.5 px-1">
@@ -202,7 +260,17 @@ export function InstancePage({
           </TabsContent>
         </div>
       </Tabs>
-      {!isServer && (
+      {manualOpen && <BlockedFilesDialog instance={instance} onClose={() => setManualOpen(false)} />}
+      {isServer ? (
+        <PlayitDialog
+          instance={instance}
+          running={running}
+          canStart={!playBlocked && !running}
+          onStart={() => onPlay()}
+          open={hostOpen}
+          onOpenChange={setHostOpen}
+        />
+      ) : (
         <HostDialog
           instance={instance}
           running={running}

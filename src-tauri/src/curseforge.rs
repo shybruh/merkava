@@ -706,16 +706,7 @@ fn yes() -> bool {
 }
 
 /// A pack file the author only lets people download from the CurseForge website.
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct BlockedFile {
-    title: String,
-    file_name: String,
-    /// Folder inside the instance it belongs in (mods, resourcepacks, shaderpacks…)
-    folder: &'static str,
-    /// Its download page
-    url: String,
-}
+pub type BlockedFile = crate::manual::ManualFile;
 
 #[derive(Serialize)]
 pub struct PackInstallResult {
@@ -741,6 +732,7 @@ pub async fn curseforge_modpack_install(app: AppHandle, state: State<'_, JavaSta
     let (app2, id2) = (app.clone(), id.clone());
     let (pack, blocked) = install_pack(&state.client, &dir, kind, number(&version_id)?, false, &cache, move |message, percent| mr::emit(&app2, &id2, message, percent)).await?;
     mr::apply_pack(&app, &id, &pack)?;
+    crate::manual::remember(&app, &id, &blocked)?;
     mr::emit(&app, &id, "Done", 100.0);
     Ok(PackInstallResult { instance: instances::view_by_id(&app, &id)?, blocked })
 }
@@ -840,31 +832,35 @@ pub(crate) async fn install_archive(
         if !mr::file_name_ok(&file.file_name) {
             return Err(format!("The modpack has an unsafe file name: {:?}", file.file_name));
         }
+        // Listed even when blocked: once the jar is in place, it just works
+        let entry = (folder == "mods").then(|| ModEntry {
+            id: entry.project_id.to_string(),
+            source: "curseforge".into(),
+            title: title.clone(),
+            version: file.display_name.clone(),
+            enabled: true,
+            file_name: Some(file.file_name.clone()),
+            version_id: Some(file.id.to_string()),
+            pack: true,
+        });
         match &file.download_url {
             Some(url) => plan.push(Download { url: url.clone(), path: dir.join(folder).join(&file.file_name), sha1: sha1_of(file), size: file.file_length }),
             None => {
                 // So "Show folder" has something to show
                 std::fs::create_dir_all(dir.join(folder)).map_err(err)?;
                 blocked.push(BlockedFile {
-                title: title.clone(),
-                file_name: file.file_name.clone(),
-                folder,
+                    title: title.clone(),
+                    file_name: file.file_name.clone(),
+                    folder: folder.into(),
                     url: format!("{}/files/{}", website(project), file.id),
+                    sha1: sha1_of(file),
+                    size: file.file_length,
+                    entry: entry.clone(),
                 })
             }
         }
-        // Listed even when blocked: once the user drops the jar in, it just works
-        if folder == "mods" {
-            mods.push(ModEntry {
-                id: entry.project_id.to_string(),
-                source: "curseforge".into(),
-                title,
-                version: file.display_name.clone(),
-                enabled: true,
-                file_name: Some(file.file_name.clone()),
-                version_id: Some(file.id.to_string()),
-                pack: true,
-            });
+        if let Some(entry) = entry {
+            mods.push(entry);
         }
     }
     let started = std::time::Instant::now();

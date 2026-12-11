@@ -28,7 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
-import { ELYBY_NEEDS_2FA, validUsername } from "@/lib/accounts";
+import { ELYBY_NEEDS_2FA, onOpenAccountMenu, validUsername } from "@/lib/accounts";
 import { cancelMicrosoftSignIn, reopenMicrosoftSignIn, startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
 
@@ -61,10 +61,12 @@ export function AccountMenu({
   const [adding, setAdding] = useState(false);
   const [addingEly, setAddingEly] = useState(false);
   const [addingMs, setAddingMs] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => onOpenAccountMenu(() => setMenuOpen(true)), []);
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-ring">
           <Avatar size="sm">
             <AvatarFallback>{activeAccount ? activeAccount.username[0] : <UserRound className="size-3" />}</AvatarFallback>

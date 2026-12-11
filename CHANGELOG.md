@@ -15,6 +15,23 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [0.7.0] - 2026-12-11
+
+### Added
+- **Share a server with friends through playit.gg.** Server instances now have a **Host** button too. Connect your own free playit.gg account once (Merkava opens playit.gg and you approve it), then turn on **Share while it runs**: whenever the server runs, Merkava starts playit's own agent in the background and shows the server's address, ready to copy. Each server keeps the same address every time, works with vanilla too, and needs no port forwarding. playit's agent is downloaded from playit's GitHub releases and checked against a fixed checksum before it runs, and it stops when the server or Merkava closes. Game instances keep using e4mc for Open to LAN.
+- **CurseForge files you have to download yourself now put themselves in place.** Some modpack files can only be downloaded on the CurseForge website. Click **Download** next to each one and Merkava watches your Downloads folder, then copies every finished file into the right folder under the right name, even if your browser renamed it (like `name (1).jar`). Each file is checked against CurseForge's checksum, so a wrong or half-downloaded file is never used. Each row turns green as its file arrives.
+
+### Fixed
+- **Security: servers are protected from Log4Shell.** Server instances of Minecraft 1.7 to 1.18.0 now start with Mojang's official fix (their patched log settings, or the setting that turns the risky lookups off). Without it, a player typing a crafted message in chat could make the server run code from the internet. Games already had this fix.
+- **Security: stricter rules for what the window may load.** Merkava's window now only runs its own code and can't send data anywhere except to Merkava itself, as an extra safety net behind the cleaning that mod descriptions already get.
+- **Security:** library paths from mod loader installers can no longer point outside Merkava's libraries folder, and setting an instance's picture from a link stops downloading once it's over 8 MB.
+- **A greyed-out Play button now says why.** With no account signed in, Play becomes **Add account** and opens the account menu, on the instance page and on the instance cards. Hovering a dimmed Play button also explains it (EULA not accepted, an install still running, another instance starting).
+- **Packs with files to download by hand could refuse to start or lose those mods from the list.** Merkava now remembers which files are still missing. The instance page shows a reminder with a **Finish** button, and pressing Play first picks up anything already in Downloads. If something is still missing, it shows what instead of trying to start, with **Play anyway** if you sorted it out another way. Mods added this way also come back in the Mods list.
+
+### Changed
+- **A nicer page after signing in with Microsoft.** The browser tab now shows the Merkava logo and welcomes you by your Minecraft name. If sign-in fails, it says why, with the logo dimmed.
+- **The manual download window** matches the other windows: one colour, no lines, with a status next to each file.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
