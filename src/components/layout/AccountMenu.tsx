@@ -29,7 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
 import { ELYBY_NEEDS_2FA, validUsername } from "@/lib/accounts";
-import { startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
+import { cancelMicrosoftSignIn, reopenMicrosoftSignIn, startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
 
 export interface AccountMenuProps {
@@ -42,12 +42,22 @@ export interface AccountMenuProps {
   onAddElyby: (login: string, password: string, code?: string) => Promise<unknown>;
   /** One check of a Microsoft device code: something once signed in, `null` while waiting */
   onPollMicrosoft: (deviceCode: string) => Promise<unknown>;
+  onSignInMicrosoft: () => Promise<unknown>;
   onRemove: (account: Account) => void;
 }
 
 const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : a.type === "elyby" ? "Ely.by" : "Offline");
 
-export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, onAddElyby, onPollMicrosoft, onRemove }: AccountMenuProps) {
+export function AccountMenu({
+  accounts,
+  activeAccount,
+  onSelect,
+  onAddOffline,
+  onAddElyby,
+  onPollMicrosoft,
+  onSignInMicrosoft,
+  onRemove,
+}: AccountMenuProps) {
   const [adding, setAdding] = useState(false);
   const [addingEly, setAddingEly] = useState(false);
   const [addingMs, setAddingMs] = useState(false);
@@ -105,7 +115,7 @@ export function AccountMenu({ accounts, activeAccount, onSelect, onAddOffline, o
 
       <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
       <AddElybyDialog open={addingEly} onOpenChange={setAddingEly} onAdd={onAddElyby} />
-      <AddMicrosoftDialog open={addingMs} onOpenChange={setAddingMs} onPoll={onPollMicrosoft} />
+      <AddMicrosoftDialog open={addingMs} onOpenChange={setAddingMs} onPoll={onPollMicrosoft} onSignIn={onSignInMicrosoft} />
     </>
   );
 }
@@ -313,27 +323,60 @@ function AddElybyDialog({
 }
 
 /**
- * Microsoft's device code sign-in: show a short code, the player enters it at microsoft.com/link
- * (in their own browser, where they may already be signed in), and the launcher checks back
- * until they're done. Merkava never sees the password.
+ * Microsoft sign-in, always on Microsoft's own page in the player's browser, so Merkava never sees
+ * the password. Normally the page opens straight away and sends the browser back to Merkava when
+ * done. "Use a code instead" falls back to the device code: a short code entered at
+ * microsoft.com/link, and the launcher checks back until they're done.
  */
 function AddMicrosoftDialog({
   open,
   onOpenChange,
   onPoll,
+  onSignIn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPoll: (deviceCode: string) => Promise<unknown>;
+  onSignIn: () => Promise<unknown>;
 }) {
+  const [mode, setMode] = useState<"browser" | "code">("browser");
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   /** Bumped to start over; also stops the old checks */
   const [attempt, setAttempt] = useState(0);
 
+  // Each time it opens, start with the browser
   useEffect(() => {
-    if (!open) return;
+    if (open) setMode("browser");
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || mode !== "browser") return;
+    let stopped = false;
+    let started = false;
+    setError(null);
+    // A moment later, so a dialog that's closed straight away (or React's double run in development)
+    // never opens a browser tab
+    const timer = window.setTimeout(() => {
+      started = true;
+      onSignIn()
+        .then(() => {
+          if (stopped) return;
+          toast.success("Signed in with Microsoft");
+          onOpenChange(false);
+        })
+        .catch((e) => !stopped && String(e) !== "cancelled" && setError(String(e)));
+    }, 50);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      if (started) void cancelMicrosoftSignIn();
+    };
+  }, [open, mode, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open || mode !== "code") return;
     let stopped = false;
     let timer: number | undefined;
     setCode(null);
@@ -366,7 +409,7 @@ function AddMicrosoftDialog({
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [open, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, mode, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function copyAndOpen() {
     if (!code) return;
@@ -385,7 +428,31 @@ function AddMicrosoftDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {failed ? (
+        {mode === "browser" ? (
+          error ? (
+            <div className="grid gap-3">
+              <p className="text-sm text-destructive">{error}</p>
+              <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                <RotateCcw className="size-4" />
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              <div className="flex flex-col items-center gap-2 py-4 text-center">
+                <LoaderCircle className="size-6 animate-spin text-muted-foreground" />
+                <p className="text-sm">Finish signing in in your browser</p>
+                <p className="text-xs text-muted-foreground">
+                  Use the account that owns Minecraft. Merkava continues by itself when you're done.
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => reopenMicrosoftSignIn().catch((e) => toast.error(String(e)))}>
+                <ExternalLink className="size-4" />
+                Open the page again
+              </Button>
+            </div>
+          )
+        ) : failed ? (
           <div className="grid gap-3">
             <p className="text-sm text-destructive">{error ?? "The code expired before the sign-in finished."}</p>
             <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
@@ -426,7 +493,14 @@ function AddMicrosoftDialog({
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="items-center sm:justify-between">
+          <button
+            type="button"
+            className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            onClick={() => setMode(mode === "browser" ? "code" : "browser")}
+          >
+            {mode === "browser" ? "Use a code instead" : "Sign in with the browser instead"}
+          </button>
           <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
         </DialogFooter>
       </DialogContent>

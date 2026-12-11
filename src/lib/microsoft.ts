@@ -1,4 +1,4 @@
-// Microsoft accounts from src-tauri/src/microsoft.rs: device code sign-in, and the
+// Microsoft accounts from src-tauri/src/microsoft.rs: browser sign-in (or a device code), and the
 // account's skin and capes. Everything here needs the desktop app.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
@@ -30,6 +30,11 @@ export interface Wardrobe {
 }
 
 const desktopOnly = () => Promise.reject("Microsoft sign-in works in the desktop app");
+
+/** Opens the waiting browser sign-in's page again */
+export const reopenMicrosoftSignIn = () => invoke<void>("account_microsoft_browser_reopen");
+/** Stops the waiting browser sign-in (its promise rejects with "cancelled") */
+export const cancelMicrosoftSignIn = () => (isTauri() ? invoke<void>("account_microsoft_browser_cancel") : Promise.resolve());
 
 export const startMicrosoftSignIn = () => (isTauri() ? invoke<DeviceCode>("account_add_microsoft_start") : desktopOnly());
 

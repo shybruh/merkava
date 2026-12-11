@@ -27,7 +27,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["native-tl
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.11.3"
 futures-util = "0.3.34"
-tokio = { version = "1.54.1", features = ["fs", "io-util", "sync", "time"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "sync", "time", "net", "macros"] }
+getrandom = "0.3"
 tauri-plugin-dialog = "2"
 sha1 = "0.11"
 md-5 = "0.11"

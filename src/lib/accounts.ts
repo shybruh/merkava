@@ -78,6 +78,11 @@ export function useAccounts() {
           ? invoke<AccountsState>("account_add_elyby", { login: login.trim(), password, code: code?.trim() || null })
           : Promise.reject("Ely.by sign-in works in the desktop app"),
       ),
+    /** Microsoft sign-in in the browser: resolves once the player is back, rejects with "cancelled" if stopped */
+    signInMicrosoft: () =>
+      apply(
+        isTauri() ? invoke<AccountsState>("account_add_microsoft_browser") : Promise.reject("Microsoft sign-in works in the desktop app"),
+      ),
     /** One check of a Microsoft device code: the new state once signed in, `null` while waiting */
     pollMicrosoft: (deviceCode: string) =>
       invoke<AccountsState | null>("account_add_microsoft_poll", { deviceCode }).then((s) => (s && setState(s), s)),

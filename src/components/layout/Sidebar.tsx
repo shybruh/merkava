@@ -43,7 +43,7 @@ export function Sidebar({ page, onNavigate, account }: SidebarProps) {
         ))}
       </nav>
 
-      <div className="border-t border-white/10 p-2">
+      <div className="p-2">
         <AccountMenu {...account} />
       </div>
     </aside>

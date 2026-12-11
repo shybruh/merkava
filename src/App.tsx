@@ -40,6 +40,7 @@ import {
 } from "@/lib/projects";
 import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
 import { InstancesPage } from "@/pages/InstancesPage";
+import { watchHosting } from "@/lib/host";
 import type { Instance, Page } from "@/types";
 
 // Only the Instances list is needed to start. The other pages (the Skins page's 3D viewer is the
@@ -89,6 +90,19 @@ export default function App() {
   // Exit toasts need current names without re-subscribing on every change
   const instancesRef = useRef(instances);
   instancesRef.current = instances;
+  // A world opened to LAN with e4mc got a public address: say so, with a copy button
+  useEffect(
+    () =>
+      watchHosting((id, address) => {
+        const name = instancesRef.current.find((i) => i.id === id)?.name;
+        toast.success(name ? `${name} is open to friends` : "Your world is open to friends", {
+          description: address,
+          duration: 15_000,
+          action: { label: "Copy", onClick: () => void navigator.clipboard.writeText(address) },
+        });
+      }),
+    [],
+  );
   const reloadRef = useRef(store.reload);
   reloadRef.current = store.reload;
   const { settings } = useLauncherSettings();
@@ -507,6 +521,7 @@ export default function App() {
           onAddOffline: accountStore.addOffline,
           onAddElyby: accountStore.addElyby,
           onPollMicrosoft: accountStore.pollMicrosoft,
+          onSignInMicrosoft: accountStore.signInMicrosoft,
           onRemove: (a) =>
             accountStore
               .remove(a.uuid)

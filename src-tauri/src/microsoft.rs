@@ -1,8 +1,11 @@
 //! Microsoft accounts: sign-in, the token chain to Minecraft, skins and capes.
 //!
-//! Sign-in uses the OAuth device code flow with Merkava's own Entra app (personal accounts only):
-//! the launcher shows a short code, the player enters it at microsoft.com/link, and Merkava never
-//! sees their password. Then: Microsoft token → Xbox Live → XSTS → Minecraft token → profile.
+//! Sign-in uses Merkava's own Entra app (personal accounts only), in the player's browser, so
+//! Merkava never sees their password. Normally that's the authorization code flow with PKCE:
+//! Microsoft's page opens, and after signing in the browser is sent back to a one-off address on
+//! this PC (`http://localhost:<port>`) that only Merkava listens on. The device code flow (a short
+//! code entered at microsoft.com/link) stays as a fallback for when that can't work.
+//! Then: Microsoft token → Xbox Live → XSTS → Minecraft token → profile.
 //! Minecraft's last step only works once Mojang has approved this client ID.
 //!
 //! The Microsoft refresh token and the Minecraft token are kept in accounts.json and never go to
@@ -23,6 +26,9 @@ use crate::java::JavaState;
 const CLIENT_ID: &str = "3b0775ca-2440-4b3d-bd19-1c1aff4b98ca";
 const SCOPE: &str = "XboxLive.signin offline_access";
 const DEVICE_CODE: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
+const AUTHORIZE: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
+/// How long the browser sign-in waits before giving up
+const BROWSER_WAIT: Duration = Duration::from_secs(10 * 60);
 const TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const XBL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
@@ -123,18 +129,196 @@ pub async fn account_add_microsoft_poll(app: AppHandle, state: State<'_, JavaSta
         Err(e) if e.error == "expired_token" || e.error == "bad_verification_code" => return Err("The code expired. Start the sign-in again.".into()),
         Err(e) => return Err(oauth_message(&e)),
     };
+    add_account(&app, &state.client, token).await.map(Some)
+}
+
+/// Microsoft token → Minecraft account, saved and made active
+async fn add_account(app: &AppHandle, client: &reqwest::Client, token: OAuthToken) -> Result<Accounts, String> {
     let refresh = token.refresh_token.ok_or("Microsoft didn't allow staying signed in")?;
-    let mc = minecraft_login(&state.client, &token.access_token).await?;
-    let profile = profile(&state.client, &mc.token).await?;
+    let mc = minecraft_login(client, &token.access_token).await?;
+    let profile = profile(client, &mc.token).await?;
     let uuid = dashed(&profile.id)?;
 
-    let mut s = accounts::load(&app)?;
+    let mut s = accounts::load(app)?;
     s.accounts.retain(|a| a.uuid != uuid);
     s.accounts.push(Account { uuid: uuid.clone(), username: profile.name, kind: AccountType::Microsoft });
     s.microsoft.insert(uuid.clone(), MicrosoftTokens { refresh_token: refresh, mc_token: mc.token, mc_expires: mc.expires, xuid: mc.xuid });
     s.active = Some(uuid);
-    accounts::save(&app, &s)?;
-    Ok(Some(s.public()))
+    accounts::save(app, &s)?;
+    Ok(s.public())
+}
+
+// ---------- Browser sign-in (authorization code + PKCE, loopback redirect) ----------
+
+/// The sign-in waiting in the browser: dropping or firing the sender cancels it
+static BROWSER_SIGN_IN: std::sync::Mutex<Option<(tokio::sync::oneshot::Sender<()>, String)>> = std::sync::Mutex::new(None);
+
+fn random_b64(bytes: usize) -> Result<String, String> {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| format!("Couldn't start the sign-in: {e}"))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// PKCE (RFC 7636): the browser only ever carries the hash, so a code caught on the way is useless
+fn pkce_challenge(verifier: &str) -> String {
+    use sha2::Digest;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+fn authorize_url(redirect: &str, challenge: &str, state: &str) -> String {
+    let mut url = reqwest::Url::parse(AUTHORIZE).expect("valid URL");
+    url.query_pairs_mut()
+        .append_pair("client_id", CLIENT_ID)
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", redirect)
+        .append_pair("response_mode", "query")
+        .append_pair("scope", SCOPE)
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", state)
+        // Lets players with several Microsoft accounts pick the one that owns Minecraft
+        .append_pair("prompt", "select_account");
+    url.into()
+}
+
+/// What came back to the loopback address
+#[derive(Debug, PartialEq)]
+enum Redirect {
+    Code(String),
+    Refused(String),
+    /// Not the sign-in (a favicon request, a stray visit, someone else's state)
+    Other,
+}
+
+/// Reads `GET /?code=…&state=… HTTP/1.1`
+fn read_redirect(request_line: &str, expected_state: &str) -> Redirect {
+    let Some(target) = request_line.strip_prefix("GET ").and_then(|r| r.split(' ').next()) else { return Redirect::Other };
+    let Ok(url) = reqwest::Url::parse(&format!("http://localhost{target}")) else { return Redirect::Other };
+    let get = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned());
+    if get("state").as_deref() != Some(expected_state) {
+        return Redirect::Other;
+    }
+    if let Some(code) = get("code") {
+        return Redirect::Code(code);
+    }
+    match get("error") {
+        Some(e) if e == "access_denied" => Redirect::Refused("The sign-in was cancelled on Microsoft's page".into()),
+        Some(e) => Redirect::Refused(oauth_message(&OAuthError { error: e, error_description: get("error_description").unwrap_or_default() })),
+        None => Redirect::Other,
+    }
+}
+
+/// The page the browser shows once it's sent back: plain, matching Merkava's dark look
+fn finish_page(ok: bool, message: &str) -> String {
+    let (title, color) = if ok { ("You're signed in", "#34d399") } else { ("Sign-in didn't finish", "#f87171") };
+    let message = message.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let body = format!(
+        "<!doctype html><html><head><meta charset=utf-8><title>Merkava</title><style>         body{{margin:0;height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#e5e5e5;font:15px system-ui,sans-serif}}         div{{text-align:center;max-width:420px;padding:24px}}h1{{font-size:20px;color:{color};margin:0 0 8px}}p{{color:#a3a3a3;margin:0}}         </style></head><body><div><h1>{title}</h1><p>{message}</p></div></body></html>"
+    );
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+}
+
+/// Waits on the loopback listeners for the browser to come back with a code (or a refusal)
+async fn wait_for_redirect(listeners: Vec<tokio::net::TcpListener>, state: &str) -> Result<(String, tokio::net::TcpStream), String> {
+    use tokio::io::AsyncReadExt;
+    loop {
+        // Whichever of 127.0.0.1 / ::1 the browser picked for "localhost"
+        let accepts = listeners.iter().map(|l| Box::pin(l.accept()));
+        let (accepted, _, _) = futures_util::future::select_all(accepts).await;
+        let Ok((mut stream, _)) = accepted else { continue };
+        let mut buf = vec![0u8; 8192];
+        let n = match tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await {
+            Ok(Ok(n)) => n,
+            _ => continue,
+        };
+        let text = String::from_utf8_lossy(&buf[..n]);
+        match read_redirect(text.lines().next().unwrap_or(""), state) {
+            Redirect::Code(code) => return Ok((code, stream)),
+            Redirect::Refused(message) => {
+                respond(stream, false, &message).await;
+                return Err(message);
+            }
+            Redirect::Other => {
+                use tokio::io::AsyncWriteExt;
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            }
+        }
+    }
+}
+
+async fn respond(mut stream: tokio::net::TcpStream, ok: bool, message: &str) {
+    use tokio::io::AsyncWriteExt;
+    let _ = stream.write_all(finish_page(ok, message).as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+/// Opens Microsoft's sign-in page in the browser and waits until the player is back (or cancels).
+#[tauri::command]
+pub async fn account_add_microsoft_browser(app: AppHandle, state: State<'_, JavaState>) -> Result<Accounts, String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    // One-off port on this PC only. "localhost" can mean either address, so listen on both.
+    let v4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| format!("Couldn't start the sign-in: {e}"))?;
+    let port = v4.local_addr().map_err(err)?.port();
+    let mut listeners = vec![v4];
+    if let Ok(v6) = tokio::net::TcpListener::bind(("::1", port)).await {
+        listeners.push(v6);
+    }
+    let redirect = format!("http://localhost:{port}");
+    let verifier = random_b64(48)?;
+    let csrf = random_b64(24)?;
+    let url = authorize_url(&redirect, &pkce_challenge(&verifier), &csrf);
+
+    let (cancel, cancelled) = tokio::sync::oneshot::channel();
+    *BROWSER_SIGN_IN.lock().unwrap() = Some((cancel, url.clone())); // replaces (cancels) an older one
+    app.opener().open_url(&url, None::<&str>).map_err(|e| format!("Couldn't open the browser: {e}"))?;
+
+    let outcome = tokio::select! {
+        r = wait_for_redirect(listeners, &csrf) => r,
+        _ = cancelled => Err("cancelled".to_string()),
+        _ = tokio::time::sleep(BROWSER_WAIT) => Err("The sign-in took too long. Try again.".to_string()),
+    };
+    let (code, stream) = outcome?;
+
+    let form = [
+        ("client_id", CLIENT_ID),
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("redirect_uri", redirect.as_str()),
+        ("code_verifier", verifier.as_str()),
+        ("scope", SCOPE),
+    ];
+    let result = async {
+        let text = oauth(&state.client, TOKEN, &form).await?.map_err(|e| oauth_message(&e))?;
+        let token = serde_json::from_str::<OAuthToken>(&text).map_err(|e| format!("Microsoft sent something unexpected: {e}"))?;
+        add_account(&app, &state.client, token).await
+    }
+    .await;
+    // The browser tab says how it went
+    match &result {
+        Ok(s) => {
+            let name = s.accounts.iter().find(|a| Some(&a.uuid) == s.active.as_ref()).map(|a| a.username.clone()).unwrap_or_default();
+            respond(stream, true, &format!("{name} is added to Merkava. You can close this tab.")).await
+        }
+        Err(e) => respond(stream, false, &format!("{e} Go back to Merkava to try again.")).await,
+    }
+    BROWSER_SIGN_IN.lock().unwrap().take();
+    result
+}
+
+/// Opens the waiting sign-in's page again (the tab was closed by mistake)
+#[tauri::command]
+pub fn account_microsoft_browser_reopen(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = BROWSER_SIGN_IN.lock().unwrap().as_ref().map(|(_, u)| u.clone()).ok_or("No sign-in is waiting")?;
+    app.opener().open_url(&url, None::<&str>).map_err(|e| format!("Couldn't open the browser: {e}"))
+}
+
+#[tauri::command]
+pub fn account_microsoft_browser_cancel() {
+    if let Some((cancel, _)) = BROWSER_SIGN_IN.lock().unwrap().take() {
+        let _ = cancel.send(());
+    }
 }
 
 // ---------- Xbox Live → Minecraft ----------
@@ -424,6 +608,30 @@ pub async fn microsoft_set_cape(app: AppHandle, state: State<'_, JavaState>, uui
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn browser_redirect_is_read_safely() {
+        assert_eq!(read_redirect("GET /?code=M.abc&state=xyz HTTP/1.1", "xyz"), Redirect::Code("M.abc".into()));
+        // Someone else's (or an old) sign-in, or not the sign-in at all
+        assert_eq!(read_redirect("GET /?code=M.abc&state=other HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(read_redirect("GET /favicon.ico HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(read_redirect("POST /?code=a&state=xyz HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(
+            read_redirect("GET /?error=access_denied&state=xyz HTTP/1.1", "xyz"),
+            Redirect::Refused("The sign-in was cancelled on Microsoft's page".into())
+        );
+        assert!(matches!(read_redirect("GET /?error=invalid_request&error_description=AADSTS50011%3A+bad+redirect&state=xyz HTTP/1.1", "xyz"),
+            Redirect::Refused(m) if m.contains("bad redirect")));
+    }
+
+    #[test]
+    fn pkce_matches_the_rfc_example() {
+        // RFC 7636 appendix B
+        assert_eq!(pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        let url = authorize_url("http://localhost:5000", "abc", "s");
+        assert!(url.contains("redirect_uri=http%3A%2F%2Flocalhost%3A5000") && url.contains("code_challenge_method=S256"));
+    }
+
     use super::*;
 
     #[test]

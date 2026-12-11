@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, FolderOpen, Loader2, Play, Square } from "lucide-react";
+import { ArrowLeft, FolderOpen, Loader2, Play, Square, Users } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import { BackupsTab } from "@/components/instance/BackupsTab";
 import { ConsoleTab } from "@/components/instance/ConsoleTab";
 import { JavaTab } from "@/components/instance/JavaTab";
 import { ContentTab } from "@/components/instance/ContentTab";
+import { HostDialog } from "@/components/instance/HostDialog";
 import { ServerTab } from "@/components/instance/ServerTab";
 import { SettingsTab } from "@/components/instance/SettingsTab";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
@@ -16,6 +17,7 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatPlayTime, formatRelative, loaderLabel } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
+import { useHostAddress } from "@/lib/host";
 import type { Account, Instance } from "@/types";
 
 type Tab = "mods" | "console" | "java" | "server" | "backups" | "settings";
@@ -61,6 +63,8 @@ export function InstancePage({
   const locked = busy || running || !!installing;
   // A server asked to stop can take a while to save; a second click kills it
   const [stopRequested, setStopRequested] = useState(false);
+  const [hostOpen, setHostOpen] = useState(false);
+  const hostAddress = useHostAddress(instance.id, running);
   useEffect(() => {
     if (!running) setStopRequested(false);
   }, [running]);
@@ -105,6 +109,18 @@ export function InstancePage({
               </span>
             </div>
           </div>
+          {!isServer && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={hostAddress ? "text-emerald-300 hover:text-emerald-200" : undefined}
+              title={hostAddress ? `Friends can join at ${hostAddress}` : "Let friends join your world over the internet"}
+              onClick={() => setHostOpen(true)}
+            >
+              {hostAddress ? <span className="size-2 animate-pulse rounded-full bg-emerald-400" /> : <Users className="size-3.5" />}
+              {hostAddress ? "Hosting" : "Host"}
+            </Button>
+          )}
           <Button variant="ghost" size="icon-sm" aria-label="Open folder" title={instance.path} onClick={openFolder} disabled={!isTauri()}>
             <FolderOpen className="size-4" />
           </Button>
@@ -186,6 +202,16 @@ export function InstancePage({
           </TabsContent>
         </div>
       </Tabs>
+      {!isServer && (
+        <HostDialog
+          instance={instance}
+          running={running}
+          canPlay={!playBlocked && !running}
+          onPlay={() => onPlay()}
+          open={hostOpen}
+          onOpenChange={setHostOpen}
+        />
+      )}
     </div>
   );
 }
