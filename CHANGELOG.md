@@ -15,7 +15,7 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
-## [Unreleased]
+## [0.6.0] - 2026-12-11
 
 ### Added
 - **Crash doctor.** When a game or server crashes, press **Why?** on the crash message (or **Why did it crash?** in the Log tab). Merkava reads the crash report and log and says in plain words what went wrong and which mod is most likely the cause, then offers the fix: undo the last update, pick another version of the mod, turn it off, install a missing mod, give it more or less memory, or switch Java to Auto. It understands Fabric, Quilt, Forge and NeoForge errors, and mods updated recently count as more likely causes.
@@ -32,7 +32,7 @@ Template for the next release (copy it above the newest one):
 - **Faster browsing.** Modpack and mod results and project pages you've seen are saved, so they show straight away, even after restarting Merkava. Results older than 10 minutes still show at once and refresh quietly in the background. Settings → Storage shows how much is saved and has a **Clear cache** button.
 - **Microsoft sign-in opens straight in your browser.** No more copying a code: Microsoft's sign-in page opens, you sign in (saved passwords and Windows Hello work as usual), and Merkava picks it up by itself. Merkava still never sees your password. **Use a code instead** is there if the browser way doesn't work for you.
 - **Sidebar:** removed the line above the account menu.
-- **Faster startup.** Merkava now starts with just the Instances list, about a third less code than before. Every other page (including the Skins page's 3D viewer) and the mod description reader load quietly in the background once Merkava is idle, so opening them is still instant.
+- **Faster startup.** Merkava now starts with just the Instances list, over a quarter less code than before. Every other page (including the Skins page's 3D viewer) and the mod description reader load quietly in the background once Merkava is idle, so opening them is still instant.
 - **More remembered between restarts.** Installed mods' icons and descriptions, resource pack, shader and data pack pictures, search categories and the Minecraft version list are now saved, so they show straight away after restarting, and the version list works offline. Mod version lists and loader versions are remembered for a few minutes, so reopening them doesn't load again. **Clear cache** clears all of it.
 - **Resource packs, shaders and data packs** show straight away when you go back to their tab, with their pictures, like mods already did.
 - **Dialogs** are one colour all the way down, without the darker bar behind the buttons.
