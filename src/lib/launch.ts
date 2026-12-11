@@ -1,5 +1,6 @@
 // Starting/stopping instances through src-tauri/src/launch.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { DiskCache } from "@/lib/disk-cache";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Account } from "@/types";
 
@@ -91,6 +92,24 @@ export const stopInstance = (id: string, force = false) => invoke<void>("instanc
 export const runningInstances = () => invoke<string[]>("instances_running");
 
 export const minecraftVersions = () => invoke<MinecraftVersion[]>("minecraft_versions");
+
+const savedVersions = new DiskCache<string[]>("mc-versions", { max: 1, maxAgeMs: 30 * 24 * 60 * 60_000 });
+
+/** Release versions, newest first: the saved list straight away (when there is one), then the
+ *  current one from Mojang. Offline, the saved list is what's shown. */
+export function watchReleaseVersions(onList: (versions: string[]) => void) {
+  savedVersions.whenReady(() => {
+    const saved = savedVersions.get("releases");
+    if (saved) onList(saved.value);
+  });
+  minecraftVersions()
+    .then((list) => {
+      const releases = list.filter((v) => v.type === "release").map((v) => v.id);
+      savedVersions.set("releases", releases);
+      onList(releases);
+    })
+    .catch(() => {}); // offline: keep what's there
+}
 
 export const onLaunchProgress = (fn: (p: LaunchProgress) => void): Promise<UnlistenFn> =>
   listen<LaunchProgress>("launch://progress", (e) => fn(e.payload));

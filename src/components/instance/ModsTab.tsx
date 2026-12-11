@@ -19,6 +19,7 @@ import { useInstances } from "@/lib/instances";
 import {
   checkModUpdates,
   installMod as installModCommand,
+  knownModsMeta,
   modsMeta,
   refreshMods,
   removeMod as removeModCommand,
@@ -59,7 +60,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   const [versionsOf, setVersionsOf] = useState<InstalledMod | null>(null);
   const installedIds = new Set(instance.mods.map((m) => m.id));
   // Icons and descriptions, filled in once they arrive (cached for the session)
-  const [meta, setMeta] = useState<Map<string, ModMeta>>(new Map());
+  const [meta, setMeta] = useState<Map<string, ModMeta>>(() => knownModsMeta(instance.mods));
   const modKey = instance.mods.map((m) => m.id).join("|");
   useEffect(() => {
     let live = true;

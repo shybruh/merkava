@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronDown, History, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -29,7 +30,20 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
   const [restoring, setRestoring] = useState<Backup | null>(null);
   const [deleting, setDeleting] = useState<Backup | null>(null);
   const backups = [...instance.backups].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const total = backups.reduce((sum, b) => sum + b.sizeBytes, 0);
+  // Space on disk: files shared between backups count once, so this is less than the sizes added up
+  const [usage, setUsage] = useState<number | null>(null);
+  const backupKey = backups.map((b) => b.id).join("|");
+  useEffect(() => {
+    let live = true;
+    if (!isTauri()) setUsage(instance.backups.reduce((sum, b) => sum + (b.addedBytes ?? b.sizeBytes), 0));
+    else
+      invoke<number>("backup_usage", { id: instance.id })
+        .then((n) => live && setUsage(n))
+        .catch(() => live && setUsage(null));
+    return () => {
+      live = false;
+    };
+  }, [instance.id, backupKey]);
   const isServer = instance.kind === "server";
 
   async function create(scope: Backup["scope"]) {
@@ -37,7 +51,12 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
     try {
       const made = await store.backup(instance.id, scope, false);
       if (made)
-        toast.success(scope === "worlds" ? "World backup created" : "Full backup created", { description: formatBytes(made.sizeBytes) });
+        toast.success(scope === "worlds" ? "World backup created" : "Full backup created", {
+          description:
+            made.addedBytes != null && made.addedBytes < made.sizeBytes
+              ? `${formatBytes(made.sizeBytes)}, of which only ${formatBytes(made.addedBytes)} was new. The rest is shared with earlier backups.`
+              : formatBytes(made.sizeBytes),
+        });
       else
         toast(`No ${isServer ? "world" : "worlds"} to back up yet`, {
           description: `${isServer ? "Start the server" : "Play"} once to create one.`,
@@ -118,7 +137,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
 
       <div className="flex items-center gap-3">
         <h3 className="font-medium">Backups</h3>
-        <span className="text-sm text-muted-foreground">{backups.length ? `${backups.length} · ${formatBytes(total)}` : "None yet"}</span>
+        <span className="text-sm text-muted-foreground">{backups.length ? `${backups.length}${usage != null ? ` · ${formatBytes(usage)} on disk` : ""}` : "None yet"}</span>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button className="ml-auto" disabled={!!working || busy} />}>
             {working ? <Loader2 className="size-4 animate-spin" /> : <Archive className="size-4" />}
@@ -151,7 +170,15 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
               <History className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{new Date(b.createdAt).toLocaleString()}</div>
-                <div className="text-xs text-muted-foreground">{formatBytes(b.sizeBytes)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {formatBytes(b.sizeBytes)}
+                  {b.addedBytes != null && b.addedBytes < b.sizeBytes && (
+                    <span title="Files that hadn't changed since the backup before are shared, not stored again">
+                      {" "}
+                      · {b.addedBytes === 0 ? "nothing new stored" : `${formatBytes(b.addedBytes)} new`}
+                    </span>
+                  )}
+                </div>
               </div>
               {b.automatic && <Badge variant="secondary">Auto</Badge>}
               <Badge variant="outline">{b.scope === "worlds" ? "Worlds" : "Full"}</Badge>
@@ -184,7 +211,7 @@ export function BackupsTab({ instance, busy, onChange }: BackupsTabProps) {
         title="Delete this backup?"
         description={
           deleting &&
-          `The backup from ${new Date(deleting.createdAt).toLocaleString()} (${formatBytes(deleting.sizeBytes)}) will be permanently deleted.`
+          `The backup from ${new Date(deleting.createdAt).toLocaleString()} will be permanently deleted. Files your other backups also hold are kept for them.`
         }
         confirmLabel="Delete backup"
         destructive

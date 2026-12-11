@@ -59,6 +59,9 @@ export interface Backup {
   id: string;
   createdAt: string; // ISO date
   sizeBytes: number;
+  /** What it added on disk when made: files unchanged since the backup before are shared, not
+   *  stored again. Missing for older single-zip backups. */
+  addedBytes?: number | null;
   /** Worlds only, or the whole instance folder */
   scope: "worlds" | "full";
   /** Made automatically before a launch */

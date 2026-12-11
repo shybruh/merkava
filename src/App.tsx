@@ -19,10 +19,10 @@ import {
   IDLE_LAUNCH,
   crashHint,
   launchInstance as launchInstanceCommand,
-  minecraftVersions,
   onInstanceExited,
   onLaunchProgress,
   runningInstances,
+  watchReleaseVersions,
   stopInstance as stopInstanceCommand,
   type LaunchState,
 } from "@/lib/launch";
@@ -39,17 +39,38 @@ import {
   type PackInstallResult,
 } from "@/lib/projects";
 import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
-import { InstancePage } from "@/pages/InstancePage";
 import { InstancesPage } from "@/pages/InstancesPage";
-import { ModpacksPage } from "@/pages/ModpacksPage";
-import { SettingsPage } from "@/pages/SettingsPage";
 import type { Instance, Page } from "@/types";
 
-// The 3D skin viewer (three.js) is most of the app's code, so it loads the first time Skins opens
-const SkinsPage = lazy(() => import("@/pages/SkinsPage").then((m) => ({ default: m.SkinsPage })));
+// Only the Instances list is needed to start. The other pages (the Skins page's 3D viewer is the
+// biggest) load separately, and once Merkava is idle after starting, so opening one is still instant.
+const pages = {
+  instance: () => import("@/pages/InstancePage").then((m) => ({ default: m.InstancePage })),
+  modpacks: () => import("@/pages/ModpacksPage").then((m) => ({ default: m.ModpacksPage })),
+  settings: () => import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+  skins: () => import("@/pages/SkinsPage").then((m) => ({ default: m.SkinsPage })),
+  // A mod's description (Markdown and HTML cleaning)
+  body: () => import("@/lib/project-body"),
+};
+const InstancePage = lazy(pages.instance);
+const ModpacksPage = lazy(pages.modpacks);
+const SettingsPage = lazy(pages.settings);
+const SkinsPage = lazy(pages.skins);
+
+function preloadPages() {
+  const all = Object.values(pages);
+  const next = () => {
+    const load = all.shift();
+    if (load) load().then(idle, idle);
+  };
+  // One at a time, whenever the app has nothing else to do
+  const idle = () => (window.requestIdleCallback ? window.requestIdleCallback(next, { timeout: 4000 }) : setTimeout(next, 200));
+  idle();
+}
 
 export default function App() {
   const [page, setPage] = useState<Page>("instances");
+  useEffect(preloadPages, []);
   /** Instance whose detail page is open (within the Instances tab) */
   const [openId, setOpenId] = useState<string | null>(null);
   const accountStore = useAccounts();
@@ -88,9 +109,7 @@ export default function App() {
     runningInstances()
       .then((ids) => setRunning(new Set(ids)))
       .catch(console.error);
-    minecraftVersions()
-      .then((list) => setMcVersions(list.filter((v) => v.type === "release").map((v) => v.id)))
-      .catch(() => {}); // offline: keep the built-in list
+    watchReleaseVersions(setMcVersions);
     const off = onInstanceExited(({ id, code, stopped, log }) => {
       setRunning((r) => {
         const next = new Set(r);
@@ -499,7 +518,9 @@ export default function App() {
       {page === "modpacks" ? (
         // Has its own scroll area below a fixed header, so nothing scrolls under the search bar
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
-          <ModpacksPage instances={instances} onInstall={installModpack} />
+          <Suspense fallback={null}>
+            <ModpacksPage instances={instances} onInstall={installModpack} />
+          </Suspense>
         </main>
       ) : page === "skins" ? (
         // Fills the window: the editor needs all of it
@@ -511,45 +532,47 @@ export default function App() {
       ) : (
         <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
           <main className="px-5 py-4">
-            {page === "instances" &&
-              (opened ? (
-                <InstancePage
-                  key={opened.id}
-                  instance={opened}
-                  instances={instances}
-                  account={activeAccount}
-                  busy={busy}
-                  running={running.has(opened.id)}
-                  launch={launch.instanceId === opened.id ? launch : null}
-                  onStop={(force) => stopInstance(opened, force)}
-                  onBack={() => setOpenId(null)}
-                  onPlay={(world) => launchInstance(opened, world)}
-                  onChange={updateInstance}
-                  onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
-                />
-              ) : (
-                <InstancesPage
-                  instances={instances}
-                  mcVersions={mcVersions}
-                  canPlay={(i) => !busy && canLaunch(i)}
-                  launch={launch}
-                  running={running}
-                  onStop={(id) => {
-                    const instance = instances.find((i) => i.id === id);
-                    if (instance) stopInstance(instance);
-                  }}
-                  onOpen={openInstance}
-                  onPlay={launchById}
-                  onUpdate={(id, change) => store.save(id, change)}
-                  onDelete={deleteInstance}
-                  onImportPack={importModpackFile}
-                  importFolder={importFolder}
-                  onImportFolderHandled={() => setImportFolder(null)}
-                  loaded={store.loaded}
-                  onCreate={createInstance}
-                />
-              ))}
-            {page === "settings" && <SettingsPage />}
+            <Suspense fallback={null}>
+              {page === "instances" &&
+                (opened ? (
+                  <InstancePage
+                    key={opened.id}
+                    instance={opened}
+                    instances={instances}
+                    account={activeAccount}
+                    busy={busy}
+                    running={running.has(opened.id)}
+                    launch={launch.instanceId === opened.id ? launch : null}
+                    onStop={(force) => stopInstance(opened, force)}
+                    onBack={() => setOpenId(null)}
+                    onPlay={(world) => launchInstance(opened, world)}
+                    onChange={updateInstance}
+                    onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
+                  />
+                ) : (
+                  <InstancesPage
+                    instances={instances}
+                    mcVersions={mcVersions}
+                    canPlay={(i) => !busy && canLaunch(i)}
+                    launch={launch}
+                    running={running}
+                    onStop={(id) => {
+                      const instance = instances.find((i) => i.id === id);
+                      if (instance) stopInstance(instance);
+                    }}
+                    onOpen={openInstance}
+                    onPlay={launchById}
+                    onUpdate={(id, change) => store.save(id, change)}
+                    onDelete={deleteInstance}
+                    onImportPack={importModpackFile}
+                    importFolder={importFolder}
+                    onImportFolderHandled={() => setImportFolder(null)}
+                    loaded={store.loaded}
+                    onCreate={createInstance}
+                  />
+                ))}
+              {page === "settings" && <SettingsPage />}
+            </Suspense>
           </main>
         </ScrollArea>
       )}

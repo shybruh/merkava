@@ -10,7 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
-import { renderProjectBody } from "@/lib/project-body";
 import { projectDetails, projectVersions, sourceName, type ProjectDetails } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import type { Instance, ModLoader, ModSource, Project, ProjectVersion, VersionDependency } from "@/types";
@@ -313,7 +312,16 @@ function DetailsBody({
 }
 
 function Description({ details }: { details: ProjectDetails }) {
-  const html = useMemo(() => renderProjectBody(details.body, details.bodyFormat), [details.body, details.bodyFormat]);
+  // The Markdown and HTML cleaner load separately (usually already done in the background)
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setHtml(null);
+    import("@/lib/project-body").then((m) => live && setHtml(m.renderProjectBody(details.body, details.bodyFormat)));
+    return () => {
+      live = false;
+    };
+  }, [details.body, details.bodyFormat]);
   // Links open in the browser, never inside the launcher window
   function onClick(e: MouseEvent) {
     const a = (e.target as HTMLElement).closest("a");
@@ -322,6 +330,7 @@ function Description({ details }: { details: ProjectDetails }) {
     if (a.href) openExternal(a.href);
   }
   if (!details.body.trim()) return <p className="text-sm text-muted-foreground">{details.description || "No description."}</p>;
+  if (html === null) return <p className="text-sm text-muted-foreground">{details.description}</p>;
   return <div className="project-body" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 

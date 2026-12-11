@@ -54,15 +54,25 @@ export interface Category {
   group: string;
 }
 
-const categoryCache = new Map<string, Promise<Category[]>>();
+const DAY = 24 * 60 * 60_000;
 
-/** The site's categories for this kind of project (cached for the session) */
+const categoryCache = new Map<string, Promise<Category[]>>();
+/** Categories hardly ever change, so they're kept on disk for two weeks */
+const savedCategories = new DiskCache<Category[]>("categories", { max: 20, maxAgeMs: 14 * DAY });
+
+/** The site's categories for this kind of project */
 export function listCategories(source: ModSource, kind: ContentKind | "modpack"): Promise<Category[]> {
   const key = `${source}:${kind}`;
   let list = categoryCache.get(key);
   if (!list) {
     list = isTauri()
-      ? invoke<Category[]>(source === "curseforge" ? "curseforge_categories" : "modrinth_categories", { kind })
+      ? savedCategories.ready.then(async () => {
+          const saved = savedCategories.get(key);
+          if (saved) return saved.value;
+          const fresh = await invoke<Category[]>(source === "curseforge" ? "curseforge_categories" : "modrinth_categories", { kind });
+          savedCategories.set(key, fresh);
+          return fresh;
+        })
       : Promise.resolve(
           ["Adventure", "Magic", "Optimization", "Storage", "Technology"].map((n) => ({ id: n.toLowerCase(), name: n, group: "" })),
         );
@@ -151,6 +161,8 @@ onCacheClear(() => {
   categoryCache.clear();
   metaCache.clear();
   packsSeen.clear();
+  versionsCache.clear();
+  loaderCache.clear();
 });
 
 /** Cached, so reopening a mod or modpack is instant */
@@ -220,11 +232,30 @@ config/${id}.json
   };
 }
 
-/** Newest first */
+/** Short-lived memory of answers that change only when someone publishes something new */
+function remembered<T>(
+  cache: Map<string, { at: number; value: Promise<T> }>,
+  key: string,
+  ttlMs: number,
+  fetch: () => Promise<T>,
+): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+  const value = fetch();
+  value.catch(() => cache.delete(key));
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+const versionsCache = new Map<string, { at: number; value: Promise<ProjectVersion[]> }>();
+
+/** Newest first. Remembered for 10 minutes, so reopening a version list is instant. */
 export async function projectVersions(project: Pick<Project, "id" | "source">): Promise<ProjectVersion[]> {
   if (!isTauri()) return previewDelay().then(() => mockPackVersions(project));
   const command = project.source === "curseforge" ? "curseforge_versions" : "modrinth_versions";
-  return invoke<ProjectVersion[]>(command, { projectId: project.id });
+  return remembered(versionsCache, `${project.source}:${project.id}`, 10 * 60_000, () =>
+    invoke<ProjectVersion[]>(command, { projectId: project.id }),
+  );
 }
 
 export interface ModInstallResult {
@@ -288,11 +319,28 @@ export interface ModMeta {
   description: string;
 }
 
-// Kept for the session: icons and descriptions barely change, and the list re-renders often
+// Icons and descriptions barely change: kept for the session, and on disk for a week so the mods
+// list has its pictures straight away after a restart too
 const metaCache = new Map<string, ModMeta | null>();
+const savedMeta = new DiskCache<ModMeta | null>("mod-meta", { max: 3000, maxAgeMs: 7 * DAY });
+
+/** What's already known, without asking anyone: for showing the list at once */
+export function knownModsMeta(mods: InstalledMod[]): Map<string, ModMeta> {
+  const out = new Map<string, ModMeta>();
+  for (const m of mods) {
+    const meta = metaCache.get(m.id) ?? (savedMeta.loaded ? savedMeta.get(m.id)?.value : null);
+    if (meta) out.set(m.id, meta);
+  }
+  return out;
+}
 
 /** Icons and descriptions for these mods, fetched once per mod and then cached. Never throws. */
 export async function modsMeta(mods: InstalledMod[]): Promise<Map<string, ModMeta>> {
+  await savedMeta.ready;
+  for (const m of mods) {
+    const saved = !metaCache.has(m.id) && savedMeta.get(m.id);
+    if (saved) metaCache.set(m.id, saved.value);
+  }
   const missing = mods.filter((m) => m.source !== "local" && !metaCache.has(m.id));
   if (missing.length) {
     const ids = (source: ModSource) => missing.filter((m) => m.source === source).map((m) => m.id);
@@ -302,6 +350,7 @@ export async function modsMeta(mods: InstalledMod[]): Promise<Map<string, ModMet
         : await previewMeta(ids("modrinth"));
       for (const m of found) metaCache.set(m.id, m);
       for (const m of missing) if (!metaCache.has(m.id)) metaCache.set(m.id, null);
+      for (const m of missing) savedMeta.set(m.id, metaCache.get(m.id) ?? null);
     } catch {
       // Offline: show the plain rows and try again next time
     }
@@ -378,10 +427,15 @@ const mockLoaderVersions: Partial<Record<ModLoader, LoaderVersion[]>> = {
   ],
 };
 
-/** Versions of `loader` that support `mcVersion`, newest first. Empty if it doesn't support it. */
+const loaderCache = new Map<string, { at: number; value: Promise<LoaderVersion[]> }>();
+
+/** Versions of `loader` that support `mcVersion`, newest first. Empty if it doesn't support it.
+ *  Remembered for 30 minutes, so switching back and forth in New instance doesn't ask again. */
 export async function loaderVersions(loader: ModLoader, mcVersion: string): Promise<LoaderVersion[]> {
   if (!isTauri()) return previewDelay().then(() => mockLoaderVersions[loader] ?? []);
-  return invoke("loader_versions", { loader, mcVersion });
+  return remembered(loaderCache, `${loader}:${mcVersion}`, 30 * 60_000, () =>
+    invoke<LoaderVersion[]>("loader_versions", { loader, mcVersion }),
+  );
 }
 
 /** Forge's recommended version, else the newest stable one, else the newest. */
@@ -451,9 +505,15 @@ export interface PackMeta {
 /** What each content tab (an instance's resource packs, shaders, a world's data packs) last showed,
  *  so going back to it is instant, like the Mods tab. Kept for the session. */
 const packsSeen = new Map<string, { files?: PackFileInfo[]; meta: Map<string, PackMeta>; checked: Set<string> }>();
+/** The pictures and names, also kept on disk for two weeks */
+const savedPackMeta = new DiskCache<{ meta: PackMeta[]; checked: string[] }>("pack-meta", { max: 300, maxAgeMs: 14 * DAY });
 const seenFor = (key: string) => {
   let seen = packsSeen.get(key);
-  if (!seen) packsSeen.set(key, (seen = { meta: new Map(), checked: new Set() }));
+  if (!seen) {
+    const saved = savedPackMeta.loaded ? savedPackMeta.get(key)?.value : undefined;
+    seen = { meta: new Map(saved?.meta.map((m) => [m.fileName, m])), checked: new Set(saved?.checked) };
+    packsSeen.set(key, seen);
+  }
   return seen;
 };
 
@@ -468,8 +528,17 @@ export function rememberPackFiles(key: string, files: PackFileInfo[]) {
 
 /** Never throws: packs just show their file names when nothing more is known. Files already looked
  *  up aren't asked about again. */
-export async function packsMeta(instanceId: string, kind: PackKind, world: string | undefined, fileNames: string[]): Promise<Map<string, PackMeta>> {
-  const seen = seenFor(packsKey(instanceId, kind, world));
+export async function packsMeta(
+  instanceId: string,
+  kind: PackKind,
+  world: string | undefined,
+  fileNames: string[],
+): Promise<Map<string, PackMeta>> {
+  await savedPackMeta.ready;
+  const key = packsKey(instanceId, kind, world);
+  // Read from disk if this tab hasn't been seen since starting (the saved copy might not have been loaded then)
+  if (packsSeen.get(key)?.checked.size === 0) packsSeen.delete(key);
+  const seen = seenFor(key);
   if (!isTauri() || fileNames.every((f) => seen.checked.has(f))) return seen.meta;
   try {
     const list = await invoke<PackMeta[]>("packs_meta", { id: instanceId, kind, world: world ?? null });
@@ -477,6 +546,7 @@ export async function packsMeta(instanceId: string, kind: PackKind, world: strin
     for (const m of list) meta.set(m.fileName, m);
     seen.meta = meta;
     for (const f of fileNames) seen.checked.add(f);
+    savedPackMeta.set(key, { meta: [...meta.values()], checked: [...seen.checked] });
   } catch {
     // Offline: try again next time
   }

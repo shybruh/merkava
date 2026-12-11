@@ -110,6 +110,7 @@ pub fn run() {
             backups::backup_create,
             backups::backup_restore,
             backups::backup_delete,
+            backups::backup_usage,
             launch::instance_launch,
             launch::instance_stop,
             launch::server_command,
