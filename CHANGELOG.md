@@ -15,6 +15,14 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [0.7.2] - 2026-12-11
+
+### Added
+- **Your Microsoft skin comes with you.** After you sign in with a Microsoft account, the skin it wears is added to your Skins, named after the player, ready to edit or wear later. Signing in again doesn't add it twice: a skin that's already there, pixel for pixel, is skipped.
+
+### Fixed
+- **Sharing a server through playit made a new tunnel each time.** A new tunnel takes a moment to show up for playit's agent, and Merkava mistook that for the tunnel being deleted, so the next try made another. Merkava now keeps its tunnel until playit.gg says it's really gone, and reuses a tunnel it made before (same name) instead of adding one. Delete the extra "Merkava …" tunnels on playit.gg once; they won't come back.
+
 ## [0.7.1] - 2026-12-11
 
 ### Fixed

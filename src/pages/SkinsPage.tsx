@@ -29,6 +29,7 @@ import {
 } from "@/lib/skins/document";
 import type { SkinModel } from "@/lib/skins/geometry";
 import { getWardrobe, setCape, uploadSkin, type Wardrobe } from "@/lib/microsoft";
+import { SKINS_CHANGED } from "@/lib/skins/account-import";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/types";
 
@@ -49,6 +50,16 @@ export function SkinsPage({ account }: { account: Account | null }) {
       setDocs(d);
       setSelected(d[0]?.id ?? null);
     });
+  }, []);
+  // A skin added from outside this page (a Microsoft account's skin after signing in)
+  useEffect(() => {
+    const reload = () =>
+      loadDocs().then((d) => {
+        setDocs(d);
+        setSelected((cur) => cur ?? d[0]?.id ?? null);
+      });
+    window.addEventListener(SKINS_CHANGED, reload);
+    return () => window.removeEventListener(SKINS_CHANGED, reload);
   }, []);
 
   function commit(next: SkinDoc[]) {

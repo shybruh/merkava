@@ -414,6 +414,25 @@ fn find<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|t| t["id"] == id)
 }
 
+fn find_named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
+    list.as_array()?.iter().find(|t| t["name"] == name)
+}
+
+/// Every tunnel on the account (`None` when playit won't say). Unlike the agent's run data,
+/// this lists a tunnel the moment it's created.
+async fn account_tunnels(client: &reqwest::Client, secret: &str) -> Option<Value> {
+    let data = call(client, Some(secret), "/v1/tunnels/list", json!({})).await.ok()?;
+    data.get("tunnels").filter(|t| t.is_array()).cloned()
+}
+
+/// The address an account tunnel shows on playit.gg
+fn listed_address(tunnel: &Value) -> Option<String> {
+    let addresses = tunnel["connect_addresses"].as_array()?;
+    ["domain", "auto"]
+        .iter()
+        .find_map(|kind| addresses.iter().find(|a| a["type"] == *kind)?.pointer("/value/address")?.as_str().map(str::to_string))
+}
+
 /// The create request in playit's current shape (as playit.gg's own site sends it; the
 /// older `ports`/`alloc` shape in the agent's api.rs is no longer accepted).
 /// Region "global" is the free "Automatic" location.
@@ -431,6 +450,7 @@ fn create_body(agent_id: &str, name: &str, port: u16) -> Value {
 async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, id: &str, name: &str, port: u16) -> Result<String, ApiErr> {
     let run = call(client, Some(secret), "/v1/agents/rundata", json!({})).await?;
     let agent_id = run["agent_id"].as_str().ok_or_else(|| ApiErr::Other("playit didn't say which agent this is".into()))?.to_string();
+    let listed = account_tunnels(client, secret).await;
     if let Some(tunnel) = read_tunnels(app).get(id) {
         if let Some(t) = find(&run["tunnels"], tunnel) {
             if tunnel_port(t).as_deref() != Some(port.to_string().as_str()) {
@@ -439,9 +459,22 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
             }
             return Ok(tunnel.clone());
         }
-        if find(&run["pending"], tunnel).is_some() {
+        // Not in the run data yet isn't gone: only the account list can say it was deleted
+        let deleted = listed.as_ref().is_some_and(|l| find(l, tunnel).is_none());
+        if find(&run["pending"], tunnel).is_some() || !deleted {
             return Ok(tunnel.clone());
         }
+    }
+    // One this server made before (maybe before Merkava lost track of it): use it again
+    let wanted = tunnel_name(name);
+    let existing = [&run["tunnels"], &run["pending"]]
+        .into_iter()
+        .chain(listed.as_ref())
+        .find_map(|list| find_named(list, &wanted))
+        .and_then(|t| t["id"].as_str());
+    if let Some(tunnel) = existing {
+        save_tunnel(app, id, tunnel).map_err(ApiErr::Other)?;
+        return Ok(tunnel.to_string());
     }
     let body = create_body(&agent_id, name, port);
     // playit only accepts a tunnel once the agent has connected and told it its version
@@ -489,7 +522,8 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
     let tunnel = ensure_tunnel(app, &client, &secret, id, &name, port).await.map_err(fail)?;
 
     // A new tunnel takes a moment to get an address; the agent takes a moment to connect
-    let deadline = Instant::now() + Duration::from_secs(180);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(180);
     while still_sharing(id) {
         let run = call(&client, Some(&secret), "/v1/agents/rundata", json!({})).await.map_err(fail)?;
         if let Some(t) = find(&run["tunnels"], &tunnel) {
@@ -504,11 +538,22 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
             let message = p["status_msg"].as_str().filter(|m| !m.is_empty()).unwrap_or("Waiting for playit…");
             set_status(app, id, Status::Starting { message: message.to_string() });
         } else {
-            // Deleted on playit.gg meanwhile: make a new one next time
-            let mut all = read_tunnels(app);
-            all.remove(id);
-            let _ = std::fs::write(tunnels_file(app)?, serde_json::to_vec_pretty(&all).map_err(err)?);
-            return Err("The tunnel was removed on playit.gg. Turn sharing off and on to make a new one.".into());
+            // A new tunnel can take a while to reach the agent's run data. Only give it up
+            // when the account list says it's gone (deleted on playit.gg meanwhile).
+            let listed = account_tunnels(&client, &secret).await;
+            let deleted = started.elapsed() > Duration::from_secs(20) && listed.as_ref().is_some_and(|l| find(l, &tunnel).is_none());
+            if deleted {
+                let mut all = read_tunnels(app);
+                all.remove(id);
+                let _ = std::fs::write(tunnels_file(app)?, serde_json::to_vec_pretty(&all).map_err(err)?);
+                return Err("The tunnel was removed on playit.gg. Turn sharing off and on to make a new one.".into());
+            }
+            let pending = listed.as_ref().and_then(|l| find(l, &tunnel)).and_then(listed_address);
+            set_status(
+                app,
+                id,
+                Status::Starting { message: pending.map_or("Waiting for playit…".into(), |a| format!("Connecting {a}…")) },
+            );
         }
         if Instant::now() > deadline {
             return Err("playit is taking too long to give this server an address. Check playit.gg.".into());
@@ -604,6 +649,12 @@ mod tests {
         assert_eq!(body["endpoint"]["details"]["region"], "global");
         assert_eq!(body["origin"]["data"]["config"]["fields"][1]["value"], "25565");
         assert!(body.get("ports").is_none() && body.get("alloc").is_none());
+        let listed = json!([{ "id": "t1", "name": "Merkava Fabric Server", "connect_addresses": [
+            { "type": "ip4", "value": { "address": "1.2.3.4:5" } },
+            { "type": "auto", "value": { "address": "brave-fox.gl.joinmc.link" } }
+        ] }]);
+        assert_eq!(find_named(&listed, "Merkava Fabric Server").map(|t| &t["id"]), Some(&json!("t1")));
+        assert_eq!(listed_address(&listed[0]).as_deref(), Some("brave-fox.gl.joinmc.link"));
         assert!(valid_secret("0a1b2c") && !valid_secret("") && !valid_secret("xyz") && !valid_secret("abc"));
         assert_eq!(claim_code().unwrap().len(), 10);
     }

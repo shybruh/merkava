@@ -2,6 +2,8 @@
 // The browser preview has no backend, so it keeps them in localStorage instead.
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { toast } from "sonner";
+import { importAccountSkin } from "@/lib/skins/account-import";
 import type { Account } from "@/types";
 
 export interface AccountsState {
@@ -78,6 +80,16 @@ export function useAccounts() {
   }, []);
 
   const apply = (p: Promise<AccountsState>) => p.then((s) => (setState(s), s));
+  // A Microsoft account just signed in: put the skin it wears in the skin library
+  const microsoftAdded = (s: AccountsState) => {
+    const account = s.accounts.find((a) => a.uuid === s.active && a.type === "microsoft");
+    if (account) {
+      void importAccountSkin(account.uuid, account.username).then((added) => {
+        if (added) toast.success(`Added ${account.username}'s skin to your skins`);
+      });
+    }
+    return s;
+  };
   return {
     accounts: state.accounts,
     activeAccount: state.accounts.find((a) => a.uuid === state.active) ?? null,
@@ -94,10 +106,16 @@ export function useAccounts() {
     signInMicrosoft: () =>
       apply(
         isTauri() ? invoke<AccountsState>("account_add_microsoft_browser") : Promise.reject("Microsoft sign-in works in the desktop app"),
-      ),
+      ).then(microsoftAdded),
     /** One check of a Microsoft device code: the new state once signed in, `null` while waiting */
     pollMicrosoft: (deviceCode: string) =>
-      invoke<AccountsState | null>("account_add_microsoft_poll", { deviceCode }).then((s) => (s && setState(s), s)),
+      invoke<AccountsState | null>("account_add_microsoft_poll", { deviceCode }).then((s) => {
+        if (s) {
+          setState(s);
+          microsoftAdded(s);
+        }
+        return s;
+      }),
     remove: (uuid: string) => apply(change("account_remove", { uuid })),
     setActive: (uuid: string) => apply(change("account_set_active", { uuid })),
   };
