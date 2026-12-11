@@ -144,10 +144,10 @@ function Contents({
 
         {!done && (
           <p className="text-xs text-muted-foreground">
-            Downloaded it somewhere else?{" "}
+            Downloaded elsewhere: put the file in the{" "}
             {folders.map((folder, i) => (
               <span key={folder}>
-                {i > 0 && " or "}
+                {i > 0 && " or the "}
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline disabled:opacity-50"
@@ -155,11 +155,11 @@ function Contents({
                   onClick={() => showFolder(folder)}
                 >
                   <FolderOpen className="size-3" />
-                  Open the {folder} folder
+                  {folder} folder
                 </button>
               </span>
-            ))}{" "}
-            and put it there.
+            ))}
+            .
           </p>
         )}
 

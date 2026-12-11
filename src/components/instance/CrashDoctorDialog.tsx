@@ -55,7 +55,7 @@ export function CrashDoctorDialog({ instanceId, onClose }: { instanceId: string 
       await action();
       done(key);
     } catch (e) {
-      toast.error("That didn't work", { description: String(e) });
+      toast.error("Couldn't apply the fix", { description: String(e) });
     } finally {
       setBusy(null);
     }

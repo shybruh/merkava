@@ -97,7 +97,7 @@ export function GameSettingsCard({ instance, onChange }: { instance: Instance; o
               <p className="text-xs text-muted-foreground">
                 Skips the title screen and connects straight away
                 {supportsQuickPlay(instance.mcVersion) ? "." : " (older versions may still show the menu first)."} Playing a world from the
-                Worlds list wins over this.
+                Worlds list takes priority over this.
               </p>
             </div>
           </>

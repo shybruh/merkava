@@ -76,7 +76,7 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
         <div className="ml-auto flex gap-1">
           <Button variant="ghost" size="xs" disabled={running} onClick={() => setDoctor(true)} title="Read the last crash report and suggest fixes">
             <Stethoscope className="size-3.5" />
-            Why did it crash?
+            Diagnose crash
           </Button>
           <Button
             variant="ghost"

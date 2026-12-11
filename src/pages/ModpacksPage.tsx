@@ -167,7 +167,7 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
               {loadingMore && Array.from({ length: 3 }, (_, i) => <ProjectCardSkeleton key={`more-${i}`} index={i} />)}
             </div>
           )}
-          {!error && <LoadMore search={search} noun="modpacks" />}
+          {!error && <LoadMore search={search} noun={{ one: "modpack", many: "modpacks" }} />}
           {!loading && !error && packs.length === 0 && (
             <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No modpacks found.</p>
           )}

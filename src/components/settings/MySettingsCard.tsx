@@ -83,7 +83,7 @@ export function MySettingsCard() {
             </div>
             <div className="flex items-center gap-4">
               <div className="flex-1">
-                <Label htmlFor="my-auto">Bring them to new instances</Label>
+                <Label htmlFor="my-auto">Apply to new instances</Label>
                 <p className="text-xs text-muted-foreground">
                   Copied in when a new instance first starts, over a modpack's own choices. Existing instances only change when you press{" "}
                   <span className="text-foreground">Use my settings</span> in their Settings tab.

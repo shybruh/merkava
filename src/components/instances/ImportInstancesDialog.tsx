@@ -58,7 +58,7 @@ export function ImportInstancesDialog({ existing, mcVersions, onImportPack, fold
         return [...prev, ...found.filter((r) => !known.has(r.candidate.gameDir.toLowerCase())).map((r) => ({ ...r, selected: !r.candidate.imported }))];
       });
     } catch (e) {
-      toast.error("Couldn't look there", { description: String(e) });
+      toast.error("Couldn't read that folder", { description: String(e) });
       if (!merge) setRows([]);
     } finally {
       setScanning(false);

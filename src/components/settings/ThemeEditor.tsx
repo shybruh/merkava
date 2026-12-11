@@ -246,7 +246,7 @@ function SimpleEditor({ theme, set }: { theme: CustomTheme; set: (p: Partial<Cus
         )}
       </Field>
 
-      <Field title="Background" hint="A soft wash of colour behind the app. Keep it subtle.">
+      <Field title="Background" hint="A colour gradient behind the app.">
         <div className="flex flex-wrap gap-2">
           {BACKGROUNDS.map((b) => (
             <button

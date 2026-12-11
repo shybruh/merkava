@@ -216,7 +216,7 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                 {loadingMore && Array.from({ length: 3 }, (_, i) => <ProjectCardSkeleton key={`more-${i}`} index={i} />)}
               </div>
             )}
-            {!error && <LoadMore search={search} noun={label.many} />}
+            {!error && <LoadMore search={search} noun={label} />}
           </div>
         </ScrollArea>
         <ModDetailsDialog

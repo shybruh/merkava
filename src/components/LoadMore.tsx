@@ -5,7 +5,8 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ProjectSearch } from "@/lib/use-project-search";
 
-export function LoadMore({ search, noun }: { search: ProjectSearch; noun: string }) {
+/** `noun`: what the results are, as { one, many } (e.g. { one: "modpack", many: "modpacks" }) */
+export function LoadMore({ search, noun }: { search: ProjectSearch; noun: { one: string; many: string } }) {
   const { results, total, loading, loadingMore, hasMore, loadMore } = search;
   const marker = useRef<HTMLDivElement>(null);
 
@@ -43,8 +44,10 @@ export function LoadMore({ search, noun }: { search: ProjectSearch; noun: string
       ) : (
         <span>
           {total > results.length
-            ? `Showing ${results.length.toLocaleString()} of ${total.toLocaleString()} ${noun}`
-            : `That's all ${results.length.toLocaleString()} ${noun}`}
+            ? `Showing ${results.length.toLocaleString()} of ${total.toLocaleString()} ${noun.many}`
+            : results.length === 1
+              ? `Showing 1 ${noun.one}`
+              : `Showing all ${results.length.toLocaleString()} ${noun.many}`}
         </span>
       )}
     </div>

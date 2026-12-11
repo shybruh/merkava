@@ -69,7 +69,7 @@ export function UndoUpdateBanner({
           <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="truncate">
             <span className="font-medium text-foreground">{info.label}</span>
-            {when ? ` · ${when}` : ""}. Something broke? Undo puts the mods and their settings back.
+            {when ? ` · ${when}` : ""}. Undo restores the previous mods and settings.
           </span>
         </button>
         <Button size="xs" variant="outline" disabled={locked || busy} onClick={() => setConfirm(true)}>

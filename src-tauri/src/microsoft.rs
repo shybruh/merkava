@@ -140,8 +140,13 @@ async fn add_account(app: &AppHandle, client: &reqwest::Client, token: OAuthToke
     let uuid = dashed(&profile.id)?;
 
     let mut s = accounts::load(app)?;
-    s.accounts.retain(|a| a.uuid != uuid);
-    s.accounts.push(Account { uuid: uuid.clone(), username: profile.name, kind: AccountType::Microsoft });
+    // Any number of Microsoft accounts, one per Minecraft profile. Signing in to one that's already
+    // here refreshes it in its place (and picks up a changed name).
+    let account = Account { uuid: uuid.clone(), username: profile.name, kind: AccountType::Microsoft };
+    match s.accounts.iter_mut().find(|a| a.uuid == uuid) {
+        Some(existing) => *existing = account,
+        None => s.accounts.push(account),
+    }
     s.microsoft.insert(uuid.clone(), MicrosoftTokens { refresh_token: refresh, mc_token: mc.token, mc_expires: mc.expires, xuid: mc.xuid });
     s.active = Some(uuid);
     accounts::save(app, &s)?;

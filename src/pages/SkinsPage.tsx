@@ -30,6 +30,7 @@ import {
 import type { SkinModel } from "@/lib/skins/geometry";
 import { getWardrobe, setCape, uploadSkin, type Wardrobe } from "@/lib/microsoft";
 import { SKINS_CHANGED } from "@/lib/skins/account-import";
+import { setAccountSkin } from "@/lib/account-face";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/types";
 
@@ -415,7 +416,8 @@ function UseOnAccount({
     try {
       const w = await uploadSkin(uuid, toPng(doc.layers), doc.model === "slim");
       wardrobe.set(w);
-      toast.success(`${name} is now wearing ${doc.name || "this skin"}`, { description: "Rejoin a world or server to see it." });
+      void setAccountSkin(uuid, w.skin);
+      toast.success(`Skin changed for ${name}`, { description: "Rejoin a world or server to see it." });
     } catch (e) {
       toast.error("Couldn't change the skin", { description: String(e) });
     } finally {

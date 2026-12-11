@@ -152,7 +152,7 @@ export default function App() {
         toast.error(`${name} crashed${code !== null ? ` (exit code ${code})` : ""}`, {
           description: [hint, ...log.slice(hint ? -2 : -3)].filter(Boolean).join("\n") || undefined,
           duration: 30000,
-          action: { label: "Why?", onClick: () => setCrashed(id) },
+          action: { label: "Diagnose", onClick: () => setCrashed(id) },
           classNames: {
             description: "whitespace-pre-line break-all font-mono text-[11px]",
           },
@@ -511,9 +511,7 @@ export default function App() {
     try {
       await stopInstanceCommand(instance.id, force);
       if (instance.kind === "server" && !force)
-        toast(`Stopping ${instance.name}…`, {
-          description: "Saving the world first.",
-        });
+        toast(`Stopping ${instance.name}…`);
     } catch (e) {
       toast.error(`Couldn't stop ${instance.name}`, { description: String(e) });
     }

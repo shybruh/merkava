@@ -1,5 +1,6 @@
 // After a Microsoft sign-in, the skin that account wears goes into the skin library (once:
 // a skin that's already there pixel for pixel isn't added again).
+import { setAccountSkin } from "@/lib/account-face";
 import { getWardrobe } from "@/lib/microsoft";
 import { flattenPixels, loadDocs, newLayer, readSkinImage, saveDocs, type SkinDoc } from "@/lib/skins/document";
 
@@ -13,6 +14,7 @@ export async function importAccountSkin(uuid: string, username: string): Promise
   try {
     const wardrobe = await getWardrobe(uuid);
     if (!wardrobe.skin) return false;
+    void setAccountSkin(uuid, wardrobe.skin);
     const { pixels, model } = await readSkinImage(wardrobe.skin);
     const docs = await loadDocs();
     if (docs.some((d) => samePixels(flattenPixels(d.layers), pixels))) return false;

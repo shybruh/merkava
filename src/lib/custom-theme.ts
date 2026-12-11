@@ -116,9 +116,9 @@ export const TOKEN_GROUPS: { title: string; tokens: TokenInfo[] }[] = [
     tokens: [
       { key: "secondary", label: "Buttons", hint: "Secondary buttons and badges" },
       { key: "accent", label: "Hover", hint: "Hovered menu items and rows" },
-      { key: "muted", label: "Subtle fills", hint: "Tabs, skeletons, quiet areas" },
+      { key: "muted", label: "Subtle fills", hint: "Tabs, loading placeholders, muted areas" },
       { key: "input", label: "Inputs", hint: "Text boxes and switches when off" },
-      { key: "border", label: "Borders", hint: "Lines between things" },
+      { key: "border", label: "Borders", hint: "Dividers and outlines" },
     ],
   },
   {

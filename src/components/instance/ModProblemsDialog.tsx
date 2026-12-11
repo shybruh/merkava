@@ -55,7 +55,7 @@ export function ModProblemsDialog({ instance: given, problems: initial, onPlayAn
       await action();
       await recheck();
     } catch (e) {
-      toast.error("That didn't work", { description: String(e) });
+      toast.error("Couldn't apply the fix", { description: String(e) });
     } finally {
       setBusy(null);
     }

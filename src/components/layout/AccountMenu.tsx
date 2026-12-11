@@ -6,14 +6,14 @@ import {
   ExternalLink,
   KeyRound,
   LoaderCircle,
-  LogIn,
+  Plus,
   RotateCcw,
   Trash2,
   UserRound,
   UserRoundPlus,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -23,12 +23,17 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
-import { ELYBY_NEEDS_2FA, onOpenAccountMenu, validUsername } from "@/lib/accounts";
+import { useAccountFace } from "@/lib/account-face";
+import { ELYBY_NEEDS_2FA, onOpenAccountMenu, validUsername, type AccountsState } from "@/lib/accounts";
+import { cn } from "@/lib/utils";
 import { cancelMicrosoftSignIn, reopenMicrosoftSignIn, startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
 
@@ -41,12 +46,63 @@ export interface AccountMenuProps {
   /** Rejects with a readable message, or ELYBY_NEEDS_2FA when a code is needed */
   onAddElyby: (login: string, password: string, code?: string) => Promise<unknown>;
   /** One check of a Microsoft device code: something once signed in, `null` while waiting */
-  onPollMicrosoft: (deviceCode: string) => Promise<unknown>;
-  onSignInMicrosoft: () => Promise<unknown>;
+  onPollMicrosoft: (deviceCode: string) => Promise<AccountsState | null>;
+  onSignInMicrosoft: () => Promise<AccountsState>;
   onRemove: (account: Account) => void;
 }
 
 const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : a.type === "elyby" ? "Ely.by" : "Offline");
+
+/** The account's skin face, pixel-sharp; its initial until the face has loaded (and for offline accounts) */
+function AccountFace({ account, className }: { account: Account | null; className?: string }) {
+  const face = useAccountFace(account);
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-foreground/8 text-xs font-medium text-muted-foreground ring-1 ring-foreground/10",
+        className,
+      )}
+    >
+      {face ? (
+        <img src={face} alt="" draggable={false} className="size-full [image-rendering:pixelated]" />
+      ) : account ? (
+        account.username[0]?.toUpperCase()
+      ) : (
+        <UserRound className="size-3.5" />
+      )}
+    </span>
+  );
+}
+
+/** Microsoft's four squares, so its sign-in is easy to find */
+function MicrosoftLogo() {
+  return (
+    <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden>
+      <path fill="#f25022" d="M0 0h7.5v7.5H0z" />
+      <path fill="#7fba00" d="M8.5 0H16v7.5H8.5z" />
+      <path fill="#00a4ef" d="M0 8.5h7.5V16H0z" />
+      <path fill="#ffb900" d="M8.5 8.5H16V16H8.5z" />
+    </svg>
+  );
+}
+
+/** A way to add an account, laid out like the account rows: icon, name, and what it's for */
+function AddItem({ icon, title, text, onClick }: { icon: React.ReactNode; title: string; text: string; onClick: () => void }) {
+  return (
+    <DropdownMenuItem onClick={onClick}>
+      <ActionIcon>{icon}</ActionIcon>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block truncate font-medium">{title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{text}</span>
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
+/** An icon in the same square as the faces, so actions line up with the accounts above them */
+function ActionIcon({ children }: { children: React.ReactNode }) {
+  return <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/6">{children}</span>;
+}
 
 export function AccountMenu({
   accounts,
@@ -62,15 +118,16 @@ export function AccountMenu({
   const [addingEly, setAddingEly] = useState(false);
   const [addingMs, setAddingMs] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [removing, setRemoving] = useState<Account | null>(null);
+  const microsoftAccounts = accounts.filter((a) => a.type === "microsoft");
+  const hasMicrosoft = microsoftAccounts.length > 0;
   useEffect(() => onOpenAccountMenu(() => setMenuOpen(true)), []);
 
   return (
     <>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-ring">
-          <Avatar size="sm">
-            <AvatarFallback>{activeAccount ? activeAccount.username[0] : <UserRound className="size-3" />}</AvatarFallback>
-          </Avatar>
+          <AccountFace account={activeAccount} className="size-8" />
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">{activeAccount?.username ?? "No account"}</div>
             <div className="truncate text-xs text-muted-foreground">{activeAccount ? typeLabel(activeAccount) : "Add one to play"}</div>
@@ -78,46 +135,94 @@ export function AccountMenu({
           <ChevronsUpDown className="size-4 text-muted-foreground" />
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent side="top" align="start" className="w-56">
+        <DropdownMenuContent side="top" align="start" className="w-64">
           {accounts.length > 0 && (
             <>
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Accounts</DropdownMenuLabel>
                 {accounts.map((account) => (
                   <DropdownMenuItem key={account.uuid} onClick={() => onSelect(account)}>
-                    <span className="min-w-0 flex-1 truncate">{account.username}</span>
-                    <span className="text-xs text-muted-foreground">{typeLabel(account)}</span>
-                    {account.uuid === activeAccount?.uuid && <Check className="size-4" />}
+                    <AccountFace account={account} className="size-7" />
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate font-medium">{account.username}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{typeLabel(account)}</span>
+                    </span>
+                    {account.uuid === activeAccount?.uuid && <Check className="size-4 text-emerald-400" />}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${account.username}`}
+                      title={`Remove ${account.username}`}
+                      // Its own action, not a pick of the account
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setMenuOpen(false);
+                        setRemoving(account);
+                      }}
+                      className="-mr-1 flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/dropdown-menu-item:opacity-100 group-focus/dropdown-menu-item:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
             </>
           )}
-          <DropdownMenuItem onClick={() => setAddingMs(true)}>
-            <LogIn className="size-4" />
-            Add Microsoft account
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setAddingEly(true)}>
-            <KeyRound className="size-4" />
-            Add Ely.by account
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setAdding(true)}>
-            <UserRoundPlus className="size-4" />
-            Add offline account
-          </DropdownMenuItem>
-          {activeAccount && (
-            <DropdownMenuItem variant="destructive" onClick={() => onRemove(activeAccount)}>
-              <Trash2 className="size-4" />
-              Remove {activeAccount.username}
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <ActionIcon>
+                <Plus className="size-4" />
+              </ActionIcon>
+              <span className="flex-1 font-medium">Add account</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent side="right" sideOffset={8} className="w-64">
+                <AddItem
+                  icon={<MicrosoftLogo />}
+                  title="Microsoft"
+                  text={hasMicrosoft ? "Another one that owns Minecraft" : "The account that owns Minecraft"}
+                  onClick={() => setAddingMs(true)}
+                />
+                <AddItem
+                  icon={<KeyRound className="size-4" />}
+                  title="Ely.by"
+                  text="Free skins, for Ely.by servers"
+                  onClick={() => setAddingEly(true)}
+                />
+                <AddItem
+                  icon={<UserRoundPlus className="size-4" />}
+                  title="Offline"
+                  text="Just a name, for single player"
+                  onClick={() => setAdding(true)}
+                />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={`Remove ${removing?.username ?? "account"}?`}
+        description={
+          removing?.type === "offline"
+            ? "It's only a name, so you can add it again any time."
+            : "Merkava forgets this account and signs it out. Your worlds and skins stay, and you can sign in again any time."
+        }
+        confirmLabel="Remove"
+        destructive
+        onConfirm={() => removing && onRemove(removing)}
+      />
       <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
       <AddElybyDialog open={addingEly} onOpenChange={setAddingEly} onAdd={onAddElyby} />
-      <AddMicrosoftDialog open={addingMs} onOpenChange={setAddingMs} onPoll={onPollMicrosoft} onSignIn={onSignInMicrosoft} />
+      <AddMicrosoftDialog
+        open={addingMs}
+        onOpenChange={setAddingMs}
+        existing={microsoftAccounts}
+        onPoll={onPollMicrosoft}
+        onSignIn={onSignInMicrosoft}
+      />
     </>
   );
 }
@@ -333,14 +438,27 @@ function AddElybyDialog({
 function AddMicrosoftDialog({
   open,
   onOpenChange,
+  existing,
   onPoll,
   onSignIn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPoll: (deviceCode: string) => Promise<unknown>;
-  onSignIn: () => Promise<unknown>;
+  /** Microsoft accounts already here, to tell a new one from signing in to one again */
+  existing: Account[];
+  onPoll: (deviceCode: string) => Promise<AccountsState | null>;
+  onSignIn: () => Promise<AccountsState>;
 }) {
+  function signedIn(s: AccountsState) {
+    const account = s.accounts.find((a) => a.uuid === s.active);
+    if (!account) toast.success("Signed in with Microsoft");
+    else if (existing.some((a) => a.uuid === account.uuid))
+      toast(`Signed in to ${account.username} again`, {
+        description: "It was already added. To add a different account, pick “Use another account” on Microsoft's page.",
+      });
+    else toast.success(`Added ${account.username}`);
+    onOpenChange(false);
+  }
   const [mode, setMode] = useState<"browser" | "code">("browser");
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -363,10 +481,8 @@ function AddMicrosoftDialog({
     const timer = window.setTimeout(() => {
       started = true;
       onSignIn()
-        .then(() => {
-          if (stopped) return;
-          toast.success("Signed in with Microsoft");
-          onOpenChange(false);
+        .then((s) => {
+          if (!stopped) signedIn(s);
         })
         .catch((e) => !stopped && String(e) !== "cancelled" && setError(String(e)));
     }, 50);
@@ -396,10 +512,8 @@ function AddMicrosoftDialog({
           onPoll(c.deviceCode)
             .then((done) => {
               if (stopped) return;
-              if (done) {
-                toast.success("Signed in with Microsoft");
-                onOpenChange(false);
-              } else timer = window.setTimeout(check, c.interval * 1000);
+              if (done) signedIn(done);
+              else timer = window.setTimeout(check, c.interval * 1000);
             })
             .catch((e) => !stopped && setError(String(e)));
         };
@@ -424,7 +538,7 @@ function AddMicrosoftDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Add Microsoft account</DialogTitle>
+          <DialogTitle>{existing.length ? "Add another Microsoft account" : "Add Microsoft account"}</DialogTitle>
           <DialogDescription>
             Sign in on Microsoft's own page in your browser. Merkava never sees your password, and keeps you signed in.
           </DialogDescription>
@@ -445,7 +559,9 @@ function AddMicrosoftDialog({
                 <LoaderCircle className="size-6 animate-spin text-muted-foreground" />
                 <p className="text-sm">Finish signing in in your browser</p>
                 <p className="text-xs text-muted-foreground">
-                  Use the account that owns Minecraft. Merkava continues by itself when you're done.
+                  {existing.length
+                    ? "To add a different account, pick “Use another account” on Microsoft's page. Merkava continues by itself when you're done."
+                    : "Use the account that owns Minecraft. Merkava continues by itself when you're done."}
                 </p>
               </div>
               <Button variant="outline" onClick={() => reopenMicrosoftSignIn().catch((e) => toast.error(String(e)))}>
@@ -473,7 +589,10 @@ function AddMicrosoftDialog({
               <li>
                 Go to <span className="text-foreground">{code.verificationUri.replace(/^https?:\/\/(www\.)?/, "")}</span>
               </li>
-              <li>Enter this code and sign in with the account that owns Minecraft</li>
+              <li>
+                Enter this code and sign in with the account that owns Minecraft
+                {existing.length > 0 && " (pick “Use another account” for a different one)"}
+              </li>
             </ol>
             <button
               type="button"
