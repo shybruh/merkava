@@ -110,8 +110,21 @@ fn read_tunnels(app: &AppHandle) -> HashMap<String, String> {
     tunnels_file(app).ok().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Whether a server is still in Merkava (deleted servers' tunnels are free to take over)
+fn exists(app: &AppHandle, id: &str) -> bool {
+    crate::instances::instance_path(app, id).is_ok()
+}
+
+/// Another server that's still around uses this tunnel. Each server needs its own: a tunnel
+/// points at one port, so two servers on one tunnel would share (and fight over) one address.
+fn claimed_elsewhere(saved: &HashMap<String, String>, id: &str, tunnel: &str, exists: impl Fn(&str) -> bool) -> bool {
+    saved.iter().any(|(other, t)| other != id && t == tunnel && exists(other))
+}
+
 fn save_tunnel(app: &AppHandle, id: &str, tunnel: &str) -> Result<(), String> {
     let mut all = read_tunnels(app);
+    // Deleted servers no longer hold on to their tunnels
+    all.retain(|other, _| other == id || exists(app, other));
     all.insert(id.into(), tunnel.into());
     std::fs::create_dir_all(dir(app)?).map_err(err)?;
     std::fs::write(tunnels_file(app)?, serde_json::to_vec_pretty(&all).map_err(err)?).map_err(err)
@@ -414,10 +427,6 @@ fn find<'a>(list: &'a Value, id: &str) -> Option<&'a Value> {
     list.as_array()?.iter().find(|t| t["id"] == id)
 }
 
-fn find_named<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
-    list.as_array()?.iter().find(|t| t["name"] == name)
-}
-
 /// Every tunnel on the account (`None` when playit won't say). Unlike the agent's run data,
 /// this lists a tunnel the moment it's created.
 async fn account_tunnels(client: &reqwest::Client, secret: &str) -> Option<Value> {
@@ -451,7 +460,10 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
     let run = call(client, Some(secret), "/v1/agents/rundata", json!({})).await?;
     let agent_id = run["agent_id"].as_str().ok_or_else(|| ApiErr::Other("playit didn't say which agent this is".into()))?.to_string();
     let listed = account_tunnels(client, secret).await;
-    if let Some(tunnel) = read_tunnels(app).get(id) {
+    let saved = read_tunnels(app);
+    let taken = |tunnel: &str| claimed_elsewhere(&saved, id, tunnel, |other| exists(app, other));
+    // (a tunnel another server also has saved, from older versions, is left to that server)
+    if let Some(tunnel) = saved.get(id).filter(|t| !taken(t)) {
         if let Some(t) = find(&run["tunnels"], tunnel) {
             if tunnel_port(t).as_deref() != Some(port.to_string().as_str()) {
                 call(client, Some(secret), "/v1/tunnels/config", json!({ "tunnel_id": tunnel, "new_agent_id": null, "new_config": local_config(port) }))
@@ -470,8 +482,10 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
     let existing = [&run["tunnels"], &run["pending"]]
         .into_iter()
         .chain(listed.as_ref())
-        .find_map(|list| find_named(list, &wanted))
-        .and_then(|t| t["id"].as_str());
+        .flat_map(|list| list.as_array().into_iter().flatten())
+        .filter(|t| t["name"] == wanted.as_str())
+        .filter_map(|t| t["id"].as_str())
+        .find(|t| !taken(t));
     if let Some(tunnel) = existing {
         save_tunnel(app, id, tunnel).map_err(ApiErr::Other)?;
         return Ok(tunnel.to_string());
@@ -637,6 +651,18 @@ mod tests {
     }
 
     #[test]
+    fn servers_dont_share_a_tunnel() {
+        let saved: HashMap<String, String> = [("a", "t1"), ("gone", "t2")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        let exists = |id: &str| id != "gone";
+        // Another server that's still there owns t1; its own tunnel isn't "elsewhere"
+        assert!(claimed_elsewhere(&saved, "b", "t1", exists));
+        assert!(!claimed_elsewhere(&saved, "a", "t1", exists));
+        // A deleted server's tunnel, or one nobody has, is free
+        assert!(!claimed_elsewhere(&saved, "b", "t2", exists));
+        assert!(!claimed_elsewhere(&saved, "b", "t3", exists));
+    }
+
+    #[test]
     fn tunnel_names_and_ports() {
         assert_eq!(tunnel_name("Fabric 26.4 Server"), "Merkava Fabric 26.4 Server");
         assert_eq!(tunnel_name("Été ✨ survival"), "Merkava t  survival");
@@ -653,7 +679,6 @@ mod tests {
             { "type": "ip4", "value": { "address": "1.2.3.4:5" } },
             { "type": "auto", "value": { "address": "brave-fox.gl.joinmc.link" } }
         ] }]);
-        assert_eq!(find_named(&listed, "Merkava Fabric Server").map(|t| &t["id"]), Some(&json!("t1")));
         assert_eq!(listed_address(&listed[0]).as_deref(), Some("brave-fox.gl.joinmc.link"));
         assert!(valid_secret("0a1b2c") && !valid_secret("") && !valid_secret("xyz") && !valid_secret("abc"));
         assert_eq!(claim_code().unwrap().len(), 10);

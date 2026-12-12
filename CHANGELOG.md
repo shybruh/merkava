@@ -23,6 +23,9 @@ Template for the next release (copy it above the newest one):
 ### Removed
 - Typing your Ely.by password into Merkava. Sign-in happens on Ely.by's page instead.
 
+### Fixed
+- Two servers with the same name shared one playit.gg address, so friends could end up on the wrong server. Each server now gets its own address. Servers already sharing one get a new address of their own the next time they start.
+
 ## [0.7.4] - 2026-12-12
 
 ### Added
