@@ -15,6 +15,14 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [Unreleased]
+
+### Changed
+- **Ely.by sign-in now happens in your browser.** Add account → Ely.by opens Ely.by's own sign-in page, like Microsoft's: Merkava never sees your password, two-factor codes are entered on Ely.by's page, and you allow Merkava there. Merkava keeps you signed in and renews the sign-in before each game. Ely.by accounts you already added keep working.
+
+### Removed
+- Typing your Ely.by password into Merkava. Sign-in happens on Ely.by's page instead.
+
 ## [0.7.4] - 2026-12-12
 
 ### Added

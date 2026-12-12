@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
 import { useAccountFace } from "@/lib/account-face";
-import { ELYBY_NEEDS_2FA, onOpenAccountMenu, validUsername, type AccountsState } from "@/lib/accounts";
+import { onOpenAccountMenu, validUsername, type AccountsState } from "@/lib/accounts";
 import { cn } from "@/lib/utils";
 import { cancelMicrosoftSignIn, reopenMicrosoftSignIn, startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
@@ -43,8 +43,8 @@ export interface AccountMenuProps {
   onSelect: (account: Account) => void;
   /** Rejects with a readable message */
   onAddOffline: (username: string) => Promise<unknown>;
-  /** Rejects with a readable message, or ELYBY_NEEDS_2FA when a code is needed */
-  onAddElyby: (login: string, password: string, code?: string) => Promise<unknown>;
+  /** Ely.by sign-in in the browser; rejects with "cancelled" if stopped */
+  onSignInElyby: () => Promise<AccountsState>;
   /** One check of a Microsoft device code: something once signed in, `null` while waiting */
   onPollMicrosoft: (deviceCode: string) => Promise<AccountsState | null>;
   onSignInMicrosoft: () => Promise<AccountsState>;
@@ -109,7 +109,7 @@ export function AccountMenu({
   activeAccount,
   onSelect,
   onAddOffline,
-  onAddElyby,
+  onSignInElyby,
   onPollMicrosoft,
   onSignInMicrosoft,
   onRemove,
@@ -178,24 +178,24 @@ export function AccountMenu({
               <span className="flex-1 font-medium">Add account</span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent side="right" sideOffset={8} className="w-64">
-                <AddItem
-                  icon={<MicrosoftLogo />}
-                  title="Microsoft"
-                  text={hasMicrosoft ? "Another one that owns Minecraft" : "The account that owns Minecraft"}
-                  onClick={() => setAddingMs(true)}
-                />
-                <AddItem
-                  icon={<KeyRound className="size-4" />}
-                  title="Ely.by"
-                  text="Free skins, for Ely.by servers"
-                  onClick={() => setAddingEly(true)}
-                />
-                <AddItem
-                  icon={<UserRoundPlus className="size-4" />}
-                  title="Offline"
-                  text="Just a name, for single player"
-                  onClick={() => setAdding(true)}
-                />
+              <AddItem
+                icon={<MicrosoftLogo />}
+                title="Microsoft"
+                text={hasMicrosoft ? "Another one that owns Minecraft" : "The account that owns Minecraft"}
+                onClick={() => setAddingMs(true)}
+              />
+              <AddItem
+                icon={<KeyRound className="size-4" />}
+                title="Ely.by"
+                text="Free skins, for Ely.by servers"
+                onClick={() => setAddingEly(true)}
+              />
+              <AddItem
+                icon={<UserRoundPlus className="size-4" />}
+                title="Offline"
+                text="Just a name, for single player"
+                onClick={() => setAdding(true)}
+              />
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         </DropdownMenuContent>
@@ -215,7 +215,12 @@ export function AccountMenu({
         onConfirm={() => removing && onRemove(removing)}
       />
       <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
-      <AddElybyDialog open={addingEly} onOpenChange={setAddingEly} onAdd={onAddElyby} />
+      <AddElybyDialog
+        open={addingEly}
+        onOpenChange={setAddingEly}
+        existing={accounts.filter((a) => a.type === "elyby")}
+        onSignIn={onSignInElyby}
+      />
       <AddMicrosoftDialog
         open={addingMs}
         onOpenChange={setAddingMs}
@@ -309,121 +314,100 @@ function AddOfflineDialog({
   );
 }
 
+/**
+ * Ely.by sign-in on Ely.by's own page in the player's browser, like Microsoft's: Merkava never sees
+ * the password, and two-factor codes are entered there. The browser comes back to Merkava when done.
+ */
 function AddElybyDialog({
   open,
   onOpenChange,
-  onAdd,
+  existing,
+  onSignIn,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdd: (login: string, password: string, code?: string) => Promise<unknown>;
+  /** Ely.by accounts already here, to tell a new one from signing in to one again */
+  existing: Account[];
+  onSignIn: () => Promise<AccountsState>;
 }) {
-  const [login, setLogin] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const ready = login.trim() !== "" && password !== "" && (!needsCode || /^\d{6}$/.test(code.trim()));
+  /** Bumped to start over */
+  const [attempt, setAttempt] = useState(0);
 
-  function close(next: boolean) {
-    if (saving) return;
-    onOpenChange(next);
-    if (!next) {
-      setLogin("");
-      setPassword("");
-      setCode("");
-      setNeedsCode(false);
-      setError(null);
-    }
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ready) return;
-    setSaving(true);
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false;
+    let started = false;
     setError(null);
-    try {
-      await onAdd(login, password, needsCode ? code : undefined);
-      setSaving(false);
-      toast.success("Signed in with Ely.by");
-      onOpenChange(false);
-      setLogin("");
-      setPassword("");
-      setCode("");
-      setNeedsCode(false);
-    } catch (err) {
-      setSaving(false);
-      if (String(err) === ELYBY_NEEDS_2FA) setNeedsCode(true);
-      else setError(String(err));
-    }
-  }
+    // A moment later, so a dialog that's closed straight away (or React's double run in development)
+    // never opens a browser tab
+    const timer = window.setTimeout(() => {
+      started = true;
+      onSignIn()
+        .then((s) => {
+          if (stopped) return;
+          const account = s.accounts.find((a) => a.uuid === s.active);
+          if (!account) toast.success("Signed in with Ely.by");
+          else if (existing.some((a) => a.uuid === account.uuid)) toast(`Signed in to ${account.username} again`);
+          else toast.success(`Added ${account.username}`);
+          onOpenChange(false);
+        })
+        .catch((e) => !stopped && String(e) !== "cancelled" && setError(String(e)));
+    }, 50);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      if (started) void cancelMicrosoftSignIn();
+    };
+  }, [open, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
-        <form onSubmit={submit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>Add Ely.by account</DialogTitle>
-            <DialogDescription>
-              Skins and servers that use Ely.by. Your password goes to Ely.by only and isn't saved.{" "}
-              <button
-                type="button"
-                className="text-foreground underline underline-offset-2"
-                onClick={() => openExternal("https://account.ely.by/register")}
-              >
-                Make an account
-              </button>
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-2">
-            <Label htmlFor="ely-login">Email or username</Label>
-            <Input
-              id="ely-login"
-              autoFocus
-              autoComplete="username"
-              spellCheck={false}
-              value={login}
-              disabled={saving || needsCode}
-              onChange={(e) => (setLogin(e.target.value), setError(null))}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="ely-password">Password</Label>
-            <Input
-              id="ely-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              disabled={saving || needsCode}
-              onChange={(e) => (setPassword(e.target.value), setError(null))}
-            />
-          </div>
-          {needsCode && (
-            <div className="grid gap-2">
-              <Label htmlFor="ely-code">Two-factor code</Label>
-              <Input
-                id="ely-code"
-                autoFocus
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="123456"
-                value={code}
-                disabled={saving}
-                onChange={(e) => (setCode(e.target.value.replace(/\D/g, "")), setError(null))}
-              />
-              <p className="text-xs text-muted-foreground">From your authenticator app.</p>
-            </div>
-          )}
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" disabled={saving} />}>Cancel</DialogClose>
-            <Button type="submit" disabled={!ready || saving}>
-              {saving ? "Signing in…" : "Sign in"}
+        <DialogHeader>
+          <DialogTitle>{existing.length ? "Add another Ely.by account" : "Add Ely.by account"}</DialogTitle>
+          <DialogDescription>
+            Skins and servers that use Ely.by. Sign in on Ely.by's own page in your browser. Merkava never sees your password, and keeps you
+            signed in.{" "}
+            <button
+              type="button"
+              className="text-foreground underline underline-offset-2"
+              onClick={() => openExternal("https://account.ely.by/register")}
+            >
+              Make an account
+            </button>
+          </DialogDescription>
+        </DialogHeader>
+
+        {error ? (
+          <div className="grid gap-3">
+            <p className="text-sm text-destructive">{error}</p>
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+              <RotateCcw className="size-4" />
+              Try again
             </Button>
-          </DialogFooter>
-        </form>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            <div className="flex flex-col items-center gap-2 py-4 text-center">
+              <LoaderCircle className="size-6 animate-spin text-muted-foreground" />
+              <p className="text-sm">Finish signing in in your browser</p>
+              <p className="text-xs text-muted-foreground">
+                {existing.length
+                  ? "To add a different account, pick or add it on Ely.by's page. Merkava continues by itself when you're done."
+                  : "Allow Merkava when Ely.by asks. Merkava continues by itself when you're done."}
+              </p>
+            </div>
+            <Button variant="outline" onClick={() => reopenMicrosoftSignIn().catch((e) => toast.error(String(e)))}>
+              <ExternalLink className="size-4" />
+              Open the page again
+            </Button>
+          </div>
+        )}
+
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

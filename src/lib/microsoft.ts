@@ -31,9 +31,9 @@ export interface Wardrobe {
 
 const desktopOnly = () => Promise.reject("Microsoft sign-in works in the desktop app");
 
-/** Opens the waiting browser sign-in's page again */
+/** Opens the waiting browser sign-in's page again (Microsoft or Ely.by) */
 export const reopenMicrosoftSignIn = () => invoke<void>("account_microsoft_browser_reopen");
-/** Stops the waiting browser sign-in (its promise rejects with "cancelled") */
+/** Stops the waiting browser sign-in, Microsoft or Ely.by (its promise rejects with "cancelled") */
 export const cancelMicrosoftSignIn = () => (isTauri() ? invoke<void>("account_microsoft_browser_cancel") : Promise.resolve());
 
 export const startMicrosoftSignIn = () => (isTauri() ? invoke<DeviceCode>("account_add_microsoft_start") : desktopOnly());

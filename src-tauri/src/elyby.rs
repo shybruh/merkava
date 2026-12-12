@@ -1,35 +1,56 @@
 //! Ely.by accounts (https://ely.by): a free alternative to Mojang accounts with skins and
 //! server sign-in, no Mojang approval needed.
 //!
-//! Sign-in uses Ely.by's Yggdrasil-style auth server (docs.ely.by/en/minecraft-auth.html). The
-//! password is sent to Ely.by once and never stored; Merkava keeps the access token it gets back.
-//! The game then runs with authlib-injector pointed at Ely.by, which makes skins and online
-//! servers use Ely.by instead of Mojang. Dedicated servers can use it too.
+//! Sign-in happens on Ely.by's own page in the player's browser (OAuth2 with PKCE,
+//! docs.ely.by/en/oauth.html), the same way as Microsoft's: Merkava never sees the password, and
+//! two-factor codes are entered on Ely.by's page. Merkava is registered with Ely.by as a public
+//! client called `merkava`, so there's no secret. The `minecraft_server_session` permission makes
+//! the token work as the game's session token; `offline_access` gives a refresh token, so the
+//! player signs in once.
+//!
+//! Accounts added with a password by older versions keep their Yggdrasil token
+//! (docs.ely.by/en/minecraft-auth.html) and go on working while Ely.by renews it.
+//!
+//! The game runs with authlib-injector pointed at Ely.by, which makes skins and online servers use
+//! Ely.by instead of Mojang. Dedicated servers can use it too.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 
-use crate::accounts::{self, Account, AccountType, Accounts};
+use crate::accounts::{self, Account, AccountType, Accounts, ElybyTokens};
+use crate::java::JavaState;
+use crate::microsoft::{browser_code, browser_done, loopback, pkce_challenge, refusal};
 use crate::settings;
 
+/// The old password sign-in's server, still used to renew tokens from it
 const AUTH: &str = "https://authserver.ely.by/auth";
 const INJECTOR_LATEST: &str = "https://authlib-injector.yushi.moe/artifact/latest.json";
-/// What the frontend matches on to ask for the two-factor code
-pub const NEEDS_2FA: &str = "ELYBY_2FA";
+
+/// Merkava's app registration with Ely.by (a public client: no secret)
+const CLIENT_ID: &str = "merkava";
+const AUTHORIZE: &str = "https://account.ely.by/oauth2/v1";
+const TOKEN: &str = "https://account.ely.by/api/oauth2/v1/token";
+const INFO: &str = "https://account.ely.by/api/account/v1/info";
+const SCOPE: &str = "account_info minecraft_server_session offline_access";
+/// Renew the token when it has less than this left
+const FRESH_FOR: u64 = 10 * 60;
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Profile {
-    id: String,
     name: String,
 }
 
@@ -40,20 +61,13 @@ struct AuthResponse {
     selected_profile: Option<Profile>,
 }
 
-/// Ely.by's error body: `{"error": "...", "errorMessage": "..."}`
+/// The old auth server's error body: `{"error": "...", "errorMessage": "..."}`
 fn auth_error(status: reqwest::StatusCode, body: &str) -> String {
     let message = serde_json::from_str::<Value>(body).ok().and_then(|v| v["errorMessage"].as_str().map(String::from)).unwrap_or_default();
-    let lower = message.to_lowercase();
-    if lower.contains("two factor") {
-        NEEDS_2FA.into()
-    } else if lower.contains("invalid credentials") {
-        "Wrong login, password or code".into()
-    } else if lower.contains("blocked") || lower.contains("banned") {
-        format!("Ely.by refused the sign-in: {message}")
-    } else if !message.is_empty() {
-        format!("Ely.by: {message}")
-    } else {
+    if message.is_empty() {
         format!("Ely.by answered with an error ({status})")
+    } else {
+        format!("Ely.by: {message}")
     }
 }
 
@@ -83,31 +97,102 @@ fn dashed(id: &str) -> Result<String, String> {
     Ok(format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]))
 }
 
-/// Sign in and add (or refresh) the account, making it the active one.
-#[tauri::command]
-pub async fn account_add_elyby(app: AppHandle, login: String, password: String, code: Option<String>) -> Result<Accounts, String> {
-    let login = login.trim().to_string();
-    if login.is_empty() || password.is_empty() {
-        return Err("Enter your Ely.by login and password".into());
-    }
-    let mut state = accounts::load(&app)?;
-    let client_token = state.client_token();
-    let password = match code.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-        Some(code) => format!("{password}:{code}"),
-        None => password,
-    };
-    let client = crate::minecraft::http_client();
-    let body = post(&client, "authenticate", json!({ "username": login, "password": password, "clientToken": client_token, "requestUser": false })).await?;
-    let auth: AuthResponse = serde_json::from_str(&body).map_err(|e| format!("Ely.by sent something unexpected: {e}"))?;
-    let profile = auth.selected_profile.ok_or("This Ely.by account has no Minecraft profile yet")?;
-    let uuid = dashed(&profile.id)?;
+// ---------- browser sign-in (OAuth2 + PKCE) ----------
 
-    state.accounts.retain(|a| a.uuid != uuid);
-    state.accounts.push(Account { uuid: uuid.clone(), username: profile.name, kind: AccountType::Elyby });
-    state.tokens.insert(uuid.clone(), auth.access_token);
-    state.active = Some(uuid);
-    accounts::save(&app, &state)?;
-    Ok(state.public())
+#[derive(Deserialize)]
+struct OAuthToken {
+    access_token: String,
+    refresh_token: Option<String>,
+    /// Seconds
+    expires_in: u64,
+}
+
+#[derive(Deserialize, Default)]
+struct OAuthError {
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    error_description: String,
+}
+
+#[derive(Deserialize)]
+struct Info {
+    uuid: String,
+    username: String,
+}
+
+fn authorize_url(redirect: &str, challenge: &str, state: &str) -> String {
+    let mut url = reqwest::Url::parse(AUTHORIZE).expect("valid URL");
+    url.query_pairs_mut()
+        .append_pair("client_id", CLIENT_ID)
+        .append_pair("redirect_uri", redirect)
+        .append_pair("response_type", "code")
+        .append_pair("scope", SCOPE)
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", state)
+        // Lets players with several Ely.by accounts pick one
+        .append_pair("prompt", "select_account");
+    url.into()
+}
+
+/// A token from Ely.by's token endpoint. Err(None): Ely.by couldn't be reached.
+async fn token(client: &reqwest::Client, form: &[(&str, &str)]) -> Result<OAuthToken, Option<String>> {
+    let res = client.post(TOKEN).form(form).timeout(Duration::from_secs(20)).send().await.map_err(|_| None)?;
+    let ok = res.status().is_success();
+    let text = res.text().await.map_err(|_| None)?;
+    if ok {
+        return serde_json::from_str(&text).map_err(|e| Some(format!("Ely.by sent something unexpected: {e}")));
+    }
+    let e: OAuthError = serde_json::from_str(&text).unwrap_or_default();
+    Err(Some(refusal("Ely.by", &e.error, &e.error_description)))
+}
+
+fn stored(t: OAuthToken, old_refresh: Option<String>) -> ElybyTokens {
+    // A renewal doesn't send a new refresh token: the old one keeps working
+    ElybyTokens { access_token: t.access_token, refresh_token: t.refresh_token.or(old_refresh), expires: now() + t.expires_in }
+}
+
+/// Opens Ely.by's sign-in page in the browser and waits until the player is back (or cancels).
+#[tauri::command]
+pub async fn account_add_elyby_browser(app: AppHandle, state: State<'_, JavaState>) -> Result<Accounts, String> {
+    let lb = loopback().await?;
+    let url = authorize_url(&lb.redirect, &pkce_challenge(&lb.verifier), &lb.csrf);
+    let (redirect, verifier) = (lb.redirect.clone(), lb.verifier.clone());
+    let (code, stream) = browser_code(&app, url, lb, "Ely.by").await?;
+
+    let result = async {
+        let form = [
+            ("client_id", CLIENT_ID),
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", redirect.as_str()),
+            ("code_verifier", verifier.as_str()),
+        ];
+        let t = token(&state.client, &form).await.map_err(|e| e.unwrap_or_else(|| "Couldn't reach Ely.by. Check your connection.".into()))?;
+        let info: Info = async {
+            let res = state.client.get(INFO).bearer_auth(&t.access_token).timeout(Duration::from_secs(20)).send().await.map_err(err)?;
+            res.error_for_status().map_err(err)?.json().await.map_err(err)
+        }
+        .await
+        .map_err(|e| format!("Couldn't read your Ely.by account: {e}"))?;
+        let uuid = dashed(&info.uuid)?;
+
+        let mut s = accounts::load(&app)?;
+        let account = Account { uuid: uuid.clone(), username: info.username, kind: AccountType::Elyby };
+        match s.accounts.iter_mut().find(|a| a.uuid == uuid) {
+            Some(existing) => *existing = account,
+            None => s.accounts.push(account),
+        }
+        s.tokens.remove(&uuid); // an old password sign-in of the same account
+        s.elyby.insert(uuid.clone(), stored(t, None));
+        s.active = Some(uuid);
+        accounts::save(&app, &s)?;
+        Ok(s.public())
+    }
+    .await;
+    browser_done(stream, &result).await;
+    result
 }
 
 /// Tell Ely.by to forget a token (when its account is removed). Best effort.
@@ -131,8 +216,31 @@ pub async fn session(app: &AppHandle, client: &reqwest::Client, uuid: &str) -> R
     let mut state = accounts::load(app)?;
     let account = state.accounts.iter().find(|a| a.uuid == uuid && a.kind == AccountType::Elyby).ok_or("That Ely.by account isn't signed in")?.clone();
     let again = || format!("Sign in to Ely.by again: open the account menu and add {} as an Ely.by account", account.username);
-    let token = state.tokens.get(uuid).cloned().ok_or_else(again)?;
     let session = |name: String, access_token: String| Session { name, uuid: uuid.replace('-', ""), access_token };
+
+    // Signed in with the browser
+    if let Some(saved) = state.elyby.get(uuid).cloned() {
+        if saved.expires > now() + FRESH_FOR {
+            return Ok(session(account.username, saved.access_token));
+        }
+        let refresh = saved.refresh_token.clone().ok_or_else(again)?;
+        let form = [("client_id", CLIENT_ID), ("grant_type", "refresh_token"), ("refresh_token", refresh.as_str()), ("scope", SCOPE)];
+        return match token(client, &form).await {
+            Ok(t) => {
+                let renewed = stored(t, Some(refresh));
+                let access = renewed.access_token.clone();
+                state.elyby.insert(uuid.to_string(), renewed);
+                accounts::save(app, &state)?;
+                Ok(session(account.username, access))
+            }
+            // Offline: the saved token, so single player still works
+            Err(None) => Ok(session(account.username, saved.access_token)),
+            Err(Some(_)) => Err(again()),
+        };
+    }
+
+    // Signed in with a password by an older version
+    let token = state.tokens.get(uuid).cloned().ok_or_else(again)?;
 
     match post(client, "validate", json!({ "accessToken": token })).await {
         Ok(_) => return Ok(session(account.username, token)),
@@ -237,9 +345,40 @@ mod tests {
     #[test]
     fn reads_errors() {
         let s = reqwest::StatusCode::UNAUTHORIZED;
-        assert_eq!(auth_error(s, r#"{"error":"ForbiddenOperationException","errorMessage":"Account protected with two factor auth."}"#), NEEDS_2FA);
-        assert_eq!(auth_error(s, r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid credentials. Invalid email or password."}"#), "Wrong login, password or code");
+        assert_eq!(auth_error(s, r#"{"error":"ForbiddenOperationException","errorMessage":"Token expired."}"#), "Ely.by: Token expired.");
         assert!(auth_error(s, "not json").contains("401"));
+    }
+
+    #[test]
+    fn sign_in_page_address() {
+        let url = authorize_url("http://localhost:5000", "challenge", "xyz");
+        assert!(url.starts_with("https://account.ely.by/oauth2/v1?client_id=merkava&"));
+        assert!(url.contains("redirect_uri=http%3A%2F%2Flocalhost%3A5000"));
+        assert!(url.contains("scope=account_info+minecraft_server_session+offline_access"));
+        assert!(url.contains("code_challenge_method=S256") && url.contains("state=xyz"));
+    }
+
+    #[test]
+    fn renewals_keep_the_refresh_token() {
+        let t = stored(OAuthToken { access_token: "a".into(), refresh_token: None, expires_in: 86400 }, Some("r".into()));
+        assert_eq!(t.refresh_token.as_deref(), Some("r"));
+        assert!(t.expires > now() + 86000);
+    }
+
+    /// Ely.by accepts Merkava's sign-in request: the app is registered, PKCE is required and on,
+    /// and every permission Merkava asks for is allowed (no account needed)
+    #[test]
+    #[ignore = "live: asks Ely.by to check the sign-in request"]
+    fn live_sign_in_request_is_accepted() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let client = crate::minecraft::http_client();
+            let url = authorize_url("http://localhost:5000", &pkce_challenge("verifier-verifier-verifier-verifier-verifier-x"), "xyz");
+            let query = url.split_once('?').unwrap().1;
+            let v: Value = client.get(format!("https://account.ely.by/api/oauth2/v1/validate?{query}")).send().await.unwrap().json().await.unwrap();
+            assert_eq!(v["success"], true, "{v}");
+            assert_eq!(v["session"]["scopes"].as_array().map(|a| a.len()), Some(3), "{v}");
+        });
     }
 
     #[test]
@@ -251,17 +390,6 @@ mod tests {
             let a: Artifact = client.get(INJECTOR_LATEST).send().await.unwrap().json().await.unwrap();
             let bytes = client.get(&a.download_url).send().await.unwrap().bytes().await.unwrap();
             assert_eq!(sha256_hex(&bytes), a.checksums.sha256.to_lowercase());
-        });
-    }
-
-    #[test]
-    #[ignore = "live: Ely.by rejects a made-up account"]
-    fn live_wrong_password() {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        rt.block_on(async {
-            let client = crate::minecraft::http_client();
-            let e = post(&client, "authenticate", json!({ "username": "merkava-test-nobody", "password": "wrong", "clientToken": "merkava-test" })).await.unwrap_err();
-            assert_eq!(e, "Wrong login, password or code", "{e}");
         });
     }
 }

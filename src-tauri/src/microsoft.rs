@@ -89,13 +89,18 @@ struct OAuthError {
 
 /// Turn the first line of Microsoft's `error_description` into something readable
 fn oauth_message(e: &OAuthError) -> String {
-    let first = e.error_description.lines().next().unwrap_or("").trim();
+    refusal("Microsoft", &e.error, &e.error_description)
+}
+
+/// "{who} refused the sign-in: …" from an OAuth error and its description
+pub(crate) fn refusal(who: &str, error: &str, description: &str) -> String {
+    let first = description.lines().next().unwrap_or("").trim();
     // "AADSTS70000: ..." codes mean little to players; keep the sentence
     let text = first.split_once(": ").map(|(_, t)| t).unwrap_or(first);
     if text.is_empty() {
-        format!("Microsoft refused the sign-in ({})", e.error)
+        format!("{who} refused the sign-in ({error})")
     } else {
-        format!("Microsoft refused the sign-in: {text}")
+        format!("{who} refused the sign-in: {text}")
     }
 }
 
@@ -158,14 +163,14 @@ async fn add_account(app: &AppHandle, client: &reqwest::Client, token: OAuthToke
 /// The sign-in waiting in the browser: dropping or firing the sender cancels it
 static BROWSER_SIGN_IN: std::sync::Mutex<Option<(tokio::sync::oneshot::Sender<()>, String)>> = std::sync::Mutex::new(None);
 
-fn random_b64(bytes: usize) -> Result<String, String> {
+pub(crate) fn random_b64(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|e| format!("Couldn't start the sign-in: {e}"))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
 }
 
 /// PKCE (RFC 7636): the browser only ever carries the hash, so a code caught on the way is useless
-fn pkce_challenge(verifier: &str) -> String {
+pub(crate) fn pkce_challenge(verifier: &str) -> String {
     use sha2::Digest;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()))
 }
@@ -195,8 +200,8 @@ enum Redirect {
     Other,
 }
 
-/// Reads `GET /?code=…&state=… HTTP/1.1`
-fn read_redirect(request_line: &str, expected_state: &str) -> Redirect {
+/// Reads `GET /?code=…&state=… HTTP/1.1` (`who`: the site that signs the player in, for messages)
+fn read_redirect(request_line: &str, expected_state: &str, who: &str) -> Redirect {
     let Some(target) = request_line.strip_prefix("GET ").and_then(|r| r.split(' ').next()) else { return Redirect::Other };
     let Ok(url) = reqwest::Url::parse(&format!("http://localhost{target}")) else { return Redirect::Other };
     let get = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned());
@@ -207,8 +212,8 @@ fn read_redirect(request_line: &str, expected_state: &str) -> Redirect {
         return Redirect::Code(code);
     }
     match get("error") {
-        Some(e) if e == "access_denied" => Redirect::Refused("The sign-in was cancelled on Microsoft's page".into()),
-        Some(e) => Redirect::Refused(oauth_message(&OAuthError { error: e, error_description: get("error_description").unwrap_or_default() })),
+        Some(e) if e == "access_denied" => Redirect::Refused(format!("The sign-in was cancelled on {who}'s page")),
+        Some(e) => Redirect::Refused(refusal(who, &e, &get("error_description").or_else(|| get("error_message")).unwrap_or_default())),
         None => Redirect::Other,
     }
 }
@@ -241,7 +246,7 @@ p{{margin:0;color:#a1a1a6;line-height:1.5}}
 }
 
 /// Waits on the loopback listeners for the browser to come back with a code (or a refusal)
-async fn wait_for_redirect(listeners: Vec<tokio::net::TcpListener>, state: &str) -> Result<(String, tokio::net::TcpStream), String> {
+async fn wait_for_redirect(listeners: Vec<tokio::net::TcpListener>, state: &str, who: &str) -> Result<(String, tokio::net::TcpStream), String> {
     use tokio::io::AsyncReadExt;
     loop {
         // Whichever of 127.0.0.1 / ::1 the browser picked for "localhost"
@@ -254,7 +259,7 @@ async fn wait_for_redirect(listeners: Vec<tokio::net::TcpListener>, state: &str)
             _ => continue,
         };
         let text = String::from_utf8_lossy(&buf[..n]);
-        match read_redirect(text.lines().next().unwrap_or(""), state) {
+        match read_redirect(text.lines().next().unwrap_or(""), state, who) {
             Redirect::Code(code) => return Ok((code, stream)),
             Redirect::Refused(message) => {
                 respond(stream, false, &message).await;
@@ -268,39 +273,69 @@ async fn wait_for_redirect(listeners: Vec<tokio::net::TcpListener>, state: &str)
     }
 }
 
-async fn respond(mut stream: tokio::net::TcpStream, ok: bool, message: &str) {
+pub(crate) async fn respond(mut stream: tokio::net::TcpStream, ok: bool, message: &str) {
     use tokio::io::AsyncWriteExt;
     let _ = stream.write_all(finish_page(ok, message).as_bytes()).await;
     let _ = stream.shutdown().await;
 }
 
-/// Opens Microsoft's sign-in page in the browser and waits until the player is back (or cancels).
-#[tauri::command]
-pub async fn account_add_microsoft_browser(app: AppHandle, state: State<'_, JavaState>) -> Result<Accounts, String> {
-    use tauri_plugin_opener::OpenerExt;
+/// A browser sign-in waiting for the player: where the browser comes back to, and the PKCE secret
+pub(crate) struct Loopback {
+    listeners: Vec<tokio::net::TcpListener>,
+    /// `http://localhost:<port>`
+    pub redirect: String,
+    pub verifier: String,
+    pub csrf: String,
+}
 
-    // One-off port on this PC only. "localhost" can mean either address, so listen on both.
+/// A one-off port on this PC only. "localhost" can mean either address, so it listens on both.
+pub(crate) async fn loopback() -> Result<Loopback, String> {
     let v4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| format!("Couldn't start the sign-in: {e}"))?;
     let port = v4.local_addr().map_err(err)?.port();
     let mut listeners = vec![v4];
     if let Ok(v6) = tokio::net::TcpListener::bind(("::1", port)).await {
         listeners.push(v6);
     }
-    let redirect = format!("http://localhost:{port}");
-    let verifier = random_b64(48)?;
-    let csrf = random_b64(24)?;
-    let url = authorize_url(&redirect, &pkce_challenge(&verifier), &csrf);
+    Ok(Loopback { listeners, redirect: format!("http://localhost:{port}"), verifier: random_b64(48)?, csrf: random_b64(24)? })
+}
 
+/// Opens `url` in the browser and waits for it to come back with a code (or for Cancel, or too long).
+/// The stream is the browser's tab, to say how it went with `respond`.
+pub(crate) async fn browser_code(app: &AppHandle, url: String, lb: Loopback, who: &str) -> Result<(String, tokio::net::TcpStream), String> {
+    use tauri_plugin_opener::OpenerExt;
     let (cancel, cancelled) = tokio::sync::oneshot::channel();
     *BROWSER_SIGN_IN.lock().unwrap() = Some((cancel, url.clone())); // replaces (cancels) an older one
     app.opener().open_url(&url, None::<&str>).map_err(|e| format!("Couldn't open the browser: {e}"))?;
-
     let outcome = tokio::select! {
-        r = wait_for_redirect(listeners, &csrf) => r,
+        r = wait_for_redirect(lb.listeners, &lb.csrf, who) => r,
         _ = cancelled => Err("cancelled".to_string()),
         _ = tokio::time::sleep(BROWSER_WAIT) => Err("The sign-in took too long. Try again.".to_string()),
     };
-    let (code, stream) = outcome?;
+    if outcome.is_err() {
+        BROWSER_SIGN_IN.lock().unwrap().take();
+    }
+    outcome
+}
+
+/// Tells the browser tab how it went, and forgets the waiting sign-in
+pub(crate) async fn browser_done(stream: tokio::net::TcpStream, result: &Result<Accounts, String>) {
+    match result {
+        Ok(s) => {
+            let name = s.accounts.iter().find(|a| Some(&a.uuid) == s.active.as_ref()).map(|a| a.username.clone()).unwrap_or_default();
+            respond(stream, true, &name).await
+        }
+        Err(e) => respond(stream, false, &format!("{e} Go back to Merkava to try again.")).await,
+    }
+    BROWSER_SIGN_IN.lock().unwrap().take();
+}
+
+/// Opens Microsoft's sign-in page in the browser and waits until the player is back (or cancels).
+#[tauri::command]
+pub async fn account_add_microsoft_browser(app: AppHandle, state: State<'_, JavaState>) -> Result<Accounts, String> {
+    let lb = loopback().await?;
+    let url = authorize_url(&lb.redirect, &pkce_challenge(&lb.verifier), &lb.csrf);
+    let (redirect, verifier) = (lb.redirect.clone(), lb.verifier.clone());
+    let (code, stream) = browser_code(&app, url, lb, "Microsoft").await?;
 
     let form = [
         ("client_id", CLIENT_ID),
@@ -316,19 +351,11 @@ pub async fn account_add_microsoft_browser(app: AppHandle, state: State<'_, Java
         add_account(&app, &state.client, token).await
     }
     .await;
-    // The browser tab says how it went
-    match &result {
-        Ok(s) => {
-            let name = s.accounts.iter().find(|a| Some(&a.uuid) == s.active.as_ref()).map(|a| a.username.clone()).unwrap_or_default();
-            respond(stream, true, &name).await
-        }
-        Err(e) => respond(stream, false, &format!("{e} Go back to Merkava to try again.")).await,
-    }
-    BROWSER_SIGN_IN.lock().unwrap().take();
+    browser_done(stream, &result).await;
     result
 }
 
-/// Opens the waiting sign-in's page again (the tab was closed by mistake)
+/// Opens the waiting browser sign-in's page again, Microsoft or Ely.by (the tab was closed by mistake)
 #[tauri::command]
 pub fn account_microsoft_browser_reopen(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -631,18 +658,22 @@ pub async fn microsoft_set_cape(app: AppHandle, state: State<'_, JavaState>, uui
 #[cfg(test)]
 mod tests {
 
+    fn read_redirect_ms(line: &str, state: &str) -> Redirect {
+        read_redirect(line, state, "Microsoft")
+    }
+
     #[test]
     fn browser_redirect_is_read_safely() {
-        assert_eq!(read_redirect("GET /?code=M.abc&state=xyz HTTP/1.1", "xyz"), Redirect::Code("M.abc".into()));
+        assert_eq!(read_redirect_ms("GET /?code=M.abc&state=xyz HTTP/1.1", "xyz"), Redirect::Code("M.abc".into()));
         // Someone else's (or an old) sign-in, or not the sign-in at all
-        assert_eq!(read_redirect("GET /?code=M.abc&state=other HTTP/1.1", "xyz"), Redirect::Other);
-        assert_eq!(read_redirect("GET /favicon.ico HTTP/1.1", "xyz"), Redirect::Other);
-        assert_eq!(read_redirect("POST /?code=a&state=xyz HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(read_redirect_ms("GET /?code=M.abc&state=other HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(read_redirect_ms("GET /favicon.ico HTTP/1.1", "xyz"), Redirect::Other);
+        assert_eq!(read_redirect_ms("POST /?code=a&state=xyz HTTP/1.1", "xyz"), Redirect::Other);
         assert_eq!(
-            read_redirect("GET /?error=access_denied&state=xyz HTTP/1.1", "xyz"),
+            read_redirect_ms("GET /?error=access_denied&state=xyz HTTP/1.1", "xyz"),
             Redirect::Refused("The sign-in was cancelled on Microsoft's page".into())
         );
-        assert!(matches!(read_redirect("GET /?error=invalid_request&error_description=AADSTS50011%3A+bad+redirect&state=xyz HTTP/1.1", "xyz"),
+        assert!(matches!(read_redirect_ms("GET /?error=invalid_request&error_description=AADSTS50011%3A+bad+redirect&state=xyz HTTP/1.1", "xyz"),
             Redirect::Refused(m) if m.contains("bad redirect")));
     }
 

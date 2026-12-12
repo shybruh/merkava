@@ -560,7 +560,7 @@ export default function App() {
           activeAccount,
           onSelect: (a) => accountStore.setActive(a.uuid).catch((e) => toast.error(String(e))),
           onAddOffline: accountStore.addOffline,
-          onAddElyby: accountStore.addElyby,
+          onSignInElyby: accountStore.signInElyby,
           onPollMicrosoft: accountStore.pollMicrosoft,
           onSignInMicrosoft: accountStore.signInMicrosoft,
           onRemove: (a) =>

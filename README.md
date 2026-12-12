@@ -85,7 +85,7 @@ Merkava tells you when a new version is out and updates itself in one click, the
 > [!NOTE]
 > The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
 
-Sign in with your **Microsoft** account in the browser, or play with an **[Ely.by](https://ely.by)** account (free, with skins) or an offline account.
+Sign in in your browser with your **Microsoft** account or an **[Ely.by](https://ely.by)** account (free, with skins), or play with an offline account.
 
 ## Features
 
@@ -131,7 +131,7 @@ Sign in with your **Microsoft** account in the browser, or play with an **[Ely.b
 
 ### Accounts
 - **Microsoft** sign-in in your own browser (saved passwords and Windows Hello work; Merkava never sees your password), with a code as a fallback. Upload skins and switch capes from the Skins page, and the skin you wear is added to your library after you sign in
-- **Ely.by** sign-in (two-factor codes supported), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
+- **Ely.by** sign-in on Ely.by's own page in your browser (two-factor codes work there), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
 - Offline accounts for single player and LAN
 
 ### Skins
@@ -160,7 +160,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\`, or your portable or chosen data folder, and your instances folder):
 - Your settings, your instances and their files, backups, the game files it downloads, and a cache of search results and pictures (Settings → Storage → **Clear cache**)
-- Account names and UUIDs (`accounts.json`), plus the tokens that keep you signed in. **Your password is never saved:** a Microsoft password only goes to Microsoft's own page, and Ely.by gets yours once, when you sign in
+- Account names and UUIDs (`accounts.json`), plus the tokens that keep you signed in. **Your password is never saved:** you sign in on Microsoft's or Ely.by's own page in your browser, and Merkava only gets a token
 - If you connect playit.gg: the key playit gives Merkava's agent, in `playit\`. **Disconnect playit** deletes it
 
 **Who it talks to, and only when you use the feature that needs it:**
@@ -176,7 +176,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | Mojang (`launchercontent.mojang.com`), minecraft.net | Only when you open the News tab: the list of Java updates, their pictures and patch notes, and checking an article's link before opening it in your browser |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
-| Ely.by (`authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and checking the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
+| Ely.by (`account.ely.by`, `authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and renewing the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
 | authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by |
 | Mojang (`api.mojang.com`, `sessionserver.mojang.com`) | Only when you import a player's skin by name on the Skins page |
 | e4mc | Only while you host a world: the e4mc mod in your game connects to e4mc's relays, and your friends' connections go through them |

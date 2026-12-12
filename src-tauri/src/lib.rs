@@ -75,7 +75,7 @@ pub fn run() {
             app_update::app_update_install,
             accounts::accounts_list,
             accounts::account_add_offline,
-            elyby::account_add_elyby,
+            elyby::account_add_elyby_browser,
             microsoft::account_add_microsoft_start,
             microsoft::account_add_microsoft_poll,
             microsoft::account_add_microsoft_browser,

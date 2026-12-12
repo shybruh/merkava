@@ -44,9 +44,13 @@ pub struct Accounts {
     pub accounts: Vec<Account>,
     /// uuid of the account games launch with
     pub active: Option<String>,
-    /// Ely.by access tokens by account uuid. Stripped before accounts go to the frontend.
+    /// Ely.by access tokens from the old password sign-in, by account uuid. They keep working until
+    /// Ely.by stops renewing them; new sign-ins go in `elyby`. Stripped before going to the frontend.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub tokens: HashMap<String, String>,
+    /// Ely.by browser sign-ins by account uuid. Stripped before accounts go to the frontend.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub elyby: HashMap<String, ElybyTokens>,
     /// Microsoft sign-ins by account uuid. Stripped before accounts go to the frontend.
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub microsoft: HashMap<String, MicrosoftTokens>,
@@ -59,6 +63,7 @@ impl Accounts {
     /// Without tokens, for the frontend
     pub fn public(mut self) -> Self {
         self.tokens.clear();
+        self.elyby.clear();
         self.microsoft.clear();
         self.client_token = None;
         self
@@ -68,6 +73,18 @@ impl Accounts {
     pub fn client_token(&mut self) -> String {
         self.client_token.get_or_insert_with(random_hex).clone()
     }
+}
+
+/// An Ely.by account's browser sign-in (see elyby.rs)
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ElybyTokens {
+    /// Also the game's session token (the `minecraft_server_session` permission)
+    pub access_token: String,
+    /// Renews the sign-in without asking the player again
+    pub refresh_token: Option<String>,
+    /// When `access_token` runs out, in Unix seconds
+    pub expires: u64,
 }
 
 /// A Microsoft account's sign-in (see microsoft.rs)
@@ -270,6 +287,7 @@ pub fn account_remove(app: AppHandle, uuid: String) -> Result<Accounts, String> 
         state.active = state.accounts.first().map(|a| a.uuid.clone());
     }
     state.microsoft.remove(&uuid);
+    state.elyby.remove(&uuid);
     if let Some(token) = state.tokens.remove(&uuid) {
         let client_token = state.client_token();
         crate::elyby::invalidate(token, client_token);
