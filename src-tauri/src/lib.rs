@@ -5,6 +5,7 @@ mod cache;
 mod crash;
 mod curseforge;
 mod data_root;
+mod discord;
 mod news;
 mod drop;
 mod elyby;
@@ -56,6 +57,7 @@ pub fn run() {
                 window = window.data_directory(dir);
             }
             window.build()?;
+            discord::init(app.handle());
             Ok(())
         })
         .manage(java::JavaState::new())

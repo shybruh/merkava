@@ -127,6 +127,7 @@ Sign in in your browser with your **Microsoft** account or an **[Ely.by](https:/
 ### Game options
 - Window size or fullscreen, join a server on launch, open a world straight from the launcher (1.20+)
 - Process priority, dedicated GPU preference, minimize or hide the launcher while playing
+- **Discord Rich Presence:** your Discord profile shows "Playing Merkava" with the instance or modpack, its Minecraft version and loader, and whether you're in singleplayer or multiplayer. Instances using their modpack's icon show it, with the Merkava icon on its corner. Servers, server addresses and world names are never shown. Turn it off in Settings → Game
 - Java managed for you: the right version is downloaded automatically, or you can pick your own. Memory is one slider, and the garbage collector is picked to suit your Java
 
 ### Accounts
@@ -182,6 +183,8 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | e4mc | Only while you host a world: the e4mc mod in your game connects to e4mc's relays, and your friends' connections go through them |
 | playit.gg (`api.playit.gg`, and the agent from `github.com/playit-cloud`) | Only if you share a server: connecting your playit account, setting up the server's tunnel, and running playit's agent while the server runs. Players connect through playit's network |
 | GitHub (`github.com`, `objects.githubusercontent.com`) | Checking for a new Merkava and downloading it when you choose to update. Can be turned off in Settings → About |
+
+Discord Rich Presence talks only to the Discord app on your own PC (through its local pipe), not to the internet; Discord then shows it on your profile.
 
 Requests carry a `Merkava/<version>` user agent and nothing that identifies you. Update checks and mod identification send the **SHA-1 hashes** of your mod files to Modrinth (and file IDs to CurseForge), not the files themselves. e4mc and playit.gg are free services run by others, not by Merkava.
 

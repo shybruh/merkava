@@ -14,6 +14,8 @@ export interface GameOptions {
   preferDedicatedGpu: boolean;
   /** What the launcher window does when a game starts */
   afterLaunch: "keep" | "minimize" | "hide";
+  /** Show what you're playing on your Discord profile */
+  discordPresence: boolean;
 }
 
 /** Mirrors `SettingsView` in src-tauri/src/settings.rs */
@@ -30,7 +32,7 @@ const BROWSER_FALLBACK: LauncherSettings = {
   defaultInstancesDir: String.raw`C:\Users\you\AppData\Roaming\com.merkava.launcher\instances`,
   isDefaultInstancesDir: true,
   javaDefaults: { minMemoryMb: 512, maxMemoryMb: 4096, jvmArgs: "" },
-  game: { preferDedicatedGpu: false, afterLaunch: "keep" },
+  game: { preferDedicatedGpu: false, afterLaunch: "keep", discordPresence: true },
 };
 
 interface LauncherSettingsContextValue {

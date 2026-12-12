@@ -46,16 +46,17 @@ export function pickImage(): Promise<string | null> {
   });
 }
 
-/** Sets (or with null, removes) the instance's picture. Returns the updated instance. */
-export async function setInstanceIcon(instance: Instance, image: string | null): Promise<Instance> {
+/** Sets (or with null, removes) the instance's picture. Returns the updated instance.
+ *  `sourceUrl`: where the picture is on the web, so Discord can show it too. */
+export async function setInstanceIcon(instance: Instance, image: string | null, sourceUrl?: string): Promise<Instance> {
   const png = image && (await resizeImage(image, iconSize(instance)));
   if (!isTauri()) return { ...instance, icon: png };
-  return invoke<Instance>("instance_set_icon", { id: instance.id, png });
+  return invoke<Instance>("instance_set_icon", { id: instance.id, png, sourceUrl: sourceUrl ?? null });
 }
 
 /** Uses a picture from the web (a modpack's icon) as the instance's picture */
 export async function setIconFromUrl(instance: Instance, url: string): Promise<Instance> {
   // The backend downloads it: the webview can't read pixels from other sites
   if (!isTauri()) return { ...instance, icon: url };
-  return setInstanceIcon(instance, await invoke<string>("image_data_url", { url }));
+  return setInstanceIcon(instance, await invoke<string>("image_data_url", { url }), url);
 }

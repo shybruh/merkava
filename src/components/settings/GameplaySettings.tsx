@@ -1,4 +1,5 @@
-// Launcher-wide extras: what the launcher does while you play, and the graphics card preference.
+// Launcher-wide extras: what the launcher does while you play, the graphics card preference and
+// Discord's "Playing Merkava".
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -60,6 +61,17 @@ export function GameplaySettings() {
             checked={game.preferDedicatedGpu}
             onCheckedChange={(preferDedicatedGpu) => save({ preferDedicatedGpu })}
           />
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="flex-1">
+            <Label htmlFor="discord-presence">Show what you're playing on Discord</Label>
+            <p className="text-xs text-muted-foreground">
+              Your Discord profile shows "Playing Merkava": the instance or modpack, its Minecraft version, and whether you're in
+              singleplayer or multiplayer. Servers aren't shown, and neither are server addresses or world names.
+            </p>
+          </div>
+          <Switch id="discord-presence" checked={game.discordPresence} onCheckedChange={(discordPresence) => save({ discordPresence })} />
         </div>
       </CardContent>
     </Card>

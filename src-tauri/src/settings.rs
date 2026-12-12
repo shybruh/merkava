@@ -34,11 +34,13 @@ pub struct GameOptions {
     pub prefer_dedicated_gpu: bool,
     /// What the launcher window does when a game starts: "keep", "minimize" or "hide"
     pub after_launch: String,
+    /// Show what you're playing on your Discord profile
+    pub discord_presence: bool,
 }
 
 impl Default for GameOptions {
     fn default() -> Self {
-        Self { prefer_dedicated_gpu: false, after_launch: "keep".into() }
+        Self { prefer_dedicated_gpu: false, after_launch: "keep".into(), discord_presence: true }
     }
 }
 
@@ -186,6 +188,7 @@ pub fn settings_set_game(app: AppHandle, game: GameOptions) -> Result<SettingsVi
     let mut stored = load(&app)?;
     stored.game = game;
     save(&app, &stored)?;
+    crate::discord::settings_changed(&app);
     view(&app, &stored)
 }
 

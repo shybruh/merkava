@@ -253,7 +253,7 @@ fn readable_line(raw: &str) -> Option<String> {
 }
 
 /// Keep the last lines of a stream, and forward them as log events.
-fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: LogBuffer) {
+fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: LogBuffer, client: bool) {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
@@ -261,6 +261,9 @@ fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: Lo
             let raw = String::from_utf8_lossy(&buf).trim_end().to_string();
             buf.clear();
             let Some(line) = readable_line(&raw) else { continue };
+            if client {
+                crate::discord::game_log(&id, &line);
+            }
             let _ = app.emit(LOG_EVENT, LogLine { id: id.clone(), line: line.clone() });
             let mut tail = tail.lock().unwrap();
             if tail.len() == LOG_KEEP {
@@ -291,10 +294,10 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
     let tail: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
     app.state::<LaunchState>().logs.lock().unwrap().insert(id.into(), tail.clone());
     if let Some(out) = child.stdout.take() {
-        pump(app.clone(), id.into(), out, tail.clone());
+        pump(app.clone(), id.into(), out, tail.clone(), kind == Kind::Client);
     }
     if let Some(out) = child.stderr.take() {
-        pump(app.clone(), id.into(), out, tail.clone());
+        pump(app.clone(), id.into(), out, tail.clone(), kind == Kind::Client);
     }
     let stdin = child.stdin.take();
     let child = Arc::new(Mutex::new(child));
@@ -330,6 +333,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
         };
         if kind == Kind::Client {
             add_play_time(&app, &id, started.elapsed());
+            crate::discord::game_stopped(&id);
         }
         if kind == Kind::Server {
             crate::playit::server_stopped(&app, &id);
@@ -565,6 +569,7 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     if meta.kind == Kind::Server {
         crate::playit::server_started(app, id);
     }
+    crate::discord::game_started(app, &meta, instances::has_icon(&dir, meta.kind));
     Ok(())
 }
 

@@ -458,6 +458,11 @@ fn view(app: &AppHandle, meta: InstanceMeta, path: &Path) -> Result<InstanceView
     Ok(InstanceView { meta, path: path.to_string_lossy().into_owned(), backups, icon })
 }
 
+/// Whether the instance has a picture of its own
+pub fn has_icon(dir: &Path, kind: Kind) -> bool {
+    icon_path(dir, kind).is_file()
+}
+
 fn icon_path(dir: &Path, kind: Kind) -> PathBuf {
     dir.join(if kind == Kind::Server { SERVER_ICON_FILE } else { ICON_FILE })
 }
@@ -473,12 +478,17 @@ fn read_icon(dir: &Path, kind: Kind) -> Option<String> {
 const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G'];
 
 /// Set the instance's picture to this PNG (a `data:image/png;base64,` URL, already square and the
-/// right size), or remove it with `None`.
+/// right size), or remove it with `None`. `source_url`: where the picture is on the web (a
+/// modpack's icon), so Discord can show it too.
 #[tauri::command]
-pub fn instance_set_icon(app: AppHandle, id: String, png: Option<String>) -> Result<InstanceView, String> {
+pub fn instance_set_icon(app: AppHandle, id: String, png: Option<String>, source_url: Option<String>) -> Result<InstanceView, String> {
     use base64::Engine;
     let dir = instance_path(&app, &id)?;
-    let meta = read_meta(&dir)?;
+    let source_url = source_url.filter(|u| u.starts_with("https://") && png.is_some());
+    let ((), meta) = modify_meta(&app, &id, |meta, _| {
+        meta.rest.insert("iconUrl".into(), source_url.map_or(Value::Null, Value::from));
+        Ok(())
+    })?;
     let path = icon_path(&dir, meta.kind);
     match png {
         Some(url) => {
