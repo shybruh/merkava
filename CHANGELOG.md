@@ -15,7 +15,7 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
-## [Unreleased]
+## [0.7.6] - 2026-12-14
 
 ### Added
 - The skin editor says when your changes are saved ("Saving…", then "Saved"). Skins save by themselves as you paint.
