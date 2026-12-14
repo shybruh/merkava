@@ -15,6 +15,12 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [Unreleased]
+
+### Added
+- Adding an offline account warns when a Minecraft account already has that name: skin mods that look players up by name (CustomSkinLoader, SkinsRestorer, Fabric Tailor and others) would show you with that player's skin.
+- The Add offline account dialog suggests a free Ely.by account for a skin of your own, with a button that switches to Ely.by sign-in.
+
 ## [0.7.6] - 2026-12-14
 
 ### Added

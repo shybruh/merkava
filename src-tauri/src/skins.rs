@@ -128,6 +128,22 @@ pub async fn skin_from_player(state: State<'_, JavaState>, source: String, name:
     fetch(&state.client, &source, &name).await
 }
 
+/// Whether a Minecraft (Microsoft) account already has this name: `None` when Mojang can't be asked.
+/// Offline players with a taken name get that account's skin from mods that look skins up by name.
+#[tauri::command]
+pub async fn minecraft_name_taken(state: State<'_, JavaState>, name: String) -> Result<Option<bool>, String> {
+    if !valid_name(&name) {
+        return Ok(None);
+    }
+    let url = format!("https://api.mojang.com/users/profiles/minecraft/{}", encode(&name));
+    let Ok(resp) = state.client.get(url).timeout(std::time::Duration::from_secs(8)).send().await else { return Ok(None) };
+    Ok(match resp.status() {
+        reqwest::StatusCode::OK => Some(true),
+        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NO_CONTENT => Some(false),
+        _ => None,
+    })
+}
+
 /// The PNG bytes of a `data:image/png;base64,` URL
 fn png_bytes(data_url: &str) -> Result<Vec<u8>, String> {
     let b64 = data_url.strip_prefix("data:image/png;base64,").ok_or("Not a PNG")?;

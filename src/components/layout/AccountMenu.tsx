@@ -32,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openExternal } from "@/components/instances/fields";
 import { useAccountFace } from "@/lib/account-face";
-import { onOpenAccountMenu, validUsername, type AccountsState } from "@/lib/accounts";
+import { minecraftNameTaken, onOpenAccountMenu, validUsername, type AccountsState } from "@/lib/accounts";
 import { cn } from "@/lib/utils";
 import { cancelMicrosoftSignIn, reopenMicrosoftSignIn, startMicrosoftSignIn, type DeviceCode } from "@/lib/microsoft";
 import type { Account } from "@/types";
@@ -214,7 +214,15 @@ export function AccountMenu({
         destructive
         onConfirm={() => removing && onRemove(removing)}
       />
-      <AddOfflineDialog open={adding} onOpenChange={setAdding} onAdd={onAddOffline} />
+      <AddOfflineDialog
+        open={adding}
+        onOpenChange={setAdding}
+        onAdd={onAddOffline}
+        onUseElyby={() => {
+          setAdding(false);
+          setAddingEly(true);
+        }}
+      />
       <AddElybyDialog
         open={addingEly}
         onOpenChange={setAddingEly}
@@ -236,22 +244,42 @@ function AddOfflineDialog({
   open,
   onOpenChange,
   onAdd,
+  onUseElyby,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (username: string) => Promise<unknown>;
+  /** Switch to Ely.by sign-in instead */
+  onUseElyby: () => void;
 }) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const trimmed = name.trim();
   const valid = validUsername(trimmed);
+  /** The name a Minecraft account already has (checked once typing pauses) */
+  const [taken, setTaken] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!valid) return;
+    let current = true;
+    const t = setTimeout(() => {
+      void minecraftNameTaken(trimmed).then((yes) => {
+        if (current) setTaken(yes ? trimmed : null);
+      });
+    }, 500);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
+  }, [trimmed, valid]);
 
   function close(next: boolean) {
     onOpenChange(next);
     if (!next) {
       setName("");
       setError(null);
+      setTaken(null);
     }
   }
 
@@ -301,6 +329,18 @@ function AddOfflineDialog({
                 3–16 letters, numbers or underscores.
               </p>
             )}
+            {taken && taken.toLowerCase() === trimmed.toLowerCase() && (
+              <p className="text-xs text-amber-300" role="status">
+                A Minecraft account already uses the name {taken}. Skin mods that look players up by name (on your game or a server) will
+                show you with that player's skin.
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <p className="flex-1">Offline accounts have no skin of their own. A free Ely.by account has one, and works in Merkava too.</p>
+            <Button type="button" size="sm" variant="outline" onClick={onUseElyby}>
+              Use Ely.by
+            </Button>
           </div>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>

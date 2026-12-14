@@ -113,3 +113,10 @@ export function useAccounts() {
     setActive: (uuid: string) => apply(change("account_set_active", { uuid })),
   };
 }
+
+/** Whether a Minecraft (Microsoft) account already has this name; null when Mojang can't be asked.
+ *  Offline players with a taken name get that player's skin from mods that look skins up by name. */
+export function minecraftNameTaken(name: string): Promise<boolean | null> {
+  if (!isTauri()) return Promise.resolve(name.toLowerCase() === "notch" ? true : null);
+  return invoke<boolean | null>("minecraft_name_taken", { name }).catch(() => null);
+}
