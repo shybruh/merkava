@@ -1,5 +1,7 @@
 // Skins the user makes or imports: a stack of 64×64 layers (like an image editor), flattened into
 // one Minecraft skin when shown or exported. Saved in localStorage as PNG data URLs.
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import { inferModelType, loadSkinToCanvas } from "skinview-utils";
 import { allFaces, faceAt, type PartName, type SkinModel } from "@/lib/skins/geometry";
 import { removeOrphanRefs } from "@/lib/skins/references";
@@ -173,11 +175,23 @@ export const fileToDataUrl = (file: Blob) =>
 export const toPng = (layers: Layer[]) => flatten(layers).toDataURL("image/png");
 
 /** Saves the flattened skin as a PNG through the browser's download */
-export function downloadPng(doc: SkinDoc) {
-  const a = document.createElement("a");
-  a.href = toPng(doc.layers);
-  a.download = `${(doc.name || "skin").replace(/[\\/:*?"<>|]+/g, "_")}.png`;
-  a.click();
+/** Asks where to save the skin and saves it there. Resolves with the path, or null when cancelled. */
+export async function downloadPng(doc: SkinDoc): Promise<string | null> {
+  const fileName = `${(doc.name || "skin").replace(/[\\/:*?"<>|]+/g, "_")}.png`;
+  const png = toPng(doc.layers);
+  if (!isTauri()) {
+    // Browser preview
+    const a = document.createElement("a");
+    a.href = png;
+    a.download = fileName;
+    a.click();
+    return fileName;
+  }
+  // The app's window can't download files itself, so the backend writes it
+  const path = await save({ defaultPath: fileName, filters: [{ name: "Skin", extensions: ["png"] }] });
+  if (!path) return null;
+  await invoke("skin_export_png", { path, png });
+  return path;
 }
 
 /** The skin seen from the front, 16×32, for thumbnails */

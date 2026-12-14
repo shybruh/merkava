@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { openExternal } from "@/components/instances/fields";
-import { SkinEditor } from "@/components/skins/SkinEditor";
+import { exportSkin, SkinEditor } from "@/components/skins/SkinEditor";
 import { SkinViewer3D } from "@/components/skins/SkinViewer3D";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,7 +15,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   blankPixels,
   cloneLayers,
-  downloadPng,
   fileToDataUrl,
   flatten,
   frontView,
@@ -215,7 +214,7 @@ export function SkinsPage({ account }: { account: Account | null }) {
                     <Pencil className="size-4" />
                     Edit
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => downloadPng(current)}>
+                  <Button size="sm" variant="outline" onClick={() => exportSkin(current)}>
                     <Download className="size-4" />
                     PNG
                   </Button>

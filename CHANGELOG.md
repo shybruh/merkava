@@ -15,6 +15,17 @@ Template for the next release (copy it above the newest one):
 ### Removed
 -->
 
+## [Unreleased]
+
+### Added
+- The skin editor says when your changes are saved ("Saving…", then "Saved"). Skins save by themselves as you paint.
+
+### Fixed
+- Undo and redo in the skin editor only showed after your next stroke, so undo seemed to need two clicks.
+- Ctrl+Z in the skin editor did nothing after picking a colour or moving a slider.
+- Undoing a layer opacity change needed two undos.
+- Export PNG didn't save anything. It now asks where to save the skin.
+
 ## [0.7.5] - 2026-12-12
 
 ### Added

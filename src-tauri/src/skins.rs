@@ -128,9 +128,38 @@ pub async fn skin_from_player(state: State<'_, JavaState>, source: String, name:
     fetch(&state.client, &source, &name).await
 }
 
+/// The PNG bytes of a `data:image/png;base64,` URL
+fn png_bytes(data_url: &str) -> Result<Vec<u8>, String> {
+    let b64 = data_url.strip_prefix("data:image/png;base64,").ok_or("Not a PNG")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) || bytes.len() > 1024 * 1024 {
+        return Err("Not a PNG".into());
+    }
+    Ok(bytes)
+}
+
+/// Save a skin (a PNG data URL) where the player chose in the Save dialog
+#[tauri::command]
+pub fn skin_export_png(path: String, png: String) -> Result<(), String> {
+    let path = std::path::PathBuf::from(path);
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        return Err("Skins are saved as .png files".into());
+    }
+    std::fs::write(&path, png_bytes(&png)?).map_err(|e| format!("Couldn't save {}: {e}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exports_only_pngs() {
+        let png = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G', 1, 2]));
+        assert_eq!(png_bytes(&png).unwrap().len(), 6);
+        assert!(png_bytes("data:image/png;base64,aGVsbG8=").is_err());
+        assert!(png_bytes("data:text/plain;base64,aGVsbG8=").is_err());
+        assert!(skin_export_png("C:/skin.exe".into(), png).is_err());
+    }
 
     #[test]
     fn names() {

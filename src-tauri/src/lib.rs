@@ -160,6 +160,7 @@ pub fn run() {
             curseforge::curseforge_versions,
             curseforge::curseforge_project,
             skins::skin_from_player,
+            skins::skin_export_png,
             curseforge::curseforge_mod_install,
             curseforge::curseforge_modpack_install,
             packs::packs_list,

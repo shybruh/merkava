@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Box,
   Brush,
+  Check,
   ChevronDown,
   Copy,
   Download,
@@ -152,6 +153,20 @@ interface SkinEditorProps {
   onClose: () => void;
 }
 
+/** A field you type text into (has its own undo) */
+function isTextField(el: EventTarget | null) {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  return el instanceof HTMLInputElement && ["text", "search", "number", "email", "url", "tel", "password"].includes(el.type);
+}
+
+/** Export PNG, with a message either way */
+export function exportSkin(doc: SkinDoc) {
+  downloadPng(doc)
+    .then((path) => path && toast.success("Skin saved", { description: path }))
+    .catch((e) => toast.error("Couldn't save the skin", { description: String(e) }));
+}
+
 export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   // Layers are edited in place while painting; `version` tells the views to redraw
   const [layers, setLayers] = useState<Layer[]>(() => cloneLayers(doc.layers));
@@ -179,6 +194,8 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   const redo = useRef<{ layers: Layer[]; model: SkinModel }[]>([]);
   const [, setHistoryTick] = useState(0);
   const stroke = useRef<Set<number>>(new Set());
+  /** An opacity drag is under way (its undo step is already taken) */
+  const opacityDrag = useRef(false);
   const shiftDown = useRef(false);
   const altDown = useRef(false);
   // An Alt+click stroke picks colours instead of painting
@@ -198,9 +215,19 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   // Hand changes to the parent (it saves them, debounced)
   const latest = useRef({ doc, onChange });
   latest.current = { doc, onChange };
+  // Changes waiting for that save, for the "Saved" label
+  const [unsaved, setUnsaved] = useState(false);
+  const firstRun = useRef(true);
   useEffect(() => {
+    // (opening the editor isn't a change)
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    setUnsaved(true);
     const t = setTimeout(() => {
       latest.current.onChange({ ...latest.current.doc, name, model, layers: cloneLayers(layers), updated: new Date().toISOString() });
+      setUnsaved(false);
     }, 400);
     return () => clearTimeout(t);
   }, [layers, version, name, model]);
@@ -221,6 +248,8 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
       setModel(prev.model);
       if (!prev.layers.some((l) => l.id === active)) setActive(prev.layers[prev.layers.length - 1]?.id ?? "");
       setHistoryTick((n) => n + 1);
+      // The views redraw on `version` (the flattened skin is one reused canvas)
+      setVersion((v) => v + 1);
     },
     [layers, model, active],
   );
@@ -231,6 +260,7 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   function editLayers(next: Layer[]) {
     snapshot();
     setLayers(next);
+    setVersion((v) => v + 1);
   }
 
   function pickColor(hex: string) {
@@ -280,6 +310,9 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   }
 
   function paint(x: number, y: number, phase: PaintPhase) {
+    // Painting takes the keyboard back from a text field (the name or a colour code), so
+    // Ctrl+Z undoes the stroke instead of typing
+    if (phase === "start" && isTextField(document.activeElement)) (document.activeElement as HTMLElement).blur();
     // Alt held: an eyedropper for this stroke, whatever the tool
     if (phase === "start" && altDown.current && tool !== "picker") sampling.current = true;
     if (sampling.current) {
@@ -350,8 +383,8 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
       // Alt alone would focus the window menu in some webviews
       if (e.key === "Alt") e.preventDefault();
       if (e.type !== "keydown") return;
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-      if (typing) return;
+      // Text fields keep their own Ctrl+Z; colour pickers, sliders and buttons don't
+      if (isTextField(e.target)) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === "z") {
         e.preventDefault();
@@ -435,7 +468,10 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
   function patchLayer(id: string, patch: Partial<Layer>, record = true) {
     const next = layers.map((l) => (l.id === id ? { ...l, ...patch } : l));
     if (record) editLayers(next);
-    else setLayers(next);
+    else {
+      setLayers(next);
+      setVersion((v) => v + 1);
+    }
   }
   function clearLayer() {
     if (!activeLayer) return;
@@ -629,6 +665,20 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
           <IconButton label="Undo (Ctrl+Z)" icon={Undo2} disabled={!undo.current.length} onClick={doUndo} />
           <IconButton label="Redo (Ctrl+Y)" icon={Redo2} disabled={!redo.current.length} onClick={doRedo} />
         </div>
+        <span
+          className="ml-1 flex items-center gap-1 text-xs text-muted-foreground"
+          role="status"
+          title="Every change is saved to your skins as you go"
+        >
+          {unsaved ? (
+            "Saving…"
+          ) : (
+            <>
+              <Check className="size-3.5" />
+              Saved
+            </>
+          )}
+        </span>
         <div className="ml-auto flex items-center gap-2">
           <div role="group" aria-label="Panes" className="inline-flex h-8 rounded-lg bg-muted p-[3px]">
             {PANES.map(({ id, label, icon: Icon }) => {
@@ -663,7 +713,7 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
           >
             <PanelRight className="size-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={() => downloadPng(currentDoc)}>
+          <Button variant="outline" size="sm" onClick={() => exportSkin(currentDoc)}>
             <Download className="size-4" />
             Export PNG
           </Button>
@@ -896,10 +946,13 @@ export function SkinEditor({ doc, onChange, onClose }: SkinEditorProps) {
                           max={100}
                           step={1}
                           value={Math.round(activeLayer.opacity * 100)}
-                          onValueChange={(v) =>
-                            patchLayer(activeLayer.id, { opacity: (Array.isArray(v) ? v[0]! : (v as number)) / 100 }, false)
-                          }
-                          onValueCommitted={() => snapshot()}
+                          onValueChange={(v) => {
+                            // One undo step per drag, taken before it changes anything
+                            if (!opacityDrag.current) snapshot();
+                            opacityDrag.current = true;
+                            patchLayer(activeLayer.id, { opacity: (Array.isArray(v) ? v[0]! : (v as number)) / 100 }, false);
+                          }}
+                          onValueCommitted={() => (opacityDrag.current = false)}
                           className="flex-1"
                         />
                         <span className="w-8 text-right tabular-nums">{Math.round(activeLayer.opacity * 100)}%</span>
