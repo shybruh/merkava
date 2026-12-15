@@ -29,6 +29,7 @@ import {
 import type { SkinModel } from "@/lib/skins/geometry";
 import { getWardrobe, setCape, uploadSkin, type Wardrobe } from "@/lib/microsoft";
 import { SKINS_CHANGED } from "@/lib/skins/account-import";
+import { getOfflineSkin, setOfflineSkin } from "@/lib/skins/offline";
 import { setAccountSkin } from "@/lib/account-face";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/types";
@@ -267,7 +268,7 @@ export function SkinsPage({ account }: { account: Account | null }) {
                   </>
                 ) : (
                   <>
-                    <WearIt account={account} />
+                    <WearIt account={account} doc={current} />
                     <section className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
                       <div className="text-sm font-medium">Capes</div>
                       <p className="text-xs text-muted-foreground">Sign in with a Microsoft account to switch between the capes it owns.</p>
@@ -336,9 +337,11 @@ function SkinCard({ doc, selected, onSelect, onEdit }: { doc: SkinDoc; selected:
 }
 
 /** How to get the skin into the game with the account that's signed in */
-function WearIt({ account }: { account: Account | null }) {
+function WearIt({ account, doc }: { account: Account | null; doc: SkinDoc }) {
   let body: React.ReactNode;
-  if (account?.type === "elyby") {
+  if (account?.type === "offline") {
+    body = <WearOffline account={account} doc={doc} />;
+  } else if (account?.type === "elyby") {
     body = (
       <>
         <p className="text-xs text-muted-foreground">
@@ -350,17 +353,65 @@ function WearIt({ account }: { account: Account | null }) {
       </>
     );
   } else {
-    body = (
-      <p className="text-xs text-muted-foreground">
-        Offline accounts can't show a skin to other players. Sign in with a Microsoft or Ely.by account to wear this one in game.
-      </p>
-    );
+    body = <p className="text-xs text-muted-foreground">Add an account to wear this skin in game.</p>;
   }
   return (
     <section className="space-y-2 rounded-lg border bg-muted/30 p-3">
       <div className="text-sm font-medium">Wear it in game</div>
       {body}
     </section>
+  );
+}
+
+/** Offline accounts: Merkava shows the skin in the player's own game */
+function WearOffline({ account, doc }: { account: Account; doc: SkinDoc }) {
+  const [wearing, setWearing] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    getOfflineSkin(account.uuid)
+      .then((s) => !stale && setWearing(!!s))
+      .catch(() => !stale && setWearing(false));
+    return () => {
+      stale = true;
+    };
+  }, [account.uuid]);
+
+  async function wear(on: boolean) {
+    setBusy(true);
+    try {
+      const png = on ? toPng(doc.layers) : null;
+      await setOfflineSkin(account.uuid, account.username, png, doc.model === "slim");
+      setWearing(on);
+      if (png) void setAccountSkin(account.uuid, png);
+      toast.success(on ? `${account.username} wears ${doc.name}` : `${account.username} is back to the default skin`, {
+        description: "Start the game again to see it.",
+      });
+    } catch (e) {
+      toast.error("Couldn't change the skin", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">
+        Shows for you in single player and on servers you join. Other players still see Steve or Alex: for that, use a Microsoft or Ely.by
+        account.
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="xs" onClick={() => wear(true)} disabled={busy || wearing === null}>
+          {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Shirt className="size-3.5" />}
+          Wear on {account.username}
+        </Button>
+        {wearing && (
+          <Button size="xs" variant="outline" onClick={() => wear(false)} disabled={busy}>
+            Stop wearing
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
 

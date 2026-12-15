@@ -359,6 +359,9 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     };
     let elyby_client = account.as_ref().is_some_and(|a| a.kind == "elyby") && meta.kind == Kind::Client;
     let elyby_server = meta.kind == Kind::Server && meta.server.as_ref().is_some_and(|s| s.ely_by);
+    // An offline account wearing a skin: the game gets it from Merkava's own skin server
+    let offline_skin = meta.kind == Kind::Client
+        && account.as_ref().is_some_and(|a| a.kind != "elyby" && a.kind != "microsoft" && crate::offline_skins::wears_skin(app, &a.uuid));
     let player = match (meta.kind, account) {
         (Kind::Client, None) => return Err("Add an account to play".into()),
         (Kind::Client, Some(a)) if a.kind == "elyby" => {
@@ -558,6 +561,12 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         emit_progress(app, id, "Getting authlib-injector for Ely.by…", None);
         let jar = crate::elyby::authlib_injector(app, client).await?;
         args.insert(0, crate::elyby::javaagent(&jar));
+    } else if offline_skin {
+        emit_progress(app, id, "Getting your skin ready…", None);
+        let address = crate::offline_skins::start(app).await?;
+        let jar = crate::elyby::authlib_injector(app, client).await?;
+        // (authlib-injector would otherwise name the skin server on the title screen)
+        args.splice(0..0, ["-Dauthlibinjector.noShowServerName".to_string(), crate::offline_skins::javaagent(&jar, &address)]);
     }
 
     // 4. Start

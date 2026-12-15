@@ -293,6 +293,8 @@ pub fn account_remove(app: AppHandle, uuid: String) -> Result<Accounts, String> 
         crate::elyby::invalidate(token, client_token);
     }
     save(&app, &state)?;
+    // An offline account's skin goes with it (a no-op for other accounts)
+    let _ = crate::offline_skins::offline_skin_set(app, uuid, String::new(), None, false);
     Ok(state.public())
 }
 

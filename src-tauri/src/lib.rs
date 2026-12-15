@@ -11,6 +11,7 @@ mod drop;
 mod elyby;
 mod microsoft;
 mod my_settings;
+mod offline_skins;
 mod forge;
 mod imports;
 mod instances;
@@ -162,6 +163,8 @@ pub fn run() {
             skins::skin_from_player,
             skins::skin_export_png,
             skins::minecraft_name_taken,
+            offline_skins::offline_skin_get,
+            offline_skins::offline_skin_set,
             curseforge::curseforge_mod_install,
             curseforge::curseforge_modpack_install,
             packs::packs_list,

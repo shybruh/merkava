@@ -133,7 +133,7 @@ Sign in in your browser with your **Microsoft** account or an **[Ely.by](https:/
 ### Accounts
 - **Microsoft** sign-in in your own browser (saved passwords and Windows Hello work; Merkava never sees your password), with a code as a fallback. Upload skins and switch capes from the Skins page, and the skin you wear is added to your library after you sign in
 - **Ely.by** sign-in on Ely.by's own page in your browser (two-factor codes work there), with Ely.by skins in game through [authlib-injector](https://github.com/yushijinhun/authlib-injector)
-- Offline accounts for single player and LAN
+- Offline accounts for single player and LAN, with a skin from your library shown in your own game (other players still see Steve or Alex)
 
 ### Skins
 - A **skin editor** in panes you open, close, resize and maximise: a 3D view, the flat texture and a reference board
@@ -178,7 +178,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
 | Ely.by (`account.ely.by`, `authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and renewing the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
-| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by |
+| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by, or to Merkava's own skin server for an offline account wearing a skin |
 | Mojang (`api.mojang.com`, `sessionserver.mojang.com`) | Only when you import a player's skin by name on the Skins page, and when you type a name for a new offline account (to warn you if a Minecraft account already has it) |
 | e4mc | Only while you host a world: the e4mc mod in your game connects to e4mc's relays, and your friends' connections go through them |
 | playit.gg (`api.playit.gg`, and the agent from `github.com/playit-cloud`) | Only if you share a server: connecting your playit account, setting up the server's tunnel, and running playit's agent while the server runs. Players connect through playit's network |
@@ -259,6 +259,7 @@ src-tauri/src/              Rust backend
   elyby.rs                  Ely.by sign-in and authlib-injector
   microsoft.rs              Microsoft sign-in, skins and capes
   skins.rs                  importing skins by player name
+  offline_skins.rs          skins for offline accounts, served to your own game from 127.0.0.1
   cache.rs                  the saved search results and pictures
   data_root.rs              where the data lives (default, portable, chosen folder, --data-dir)
   app_update.rs             Merkava self-update (installer and portable)

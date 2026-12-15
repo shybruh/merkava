@@ -20,6 +20,7 @@ Template for the next release (copy it above the newest one):
 ### Added
 - Adding an offline account warns when a Minecraft account already has that name: skin mods that look players up by name (CustomSkinLoader, SkinsRestorer, Fabric Tailor and others) would show you with that player's skin.
 - The Add offline account dialog suggests a free Ely.by account for a skin of your own, with a button that switches to Ely.by sign-in.
+- **Skins for offline accounts.** On the Skins page, **Wear on** puts a skin from your library on an offline account. It shows in your own game, in single player and on servers you join. Other players still see Steve or Alex. Merkava serves the skin from your own PC (127.0.0.1, only while Merkava is open) through authlib-injector.
 
 ## [0.7.6] - 2026-12-14
 
