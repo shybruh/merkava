@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
+import { Tour } from "@/components/Tour";
+import { startTour, tourSeen } from "@/lib/tour";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -182,6 +184,11 @@ export default function App() {
       off.then((fn) => fn());
     };
   }, []);
+
+  // First start: the walkthrough, once the Instances list is there to point at
+  useEffect(() => {
+    if (store.loaded && !tourSeen()) startTour("basics");
+  }, [store.loaded]);
 
   const opened = instances.find((i) => i.id === openId) ?? null;
   const busy = launch.instanceId !== null;
@@ -655,6 +662,7 @@ export default function App() {
         onPlayAnyway={() => modWarning && launchInstance(modWarning.instance, modWarning.world, true)}
       />
       <UpdatePrompt />
+      <Tour onNavigate={navigate} />
       {reviewing && <ReviewServerModsDialog instance={reviewing} open onOpenChange={(o) => !o && setReviewServer(null)} />}
       <BlockedFilesDialog
         key={blocked?.instanceId}

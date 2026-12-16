@@ -172,7 +172,7 @@ export function InstancesPage({
           <div className="min-w-0">
             <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">Instances</h1>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2" data-tour="create">
             <ImportInstancesDialog
               existing={all}
               mcVersions={mcVersions}
@@ -184,7 +184,7 @@ export function InstancesPage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+          <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)} data-tour="kinds">
             <TabsList>
               <TabsTrigger value="all">All</TabsTrigger>
               <TabsTrigger value="client">Games</TabsTrigger>
@@ -233,31 +233,33 @@ export function InstancesPage({
         )}
       </div>
 
-      {!loaded ? (
-        <Section title="Instances">
-          <Grid>
-            {Array.from({ length: 6 }, (_, i) => (
-              <InstanceCardSkeleton key={i} index={i} />
-            ))}
-          </Grid>
-        </Section>
-      ) : instances.length === 0 ? (
-        <Empty>
-          {q
-            ? `No instances match “${query}”.`
-            : kind === "server"
-              ? "No servers yet."
-              : "No instances yet. Create one, or import from another launcher."}
-        </Empty>
-      ) : (
-        sections
-          .filter((s) => s.items.length > 0)
-          .map((s) => (
-            <Section key={s.title} title={`${s.title} (${s.items.length})`}>
-              <Grid>{s.items.map(card)}</Grid>
-            </Section>
-          ))
-      )}
+      <div data-tour="instance-list" className="space-y-8">
+        {!loaded ? (
+          <Section title="Instances">
+            <Grid>
+              {Array.from({ length: 6 }, (_, i) => (
+                <InstanceCardSkeleton key={i} index={i} />
+              ))}
+            </Grid>
+          </Section>
+        ) : instances.length === 0 ? (
+          <Empty>
+            {q
+              ? `No instances match “${query}”.`
+              : kind === "server"
+                ? "No servers yet."
+                : "No instances yet. Create one, or import from another launcher."}
+          </Empty>
+        ) : (
+          sections
+            .filter((s) => s.items.length > 0)
+            .map((s) => (
+              <Section key={s.title} title={`${s.title} (${s.items.length})`}>
+                <Grid>{s.items.map(card)}</Grid>
+              </Section>
+            ))
+        )}
+      </div>
 
       <Dialog open={!!naming} onOpenChange={(o) => !o && setNaming(null)}>
         <DialogContent className="sm:max-w-sm">

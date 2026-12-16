@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { Compass, Server } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { startTour } from "@/lib/tour";
 import { JvmArgsField, MemoryFields } from "@/components/java/JavaFields";
 import { AboutSettings } from "@/components/settings/AboutSettings";
 import { AppearanceSettings } from "@/components/settings/AppearanceSettings";
@@ -21,7 +24,17 @@ export function SettingsPage() {
 
   return (
     <div className="max-w-3xl space-y-4">
-      <h1 className="font-heading text-2xl font-semibold tracking-tight">Settings</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto font-heading text-2xl font-semibold tracking-tight">Settings</h1>
+        <Button variant="outline" size="sm" onClick={() => startTour("basics")}>
+          <Compass className="size-3.5" />
+          Take the tour
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => startTour("servers")}>
+          <Server className="size-3.5" />
+          How servers work
+        </Button>
+      </div>
 
       <Tabs value={section} onValueChange={(v) => setSection(v as Section)}>
         <TabsList>

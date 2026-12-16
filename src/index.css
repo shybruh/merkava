@@ -254,6 +254,34 @@
   }
 }
 
+/* The walkthrough: a glow that pulses out from what a step points at, and the logo floating */
+@keyframes tour-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 65%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 14px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+}
+@keyframes tour-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-4deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-pulse {
+    animation: tour-pulse 1.8s ease-out infinite;
+  }
+  .tour-float {
+    animation: tour-float 3s ease-in-out infinite;
+  }
+}
+
 /* Slow drifting colour blobs behind the UI (glass theme) */
 @keyframes drift {
   0%,

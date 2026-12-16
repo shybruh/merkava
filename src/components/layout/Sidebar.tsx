@@ -34,6 +34,7 @@ export function Sidebar({ page, onNavigate, account, hidden = [] }: SidebarProps
             <button
               key={target}
               type="button"
+              data-tour={`nav-${target}`}
               onClick={() => onNavigate(target)}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all",
@@ -48,7 +49,7 @@ export function Sidebar({ page, onNavigate, account, hidden = [] }: SidebarProps
           ))}
       </nav>
 
-      <div className="p-2">
+      <div className="p-2" data-tour="account">
         <AccountMenu {...account} />
       </div>
     </aside>
