@@ -17,11 +17,12 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-20
+
 ### Added
 - **What's new after an update.** The first time a new version of Merkava opens, it shows what changed in that version, once. It's in Settings → About (**What's new**) after that. A fresh install shows the walkthrough instead.
 
 ### Fixed
-
 - An offline account with the same name as a real Minecraft account no longer wears that player's skin. Skin mods in modpacks (CustomSkinLoader, for one) look players up by name on Mojang, TLauncher and other skin sites. Every offline account now plays through Merkava's own skin server, which gives the game the skin you wear in Merkava, or else the default skin Minecraft itself would give you (Steve, Alex and the rest), so those mods never go looking elsewhere. If the skin server can't start (say there's no internet the first time authlib-injector is needed), the game starts as before.
 
 ## [0.7.7] - 2026-12-18
