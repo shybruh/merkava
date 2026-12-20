@@ -359,9 +359,9 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     };
     let elyby_client = account.as_ref().is_some_and(|a| a.kind == "elyby") && meta.kind == Kind::Client;
     let elyby_server = meta.kind == Kind::Server && meta.server.as_ref().is_some_and(|s| s.ely_by);
-    // An offline account wearing a skin: the game gets it from Merkava's own skin server
-    let offline_skin = meta.kind == Kind::Client
-        && account.as_ref().is_some_and(|a| a.kind != "elyby" && a.kind != "microsoft" && crate::offline_skins::wears_skin(app, &a.uuid));
+    // An offline account: the game asks Merkava's own skin server for skins, never Mojang. Mojang
+    // would hand out the skin of whoever owns the same name there (skin mods ask it by name).
+    let offline_client = meta.kind == Kind::Client && account.as_ref().is_some_and(|a| a.kind != "elyby" && a.kind != "microsoft");
     let player = match (meta.kind, account) {
         (Kind::Client, None) => return Err("Add an account to play".into()),
         (Kind::Client, Some(a)) if a.kind == "elyby" => {
@@ -378,6 +378,7 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         (Kind::Client, Some(a)) => Some(Player { name: a.username, uuid: a.uuid.replace('-', ""), access_token: "0".into(), user_type: "msa".into(), xuid: "0".into() }),
         (Kind::Server, _) => None,
     };
+    let offline_player = player.as_ref().filter(|_| offline_client).map(|p| (p.name.clone(), p.uuid.clone()));
     if meta.kind == Kind::Server && !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {
         return Err("Accept the Minecraft EULA in the Server tab first".into());
     }
@@ -561,12 +562,29 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         emit_progress(app, id, "Getting authlib-injector for Ely.by…", None);
         let jar = crate::elyby::authlib_injector(app, client).await?;
         args.insert(0, crate::elyby::javaagent(&jar));
-    } else if offline_skin {
-        emit_progress(app, id, "Getting your skin ready…", None);
-        let address = crate::offline_skins::start(app).await?;
-        let jar = crate::elyby::authlib_injector(app, client).await?;
-        // (authlib-injector would otherwise name the skin server on the title screen)
-        args.splice(0..0, ["-Dauthlibinjector.noShowServerName".to_string(), crate::offline_skins::javaagent(&jar, &address)]);
+    } else if let Some((name, uuid)) = offline_player {
+        emit_progress(app, id, "Getting skins ready…", None);
+        let agent = async {
+            let address = crate::offline_skins::start(app).await?;
+            // Wearing nothing in Merkava: the server hands out Minecraft's own default for this
+            // player, so skin mods never go looking for the name elsewhere
+            let jar = layout.client_jar(&mc_version);
+            let uuid2 = uuid.clone();
+            match tauri::async_runtime::spawn_blocking(move || crate::offline_skins::default_skin(&jar, &uuid2)).await.map_err(|e| e.to_string())? {
+                Ok((png, slim)) => crate::offline_skins::play_as(&uuid, &name, png, slim),
+                Err(e) => eprintln!("[launch] no default skin for {name}: {e}"),
+            }
+            let jar = crate::elyby::authlib_injector(app, client).await?;
+            Ok::<_, String>(crate::offline_skins::javaagent(&jar, &address))
+        };
+        match agent.await {
+            // (authlib-injector would otherwise name the skin server on the title screen)
+            Ok(agent) => {
+                args.splice(0..0, ["-Dauthlibinjector.noShowServerName".to_string(), agent]);
+            }
+            // Not worth stopping the game for (no internet the first time, say): it starts as before
+            Err(e) => eprintln!("[launch] playing without the skin server: {e}"),
+        }
     }
 
     // 4. Start

@@ -1,10 +1,13 @@
 //! Skins for offline accounts, in the player's own game.
 //!
-//! Offline accounts have no skin server, so Minecraft shows Steve or Alex. When an offline account
-//! wears a skin, Merkava runs a tiny skin server on this PC (127.0.0.1 only) for as long as Merkava
-//! is open, and starts the game with authlib-injector pointed at it. The game asks it for the
-//! player's profile, gets the skin, and shows it in single player and on servers. Only this player
+//! Offline accounts have no skin server, so Minecraft shows Steve or Alex. Merkava runs a tiny skin
+//! server on this PC (127.0.0.1 only) for as long as Merkava is open, and starts every offline
+//! account's game with authlib-injector pointed at it. The game asks it for the player's profile,
+//! gets the skin the account wears, and shows it in single player and on servers. Only this player
 //! sees it: other players' games don't ask this PC.
+//!
+//! It also answers the name lookups skin mods make, which would otherwise go to Mojang: an offline
+//! account named like a real Minecraft account then never wears that player's skin.
 //!
 //! Minecraft only accepts a profile's textures when they're signed, so the server signs them with
 //! its own key (made once, kept in `offline-skins/key.der`), whose public half it gives
@@ -120,9 +123,47 @@ pub fn offline_skin_set(app: AppHandle, uuid: String, name: String, png: Option<
     Ok(())
 }
 
-/// Whether this offline account wears a skin (then the game is started with the skin server)
-pub fn wears_skin(app: &AppHandle, uuid: &str) -> bool {
-    dir(app).is_ok_and(|d| read_skin(&d, &plain(uuid)).is_some())
+// ---------- the default skin ----------
+
+/// Java's `UUID.hashCode()` for an account id (32 hex digits)
+fn java_uuid_hash(id: &str) -> Option<i32> {
+    let v = u128::from_str_radix(id, 16).ok()?;
+    let hilo = ((v >> 64) as u64 ^ v as u64) as i64;
+    Some(((hilo >> 32) as i32) ^ (hilo as i32))
+}
+
+/// Which of the client jar's files is the default skin Minecraft itself gives this account, and
+/// whether it's slim. Since 1.19.3: nine skins (slim, then wide, each in name order), picked by
+/// `floorMod(uuid.hashCode(), 18)`. Before: Steve, or Alex (1.8 on) when the hash is odd.
+fn default_skin_file(files: &[String], id: &str) -> Option<(String, bool)> {
+    let hash = java_uuid_hash(id)?;
+    let in_dir = |dir: &str| {
+        let mut v: Vec<&String> = files.iter().filter(|f| f.strip_prefix(dir).is_some_and(|n| n.ends_with(".png") && !n.contains('/'))).collect();
+        v.sort();
+        v
+    };
+    let (slim, wide) = (in_dir("assets/minecraft/textures/entity/player/slim/"), in_dir("assets/minecraft/textures/entity/player/wide/"));
+    if !slim.is_empty() && slim.len() == wide.len() {
+        let all: Vec<(&String, bool)> = slim.into_iter().map(|f| (f, true)).chain(wide.into_iter().map(|f| (f, false))).collect();
+        let (file, slim) = all[hash.rem_euclid(all.len() as i32) as usize];
+        return Some((file.clone(), slim));
+    }
+    let has = |f: &str| files.iter().any(|x| x == f);
+    let (alex, steve) = ("assets/minecraft/textures/entity/alex.png", "assets/minecraft/textures/entity/steve.png");
+    if hash & 1 == 1 && has(alex) {
+        return Some((alex.into(), true));
+    }
+    has(steve).then(|| (steve.into(), false))
+}
+
+/// The default skin Minecraft gives this account, from the game's own client jar: (PNG, slim)
+pub fn default_skin(client_jar: &std::path::Path, uuid: &str) -> Result<(Vec<u8>, bool), String> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(client_jar).map_err(err)?).map_err(err)?;
+    let files: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
+    let (file, slim) = default_skin_file(&files, &plain(uuid)).ok_or("This Minecraft has no default skins")?;
+    let mut png = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name(&file).map_err(err)?, &mut png).map_err(err)?;
+    Ok((png, slim))
 }
 
 // ---------- the server ----------
@@ -132,6 +173,33 @@ struct Server {
     key: PrivateKey,
     public_pem: String,
     dir: PathBuf,
+    /// Offline accounts that have played this run, with the skin they get when they wear none
+    /// in Merkava: Minecraft's own default for them. Without one, skin mods that look players up
+    /// by name on Mojang, TLauncher and others (CustomSkinLoader) would find a stranger's skin.
+    players: std::sync::Mutex<HashMap<String, Skin>>,
+}
+
+impl Server {
+    /// The skin this account gets: the one it wears in Merkava, else its default
+    fn skin(&self, id: &str) -> Option<Skin> {
+        read_skin(&self.dir, id).or_else(|| self.players.lock().unwrap().get(id).cloned())
+    }
+
+    /// Every account the server knows, by id
+    fn skins(&self) -> HashMap<String, Skin> {
+        let mut all = self.players.lock().unwrap().clone();
+        all.extend(all_skins(&self.dir));
+        all
+    }
+}
+
+/// An offline account is about to play: it gets `png` (its default skin) when it wears none
+pub fn play_as(uuid: &str, name: &str, png: Vec<u8>, slim: bool) {
+    let id = plain(uuid);
+    if let (Some(server), true) = (SERVER.get(), valid_id(&id)) {
+        let hash = Sha256::digest(&png).iter().map(|b| format!("{b:02x}")).collect();
+        server.players.lock().unwrap().insert(id, Skin { name: name.to_string(), slim, png, hash });
+    }
 }
 
 static SERVER: OnceLock<std::sync::Arc<Server>> = OnceLock::new();
@@ -161,7 +229,7 @@ pub async fn start(app: &AppHandle) -> Result<String, String> {
     let public_pem = key.to_public_key().to_public_key_pem(LineEnding::LF).map_err(err)?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| format!("Couldn't start the skin server: {e}"))?;
     let port = listener.local_addr().map_err(err)?.port();
-    let server = std::sync::Arc::new(Server { port, key, public_pem, dir });
+    let server = std::sync::Arc::new(Server { port, key, public_pem, dir, players: Default::default() });
     let _ = SERVER.set(server.clone());
     tauri::async_runtime::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
@@ -281,22 +349,32 @@ fn route(server: &Server, req: &Request) -> Response {
         ("GET", "/") => Response::json(metadata(server)),
         ("GET", p) if p.starts_with("/sessionserver/session/minecraft/profile/") => {
             let id = plain(&p["/sessionserver/session/minecraft/profile/".len()..]);
-            match valid_id(&id).then(|| read_skin(&server.dir, &id)).flatten() {
+            match valid_id(&id).then(|| server.skin(&id)).flatten() {
                 Some(skin) => Response::json(profile(server, &id, &skin)),
                 None => Response::empty(),
             }
         }
         ("GET", p) if p.starts_with("/textures/") => {
             let hash = &p["/textures/".len()..];
-            match all_skins(&server.dir).into_values().find(|s| s.hash == hash) {
+            match server.skins().into_values().find(|s| s.hash == hash) {
                 Some(s) => Response { status: "200 OK", content_type: "image/png", body: s.png },
                 None => Response::not_found(),
             }
         }
-        // Name to id lookups: only the accounts wearing a skin here
+        // One name at a time, as skin mods ask Mojang (authlib-injector sends api.mojang.com and
+        // api.minecraftservices.com here). Only the accounts this server knows are found, so a name
+        // that someone owns on Mojang never brings back their skin.
+        ("GET", p) if p.starts_with("/api/users/profiles/minecraft/") || p.starts_with("/minecraftservices/minecraft/profile/lookup/name/") => {
+            let name = p.rsplit('/').next().unwrap_or("");
+            match server.skins().into_iter().find(|(_, s)| s.name.eq_ignore_ascii_case(name)) {
+                Some((id, s)) => Response::json(json!({ "id": id, "name": s.name })),
+                None => Response::not_found(),
+            }
+        }
+        // Many names at once: only the accounts this server knows
         ("POST", "/api/profiles/minecraft") => {
             let names: Vec<String> = serde_json::from_slice(&req.body).unwrap_or_default();
-            let skins = all_skins(&server.dir);
+            let skins = server.skins();
             let found: Vec<Value> = skins
                 .iter()
                 .filter(|(_, s)| names.iter().any(|n| n.eq_ignore_ascii_case(&s.name)))
@@ -349,21 +427,27 @@ mod tests {
         p
     }
 
-    /// authlib-injector against a real copy of the server (no game: Java stops after the agent
-    /// has loaded). `MERKAVA_JAVA=<java.exe> MERKAVA_ALI=<authlib-injector.jar>
-    /// cargo test --lib live_authlib_injector -- --ignored --nocapture`
+    /// authlib-injector against a real copy of the server, where Notch wears a skin. Java runs
+    /// `MERKAVA_MAIN` from the `MERKAVA_CP` folder (say a stand-in skin mod that looks names up on
+    /// Mojang), or stops after the agent has loaded. `MERKAVA_JAVA=<java.exe>
+    /// MERKAVA_ALI=<authlib-injector.jar> cargo test --lib live_authlib_injector -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn live_authlib_injector() {
         let (java, jar) = (std::env::var("MERKAVA_JAVA").unwrap(), std::env::var("MERKAVA_ALI").unwrap());
+        let cp = std::env::var("MERKAVA_CP").unwrap_or_else(|_| ".".into());
+        let main = std::env::var("MERKAVA_MAIN").unwrap_or_else(|_| "NoGameHere".into());
         let dir = std::env::temp_dir().join(format!("merkava-ali-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let notch = plain(&crate::accounts::offline_uuid("Notch"));
+        std::fs::write(dir.join(format!("{notch}.png")), png()).unwrap();
+        std::fs::write(dir.join(format!("{notch}.json")), serde_json::to_vec(&Worn { name: "Notch".into(), slim: false }).unwrap()).unwrap();
         tauri::async_runtime::block_on(async move {
             let key = load_key(&dir).unwrap();
             let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let public_pem = key.to_public_key().to_public_key_pem(LineEnding::LF).unwrap();
-            let server = std::sync::Arc::new(Server { port, key, public_pem, dir });
+            let server = std::sync::Arc::new(Server { port, key, public_pem, dir, players: Default::default() });
             tauri::async_runtime::spawn(async move {
                 while let Ok((stream, _)) = listener.accept().await {
                     let server = server.clone();
@@ -377,7 +461,7 @@ mod tests {
                 std::process::Command::new(java)
                     .arg("-Dauthlibinjector.debug=verbose")
                     .arg(agent)
-                    .args(["-cp", ".", "NoGameHere"])
+                    .args(["-cp", &cp, &main])
                     .output()
                     .unwrap()
             })
@@ -409,7 +493,7 @@ mod tests {
         // Kept, not made again
         assert_eq!(load_key(&dir).unwrap().to_pkcs8_der().unwrap().as_bytes(), key.to_pkcs8_der().unwrap().as_bytes());
         let public = key.to_public_key();
-        let server = Server { port: 4000, public_pem: public.to_public_key_pem(LineEnding::LF).unwrap(), key, dir: dir.clone() };
+        let server = Server { port: 4000, public_pem: public.to_public_key_pem(LineEnding::LF).unwrap(), key, dir: dir.clone(), players: Default::default() };
         let get = |path: &str| route(&server, &Request { method: "GET".into(), path: path.into(), body: vec![] });
 
         let meta: Value = serde_json::from_slice(&get("/").body).unwrap();
@@ -434,6 +518,62 @@ mod tests {
         let lookup = route(&server, &Request { method: "POST".into(), path: "/api/profiles/minecraft".into(), body: br#"["homra","Steve"]"#.to_vec() });
         let found: Value = serde_json::from_slice(&lookup.body).unwrap();
         assert_eq!(found.as_array().unwrap().len(), 1);
+        // The lookups skin mods make, one name at a time
+        for path in ["/api/users/profiles/minecraft/HOMRA", "/minecraftservices/minecraft/profile/lookup/name/homra"] {
+            let one: Value = serde_json::from_slice(&get(path).body).unwrap();
+            assert_eq!((one["id"].as_str(), one["name"].as_str()), (Some(id), Some("Homra")));
+        }
+        assert_eq!(get("/api/users/profiles/minecraft/Notch").status, "404 Not Found");
+        assert_eq!(get("/minecraftservices/minecraft/profile/lookup/name/Notch").status, "404 Not Found");
+
+        // An account that plays wearing nothing gets its default skin, and its name is found
+        let notch = "b50ad385829d3141a2167e7d7539ba7f";
+        let default = b"\x89PNGmakena".to_vec();
+        let hash: String = Sha256::digest(&default).iter().map(|b| format!("{b:02x}")).collect();
+        server.players.lock().unwrap().insert(notch.into(), Skin { name: "Notch".into(), slim: true, png: default.clone(), hash });
+        let p: Value = serde_json::from_slice(&get(&format!("/sessionserver/session/minecraft/profile/{notch}")).body).unwrap();
+        let textures: Value =
+            serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["properties"][0]["value"].as_str().unwrap()).unwrap()).unwrap();
+        let url = textures["textures"]["SKIN"]["url"].as_str().unwrap();
+        assert_eq!(get(&url["http://127.0.0.1:4000".len()..]).body, default);
+        let one: Value = serde_json::from_slice(&get("/api/users/profiles/minecraft/notch").body).unwrap();
+        assert_eq!(one["id"], notch);
+        // What it wears in Merkava still comes first
+        server.players.lock().unwrap().insert(id.into(), Skin { name: "Homra".into(), slim: false, png: default.clone(), hash: "x".into() });
+        let p: Value = serde_json::from_slice(&get(&format!("/sessionserver/session/minecraft/profile/{id}")).body).unwrap();
+        let textures: Value =
+            serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["properties"][0]["value"].as_str().unwrap()).unwrap()).unwrap();
+        assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The default skin Minecraft picks for an offline account (values from Java itself)
+    #[test]
+    fn default_skins_match_minecraft() {
+        let id = |name: &str| plain(&crate::accounts::offline_uuid(name));
+        assert_eq!(java_uuid_hash(&id("Shyy")), Some(1286811759));
+        assert_eq!(java_uuid_hash(&id("Notch")), Some(-524802362));
+        assert_eq!(java_uuid_hash(&id("jeb_")), Some(-1770600077));
+        assert_eq!(java_uuid_hash("nope"), None);
+
+        // 1.19.3 on: nine skins, slim then wide, whatever order the jar lists them in
+        let names = ["zuri", "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny"];
+        let mut files: Vec<String> = ["wide", "slim"]
+            .iter()
+            .flat_map(|kind| names.iter().map(move |n| format!("assets/minecraft/textures/entity/player/{kind}/{n}.png")))
+            .collect();
+        files.push("assets/minecraft/textures/entity/player/slim/".into());
+        let pick = |name: &str| default_skin_file(&files, &id(name)).unwrap();
+        assert_eq!(pick("Shyy"), ("assets/minecraft/textures/entity/player/slim/kai.png".into(), true)); // 3
+        assert_eq!(pick("Notch"), ("assets/minecraft/textures/entity/player/slim/makena.png".into(), true)); // 4
+        assert_eq!(pick("jeb_"), ("assets/minecraft/textures/entity/player/slim/ari.png".into(), true)); // 1
+        assert_eq!(pick("Steve"), ("assets/minecraft/textures/entity/player/wide/efe.png".into(), false)); // 11
+
+        // Before: Steve, or Alex for odd hashes once there is one
+        let old = vec!["assets/minecraft/textures/entity/steve.png".to_string(), "assets/minecraft/textures/entity/alex.png".to_string()];
+        assert_eq!(default_skin_file(&old, &id("Shyy")).unwrap(), ("assets/minecraft/textures/entity/alex.png".into(), true));
+        assert_eq!(default_skin_file(&old, &id("Notch")).unwrap(), ("assets/minecraft/textures/entity/steve.png".into(), false));
+        assert_eq!(default_skin_file(&old[..1], &id("Shyy")).unwrap(), ("assets/minecraft/textures/entity/steve.png".into(), false));
+        assert_eq!(default_skin_file(&[], &id("Shyy")), None);
     }
 }

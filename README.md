@@ -178,7 +178,7 @@ Merkava has **no accounts system, no analytics and no telemetry**. The only thin
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
 | Ely.by (`account.ely.by`, `authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and renewing the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
-| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by, or to Merkava's own skin server for an offline account wearing a skin |
+| authlib-injector (`authlib-injector.yushi.moe`) | Downloading the helper that connects the game to Ely.by, or to Merkava's own skin server for offline accounts |
 | Mojang (`api.mojang.com`, `sessionserver.mojang.com`) | Only when you import a player's skin by name on the Skins page, and when you type a name for a new offline account (to warn you if a Minecraft account already has it) |
 | e4mc | Only while you host a world: the e4mc mod in your game connects to e4mc's relays, and your friends' connections go through them |
 | playit.gg (`api.playit.gg`, and the agent from `github.com/playit-cloud`) | Only if you share a server: connecting your playit account, setting up the server's tunnel, and running playit's agent while the server runs. Players connect through playit's network |
