@@ -3,6 +3,8 @@ import { ExternalLink, RefreshCw } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauri } from "@tauri-apps/api/core";
 import { UpdateBody } from "@/components/UpdatePrompt";
+import { WhatsNewDialog } from "@/components/WhatsNewDialog";
+import { releaseNotes } from "@/lib/whats-new";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -17,6 +19,7 @@ export function AboutSettings() {
   const [version, setVersion] = useState("");
   const [kind, setKind] = useState<string>("");
   const [auto, setAuto] = useState(autoCheckEnabled);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   useEffect(() => {
     appVersion().then(setVersion);
@@ -27,11 +30,20 @@ export function AboutSettings() {
 
   return (
     <div className="space-y-4">
+      <WhatsNewDialog version={version} open={notesOpen} onOpenChange={setNotesOpen} />
       <Card>
         <CardHeader>
           <CardTitle>Merkava {version}</CardTitle>
           <CardDescription>
             {kind === "portable" ? "Portable copy" : kind === "installed" ? "Installed copy" : "Browser preview"} ·{" "}
+            {version && releaseNotes(version) && (
+              <>
+                <button type="button" className="underline-offset-2 hover:underline" onClick={() => setNotesOpen(true)}>
+                  What's new
+                </button>{" "}
+                ·{" "}
+              </>
+            )}
             <button type="button" className="underline-offset-2 hover:underline" onClick={() => open(`${REPO}/blob/main/CHANGELOG.md`)}>
               Changelog
             </button>{" "}

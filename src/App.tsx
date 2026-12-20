@@ -2,6 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { Tour } from "@/components/Tour";
 import { startTour, tourSeen } from "@/lib/tour";
+import { WhatsNewDialog } from "@/components/WhatsNewDialog";
+import { appVersion } from "@/lib/app-update";
+import { takeWhatsNew } from "@/lib/whats-new";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -186,8 +189,12 @@ export default function App() {
   }, []);
 
   // First start: the walkthrough, once the Instances list is there to point at
+  // After an update: that version's changes, the first time it opens (never on a fresh install)
+  const [whatsNew, setWhatsNew] = useState<string | null>(null);
   useEffect(() => {
-    if (store.loaded && !tourSeen()) startTour("basics");
+    if (!store.loaded) return;
+    appVersion().then((version) => takeWhatsNew(version) && setWhatsNew(version));
+    if (!tourSeen()) startTour("basics");
   }, [store.loaded]);
 
   const opened = instances.find((i) => i.id === openId) ?? null;
@@ -663,6 +670,7 @@ export default function App() {
       />
       <UpdatePrompt />
       <Tour onNavigate={navigate} />
+      {whatsNew && <WhatsNewDialog version={whatsNew} open onOpenChange={(open) => !open && setWhatsNew(null)} />}
       {reviewing && <ReviewServerModsDialog instance={reviewing} open onOpenChange={(o) => !o && setReviewServer(null)} />}
       <BlockedFilesDialog
         key={blocked?.instanceId}
