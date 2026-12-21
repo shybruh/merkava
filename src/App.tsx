@@ -589,7 +589,7 @@ export default function App() {
         // Has its own scroll area below a fixed header, so nothing scrolls under the search bar
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
           <Suspense fallback={null}>
-            <ModpacksPage instances={instances} onInstall={installModpack} />
+            <ModpacksPage instances={instances} mcVersions={mcVersions} onInstall={installModpack} />
           </Suspense>
         </main>
       ) : page === "skins" ? (

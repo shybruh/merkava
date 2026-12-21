@@ -17,6 +17,9 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+### Added
+- **Minecraft version and loader filters on the Modpacks page**, next to sort and category, with a **Clear** button. They work the same on Modrinth and CurseForge and stay set when you switch between them. The loader filter only lists packs built on that loader: Quilt shows Quilt packs, not the Fabric ones.
+
 ## [0.7.8] - 2026-12-20
 
 ### Added

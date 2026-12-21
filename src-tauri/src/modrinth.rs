@@ -363,7 +363,10 @@ pub async fn modrinth_search(
     // Resource packs and shaders don't depend on the mod loader
     let loader = loader.filter(|l| l != "vanilla" && matches!(project_type, "mod" | "modpack"));
     if let Some(loader) = loader {
-        facets.push(compatible_loaders(&loader)?.iter().map(|l| format!("categories:{l}")).collect());
+        // A modpack brings its own loader: "Quilt" means Quilt packs, not the Fabric ones a Quilt
+        // instance could also load
+        let loaders = if project_type == "modpack" { vec![compatible_loaders(&loader)?[0]] } else { compatible_loaders(&loader)? };
+        facets.push(loaders.iter().map(|l| format!("categories:{l}")).collect());
     }
     if let Some(mc) = mc_version {
         facets.push(vec![format!("versions:{mc}")]);

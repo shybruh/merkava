@@ -367,7 +367,10 @@ pub async fn curseforge_search(
         path += &format!("&searchFilter={}", mr::encode(query.trim()));
     }
     if let Some(loader) = loader.filter(|l| l != "vanilla") {
-        let types: Vec<u32> = mr::compatible_loaders(&loader)?.iter().filter_map(|l| loader_type(l)).collect();
+        // A modpack brings its own loader, so only packs on exactly that one
+        let loaders = mr::compatible_loaders(&loader)?;
+        let loaders = if class == CLASS_MODPACKS { &loaders[..1] } else { &loaders[..] };
+        let types: Vec<u32> = loaders.iter().filter_map(|l| loader_type(l)).collect();
         path += &format!("&modLoaderTypes={}", mr::encode(&serde_json::to_string(&types).map_err(err)?));
     }
     if let Some(mc) = mc_version {

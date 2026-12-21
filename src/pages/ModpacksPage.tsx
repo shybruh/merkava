@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, ExternalLink, Loader2, Search, Server } from "lucide-react";
+import { Download, ExternalLink, Loader2, Search, Server, X } from "lucide-react";
 import { LoadMore } from "@/components/LoadMore";
 import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { InstallModpackDialog, type ModpackInstallRequest } from "@/components/modpacks/InstallModpackDialog";
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
@@ -18,10 +19,12 @@ import { projectUrl, sourceName, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
 import { useProjectSearch } from "@/lib/use-project-search";
 import { cn } from "@/lib/utils";
-import type { Instance, Modpack, ModSource } from "@/types";
+import type { Instance, ModLoader, Modpack, ModSource } from "@/types";
 
 interface ModpacksPageProps {
   instances: Instance[];
+  /** Minecraft releases, newest first */
+  mcVersions: string[];
   onInstall: (request: ModpackInstallRequest) => void;
 }
 
@@ -30,16 +33,45 @@ function newestVersion(versions: string[]): string | undefined {
   return [...versions].reverse().find((v) => /^\d+(\.\d+)*$/.test(v)) ?? versions[versions.length - 1];
 }
 
-export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
+const ALL = "all";
+const LOADER_ITEMS = [
+  { value: ALL, label: "Any loader" },
+  ...(["fabric", "quilt", "forge", "neoforge"] as const).map((l) => ({ value: l, label: loaderLabel[l] })),
+];
+const versionItems = (versions: string[]) => [
+  { value: ALL, label: "Any version" },
+  ...versions.map((v) => ({ value: v, label: `Minecraft ${v}` })),
+];
+
+export function ModpacksPage({ instances, mcVersions, onInstall }: ModpacksPageProps) {
   const [source, setSource] = useState<ModSource>("modrinth");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("relevance");
   const [category, setCategory] = useState("");
+  // Both sites filter these the same way, so they stay when switching between them
+  const [mcVersion, setMcVersion] = useState("");
+  const [loader, setLoader] = useState<ModLoader | "">("");
   const debounced = useDebounced(query.trim());
   const [installing, setInstalling] = useState<Modpack | null>(null);
   const [viewing, setViewing] = useState<DetailsTarget | null>(null);
 
-  const search = useProjectSearch({ source, kind: "modpack", query: debounced, sort, category: category || undefined });
+  const search = useProjectSearch({
+    source,
+    kind: "modpack",
+    query: debounced,
+    sort,
+    category: category || undefined,
+    mcVersion: mcVersion || undefined,
+    loader: loader || undefined,
+  });
+  const filtered = !!(mcVersion || loader || category || sort !== "relevance");
+
+  function clearFilters() {
+    setMcVersion("");
+    setLoader("");
+    setCategory("");
+    setSort("relevance");
+  }
   const { results: packs, loading, loadingMore, error } = search;
 
   function changeSource(next: ModSource) {
@@ -63,8 +95,8 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
           </Tabs>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+        <div className="space-y-2">
+          <div className="relative">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="h-10 pl-9"
@@ -74,14 +106,54 @@ export function ModpacksPage({ instances, onInstall }: ModpacksPageProps) {
             />
             {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
           </div>
-          <SearchFilters
-            source={source}
-            kind="modpack"
-            sort={sort}
-            onSortChange={setSort}
-            category={category}
-            onCategoryChange={setCategory}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div>
+              <Select
+                items={versionItems(mcVersions)}
+                value={mcVersion || ALL}
+                onValueChange={(v) => setMcVersion(!v || v === ALL ? "" : v)}
+              >
+                <SelectTrigger className="w-36" aria-label="Minecraft version">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="max-h-80">
+                  {versionItems(mcVersions).map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Select items={LOADER_ITEMS} value={loader || ALL} onValueChange={(v) => setLoader(!v || v === ALL ? "" : (v as ModLoader))}>
+                <SelectTrigger className="w-30" aria-label="Mod loader">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LOADER_ITEMS.map((i) => (
+                    <SelectItem key={i.value} value={i.value}>
+                      {i.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <SearchFilters
+              source={source}
+              kind="modpack"
+              sort={sort}
+              onSortChange={setSort}
+              category={category}
+              onCategoryChange={setCategory}
+            />
+            {filtered && (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                <X className="size-3.5" />
+                Clear
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
