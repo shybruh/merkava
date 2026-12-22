@@ -8,6 +8,7 @@ import { InstanceCard } from "@/components/instances/InstanceCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { LaunchState } from "@/lib/launch";
@@ -166,8 +167,8 @@ export function InstancesPage({
   );
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-4">
+    <>
+      <div className="shrink-0 space-y-4 px-5 pt-4 pb-1">
         <div className="flex items-center gap-3">
           <div className="min-w-0">
             <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">Instances</h1>
@@ -183,17 +184,14 @@ export function InstancesPage({
             <CreateInstanceDialog mcVersions={mcVersions} existing={all} onCreate={onCreate} />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)} data-tour="kinds">
-            <TabsList>
-              <TabsTrigger value="all">All</TabsTrigger>
-              <TabsTrigger value="client">Games</TabsTrigger>
-              <TabsTrigger value="server">Servers</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="pl-9" placeholder="Search instances" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          <div className="shrink-0">
             <Select items={sortItems} value={sort} onValueChange={(v) => v && setSort(v as SortKey)}>
-              <SelectTrigger className="w-44" aria-label="Sort by">
+              <SelectTrigger className="w-40" aria-label="Sort by">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -204,11 +202,20 @@ export function InstancesPage({
                 ))}
               </SelectContent>
             </Select>
-            <div className="relative w-64">
-              <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input className="pl-8" placeholder="Search instances" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </div>
           </div>
+          <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)} className="shrink-0" data-tour="kinds">
+            <TabsList>
+              <TabsTrigger value="all" className="px-3">
+                All
+              </TabsTrigger>
+              <TabsTrigger value="client" className="px-3">
+                Games
+              </TabsTrigger>
+              <TabsTrigger value="server" className="px-3">
+                Servers
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
         {groups.length > 0 && (
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="Group">
@@ -233,33 +240,35 @@ export function InstancesPage({
         )}
       </div>
 
-      <div data-tour="instance-list" className="space-y-8">
-        {!loaded ? (
-          <Section title="Instances">
-            <Grid>
-              {Array.from({ length: 6 }, (_, i) => (
-                <InstanceCardSkeleton key={i} index={i} />
-              ))}
-            </Grid>
-          </Section>
-        ) : instances.length === 0 ? (
-          <Empty>
-            {q
-              ? `No instances match “${query}”.`
-              : kind === "server"
-                ? "No servers yet."
-                : "No instances yet. Create one, or import from another launcher."}
-          </Empty>
-        ) : (
-          sections
-            .filter((s) => s.items.length > 0)
-            .map((s) => (
-              <Section key={s.title} title={`${s.title} (${s.items.length})`}>
-                <Grid>{s.items.map(card)}</Grid>
-              </Section>
-            ))
-        )}
-      </div>
+      <ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:mask-[linear-gradient(to_bottom,transparent,black_14px)]">
+        <div data-tour="instance-list" className="space-y-8 px-5 pt-3.5 pb-4">
+          {!loaded ? (
+            <Section title="Instances">
+              <Grid>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <InstanceCardSkeleton key={i} index={i} />
+                ))}
+              </Grid>
+            </Section>
+          ) : instances.length === 0 ? (
+            <Empty>
+              {q
+                ? `No instances match “${query}”.`
+                : kind === "server"
+                  ? "No servers yet."
+                  : "No instances yet. Create one, or import from another launcher."}
+            </Empty>
+          ) : (
+            sections
+              .filter((s) => s.items.length > 0)
+              .map((s) => (
+                <Section key={s.title} title={`${s.title} (${s.items.length})`}>
+                  <Grid>{s.items.map(card)}</Grid>
+                </Section>
+              ))
+          )}
+        </div>
+      </ScrollArea>
 
       <Dialog open={!!naming} onOpenChange={(o) => !o && setNaming(null)}>
         <DialogContent className="sm:max-w-sm">
@@ -329,7 +338,7 @@ export function InstancesPage({
         onOpenChange={(o) => !o && setDeleting(null)}
         onDelete={(deleteFiles) => deleting && onDelete(deleting, deleteFiles)}
       />
-    </div>
+    </>
   );
 }
 

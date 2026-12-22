@@ -585,7 +585,32 @@ export default function App() {
         }}
       />
 
-      {page === "modpacks" ? (
+      {page === "instances" && !opened ? (
+        // Scrolls below its header, like Modpacks
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
+          <InstancesPage
+            instances={instances}
+            mcVersions={mcVersions}
+            canPlay={(i) => !busy && canLaunch(i)}
+            hasAccount={!!activeAccount}
+            launch={launch}
+            running={running}
+            onStop={(id) => {
+              const instance = instances.find((i) => i.id === id);
+              if (instance) stopInstance(instance);
+            }}
+            onOpen={openInstance}
+            onPlay={launchById}
+            onUpdate={(id, change) => store.save(id, change)}
+            onDelete={deleteInstance}
+            onImportPack={importModpackFile}
+            importFolder={importFolder}
+            onImportFolderHandled={() => setImportFolder(null)}
+            loaded={store.loaded}
+            onCreate={createInstance}
+          />
+        </main>
+      ) : page === "modpacks" ? (
         // Has its own scroll area below a fixed header, so nothing scrolls under the search bar
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]">
           <Suspense fallback={null}>
@@ -603,45 +628,22 @@ export default function App() {
         <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
           <main className="px-5 py-4">
             <Suspense fallback={null}>
-              {page === "instances" &&
-                (opened ? (
-                  <InstancePage
-                    key={opened.id}
-                    instance={opened}
-                    instances={instances}
-                    account={activeAccount}
-                    busy={busy}
-                    running={running.has(opened.id)}
-                    launch={launch.instanceId === opened.id ? launch : null}
-                    onStop={(force) => stopInstance(opened, force)}
-                    onBack={() => setOpenId(null)}
-                    onPlay={(world) => launchInstance(opened, world)}
-                    onChange={updateInstance}
-                    onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
-                  />
-                ) : (
-                  <InstancesPage
-                    instances={instances}
-                    mcVersions={mcVersions}
-                    canPlay={(i) => !busy && canLaunch(i)}
-                    hasAccount={!!activeAccount}
-                    launch={launch}
-                    running={running}
-                    onStop={(id) => {
-                      const instance = instances.find((i) => i.id === id);
-                      if (instance) stopInstance(instance);
-                    }}
-                    onOpen={openInstance}
-                    onPlay={launchById}
-                    onUpdate={(id, change) => store.save(id, change)}
-                    onDelete={deleteInstance}
-                    onImportPack={importModpackFile}
-                    importFolder={importFolder}
-                    onImportFolderHandled={() => setImportFolder(null)}
-                    loaded={store.loaded}
-                    onCreate={createInstance}
-                  />
-                ))}
+              {page === "instances" && opened && (
+                <InstancePage
+                  key={opened.id}
+                  instance={opened}
+                  instances={instances}
+                  account={activeAccount}
+                  busy={busy}
+                  running={running.has(opened.id)}
+                  launch={launch.instanceId === opened.id ? launch : null}
+                  onStop={(force) => stopInstance(opened, force)}
+                  onBack={() => setOpenId(null)}
+                  onPlay={(world) => launchInstance(opened, world)}
+                  onChange={updateInstance}
+                  onDelete={(deleteFiles) => deleteInstance(opened, deleteFiles)}
+                />
+              )}
               {page === "news" && newsEnabled && <NewsPage />}
               {page === "settings" && <SettingsPage />}
             </Suspense>

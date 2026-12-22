@@ -85,7 +85,8 @@ export function InstanceCard({
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && onOpen()}
-      className="group/instance cursor-pointer transition-all hover:-translate-y-0.5 hover:bg-white/10"
+      // No frosting, like the Modpacks cards: under the list's fade it only smears (glass theme)
+      className="group/instance cursor-pointer [backdrop-filter:none] transition-all hover:-translate-y-0.5 hover:bg-white/10"
     >
       <CardHeader className="flex flex-row items-center gap-3">
         <InstanceIcon instance={instance} className="rounded-lg" />

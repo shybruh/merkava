@@ -23,6 +23,7 @@ Template for the next release (copy it above the newest one):
 
 ### Changed
 - The Modpacks page fits more packs: the Modrinth / CurseForge switch sits next to the search field.
+- On Instances, search, sort and All / Games / Servers share one line, and it stays in view while you scroll the list.
 - Page titles, their buttons and the search fields are the same size on every page, and a few descriptions that said nothing new are gone.
 - Titles, buttons and cards can no longer be selected like text on a web page. Logs, errors, folder paths, descriptions and news still can, and right-clicking selected text shows just **Copy** instead of the browser's menu.
 
