@@ -9,7 +9,7 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Pl
 
 [![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5) ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4) ![Installer size](https://img.shields.io/badge/installer-~5%20MB-EB76C5) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
-[Website](https://merkava.shyy.rip) · [Download](#download) · [Features](#features) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source)
+[Website](https://merkava.shyy.rip) · [Download](#download) · [Features](#features) · [Privacy](#privacy) · [Code signing policy](#code-signing-policy) · [Changelog](CHANGELOG.md) · [Building](#building-from-source)
 
 </div>
 
@@ -83,7 +83,9 @@ Grab the latest build from **[Releases](https://github.com/shybruh/merkava/relea
 Merkava tells you when a new version is out and updates itself in one click, the installed copy and the portable one alike. Every update is checked against Merkava's signing key before it's installed.
 
 > [!NOTE]
-> The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**.
+> The builds aren't code-signed yet, so Windows SmartScreen may warn you the first time. Click **More info → Run anyway**. How releases are built and approved is in the [code signing policy](#code-signing-policy).
+
+**Uninstalling.** Remove Merkava in Windows Settings → Apps → Installed apps. Your instances and worlds stay unless you tick the option to delete the app data; that also deletes any instances kept in the default folder, so back up your worlds first. For the portable version, close Merkava and delete `Merkava.exe`, plus the `MerkavaData` folder next to it if you made one. Data in the default folder stays in `%APPDATA%\com.merkava.launcher` until you delete it.
 
 Sign in in your browser with your **Microsoft** account or an **[Ely.by](https://ely.by)** account (free, with skins), or play with an offline account.
 
@@ -157,22 +159,22 @@ Sign in in your browser with your **Microsoft** account or an **[Ely.by](https:/
 
 ## Privacy
 
-Merkava has **no accounts system, no analytics and no telemetry**. The only thing it does on its own is check GitHub for a new version of Merkava, and you can turn that off.
+Merkava has **no accounts system, no analytics and no telemetry**. It does two things on its own: it gets the list of Minecraft versions from Mojang when it starts, and it checks GitHub for a new version of Merkava, which you can turn off.
 
 **What it stores, all on your PC** (in `%APPDATA%\com.merkava.launcher\`, or your portable or chosen data folder, and your instances folder):
 - Your settings, your instances and their files, backups, the game files it downloads, and a cache of search results and pictures (Settings → Storage → **Clear cache**)
 - Account names and UUIDs (`accounts.json`), plus the tokens that keep you signed in. **Your password is never saved:** you sign in on Microsoft's or Ely.by's own page in your browser, and Merkava only gets a token
 - If you connect playit.gg: the key playit gives Merkava's agent, in `playit\`. **Disconnect playit** deletes it
 
-**Who it talks to, and only when you use the feature that needs it:**
+**Who it talks to.** Apart from those two, only when you use the feature that needs it:
 
 | Service | Why |
 |---|---|
-| Mojang (`piston-meta.mojang.com`, `piston-data.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`) | Minecraft versions, game files and assets |
+| Mojang (`piston-meta.mojang.com`, `piston-data.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`) | The list of Minecraft versions (each time Merkava starts), game files and assets |
 | Modrinth (`api.modrinth.com`, `cdn.modrinth.com`) | Search, mods, packs, modpacks, update checks, identifying mod files by hash, and the e4mc mod for **Host** |
 | CurseForge (`api.curseforge.com` and its download CDN) | Search, mods, packs, modpacks, maps |
 | Fabric (`meta.fabricmc.net`), Quilt (`meta.quiltmc.org`) | Loader versions and libraries |
-| Forge (`maven.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader installers and libraries |
+| Forge (`maven.minecraftforge.net`, `files.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader versions, installers and libraries. Some old Forge versions also get libraries from Maven Central (`repo.maven.apache.org`) |
 | CreeperHost (`maven.creeperhost.net`), BMCLAPI (`bmclapi2.bangbang93.com`) | Only when Forge's own server is too slow: the same Forge installer and libraries, checked against Forge's checksums |
 | Mojang (`launchercontent.mojang.com`), minecraft.net | Only when you open the News tab: the list of Java updates, their pictures and patch notes, and checking an article's link before opening it in your browser |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
@@ -192,6 +194,30 @@ Requests carry a `Merkava/<version>` user agent and nothing that identifies you.
 - Turning on *Prefer dedicated GPU* adds an entry for Java under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`. Merkava keeps track of the entries it adds.
 - When you finish a CurseForge download by hand, Merkava watches your Downloads folder and copies the finished file into the instance. It doesn't delete or move anything there.
 - Deleting a world moves it to the Recycle Bin. Deleting an instance only removes its files if you tick that option.
+
+## Code signing policy
+
+Merkava's Windows builds are **not code-signed yet**. This is how releases are made today, and the rules that will apply to signed ones.
+
+**Who does what**
+
+| Role | Who |
+|---|---|
+| Author (writes and changes the code) | [@shybruh](https://github.com/shybruh) |
+| Reviewer (checks every change sent in by others before it's merged) | [@shybruh](https://github.com/shybruh) |
+| Approver (approves each release, and each signing once builds are signed) | [@shybruh](https://github.com/shybruh) |
+
+**How a release is made**
+- The source, the build script ([`build.yml`](.github/workflows/build.yml)) and the change notes are all in this repository.
+- GitHub Actions builds the installer and the portable exe from the tagged commit. Files built on someone's own PC are never published as a release.
+- The build creates a draft. Nobody is offered it until the approver publishes it by hand.
+- Updates are signed with Merkava's own update key, and Merkava refuses an update that doesn't match it. That's separate from Windows code signing, so it doesn't stop the SmartScreen warning.
+
+**What will be signed.** Only Merkava's own installer and exe, built from this repository. Minecraft, Java, mod loaders, mods and the other tools Merkava downloads for you come from their own publishers and are never signed as Merkava.
+
+**Privacy.** What Merkava stores and who it talks to is listed under [Privacy](#privacy).
+
+**Something wrong?** If a Merkava download looks tampered with or does something it shouldn't, [open an issue](https://github.com/shybruh/merkava/issues).
 
 ## Building from source
 
