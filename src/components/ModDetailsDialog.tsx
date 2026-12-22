@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
-import { ArrowLeft, Check, Download, ExternalLink, Heart, Loader2, Monitor, RefreshCw, Server } from "lucide-react";
+import { ArrowLeft, Check, Download, ExternalLink, Heart, Monitor, RefreshCw, Server } from "lucide-react";
+import { InstallButton } from "@/components/InstallButton";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { openExternal } from "@/components/instances/fields";
 import { Badge } from "@/components/ui/badge";
@@ -162,7 +163,7 @@ function DetailsBody({
             <ExternalLink className="size-4" />
             {site}
           </Button>
-          {onInstall && <InstallButton project={toProject(target, d)} installed={installed} onInstall={onInstall} />}
+          {onInstall && <InstallProject project={toProject(target, d)} installed={installed} onInstall={onInstall} />}
         </div>
       </header>
 
@@ -425,7 +426,7 @@ function Versions({
   );
 }
 
-function InstallButton({
+function InstallProject({
   project,
   installed,
   onInstall,
@@ -437,9 +438,10 @@ function InstallButton({
   const [busy, setBusy] = useState(false);
   const has = installed?.has(project.id);
   return (
-    <Button
-      size="sm"
-      disabled={has || busy || !project.title}
+    <InstallButton
+      busy={busy}
+      installed={!!has}
+      disabled={!project.title}
       onClick={async () => {
         setBusy(true);
         try {
@@ -448,10 +450,7 @@ function InstallButton({
           setBusy(false);
         }
       }}
-    >
-      {busy ? <Loader2 className="size-4 animate-spin" /> : has ? <Check className="size-4" /> : <Download className="size-4" />}
-      {busy ? "Installing" : has ? "Installed" : "Install"}
-    </Button>
+    />
   );
 }
 

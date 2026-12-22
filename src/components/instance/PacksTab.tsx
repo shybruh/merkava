@@ -7,12 +7,14 @@ import { ArrowUpCircle, Database, Folder, FolderOpen, Image, Loader2, RefreshCw,
 import { toast } from "sonner";
 import { CONTENT_CHANGED } from "@/lib/imports";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
+import { MotionList } from "@/components/MotionList";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { Skeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/instance-defaults";
 import { useInstances } from "@/lib/instances";
+import { cardIn } from "@/lib/motion";
 import {
   checkPackUpdates,
   installMod,
@@ -271,8 +273,9 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
       ) : files.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No {many} yet.</div>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          {files.map((f) => {
+        <MotionList as="ul" ids={files.map((f) => f.fileName)} className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
+          {files.map((f, i) => {
+            const arrive = cardIn(i);
             const available = updates?.get(f.fileName);
             const busy = updating.has(f.fileName);
             const info = meta.get(f.fileName);
@@ -280,7 +283,11 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
             return (
               <li
                 key={f.fileName}
-                className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40"
+                style={arrive.style}
+                className={cn(
+                  "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40",
+                  arrive.className,
+                )}
               >
                 <div className="flex min-w-0 items-start gap-3">
                   {info?.iconUrl ? (
@@ -337,7 +344,7 @@ export function PacksTab({ instance, kind, locked, world, toolbarStart }: PacksT
               </li>
             );
           })}
-        </ul>
+        </MotionList>
       )}
     </div>
   );

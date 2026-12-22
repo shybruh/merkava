@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
+import { MotionList } from "@/components/MotionList";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { ModpackUpdateDialog } from "@/components/instance/ModpackUpdateDialog";
 import { ModVersionDialog } from "@/components/instance/ModVersionDialog";
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { loaderLabel } from "@/lib/format";
 import { useInstances } from "@/lib/instances";
+import { cardIn } from "@/lib/motion";
 import {
   checkModUpdates,
   installMod as installModCommand,
@@ -132,7 +134,9 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
   }
 
   async function installMod(mod: ModSearchResult) {
+    // Browser preview: pretend
     if (!onDisk) {
+      await new Promise((r) => setTimeout(r, 1200));
       const installed: InstalledMod = { id: mod.id, source: mod.source, title: mod.title, version: "latest", enabled: true };
       onChange({ ...instance, mods: [...instance.mods, installed] });
       toast.success(`Added ${mod.title} to ${instance.name}`);
@@ -250,10 +254,11 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
       {instance.mods.length === 0 ? (
         <Empty>No mods yet.</Empty>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          {instance.mods.map((mod) => (
+        <MotionList as="ul" ids={instance.mods.map((m) => m.id)} className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
+          {instance.mods.map((mod, i) => (
             <ModRow
               key={mod.id}
+              index={i}
               mod={mod}
               meta={meta.get(mod.id)}
               update={updates?.get(mod.id)}
@@ -266,7 +271,7 @@ export function ModsTab({ instance, onChange, locked }: ModsTabProps) {
               onVersions={mod.source === "local" ? undefined : () => setVersionsOf(mod)}
             />
           ))}
-        </ul>
+        </MotionList>
       )}
       <ModVersionDialog
         instance={instance}
@@ -356,6 +361,8 @@ function AddLoaderPanel({
 }
 
 interface ModRowProps {
+  /** Where it is in the list, for its turn to arrive */
+  index: number;
   mod: InstalledMod;
   meta?: ModMeta;
   update?: ModUpdate;
@@ -370,11 +377,15 @@ interface ModRowProps {
 }
 
 /** One installed mod, as a card like the mod browser's: icon, name, description, pills and actions. */
-function ModRow({ mod, meta, update, busy, locked, onView, onUpdate, onEnabled, onRemove, onVersions }: ModRowProps) {
+function ModRow({ index, mod, meta, update, busy, locked, onView, onUpdate, onEnabled, onRemove, onVersions }: ModRowProps) {
+  const arrive = cardIn(index);
   const version = mod.version || mod.fileName || "";
   const title = <span className={cn("truncate font-medium", !mod.enabled && "text-muted-foreground line-through")}>{mod.title}</span>;
   return (
-    <li className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40">
+    <li
+      style={arrive.style}
+      className={cn("flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40", arrive.className)}
+    >
       <div className="flex min-w-0 items-start gap-3">
         <ProjectIcon
           project={{ title: mod.title, iconUrl: meta?.iconUrl }}

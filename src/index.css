@@ -295,6 +295,97 @@
   }
 }
 
+/* Motion: cards arriving, launching, installing (see lib/motion.ts). Only transform and opacity, plus
+   the tick's own line, and each one ends; `launching` loops, but only while something launches. */
+@keyframes motion-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+@keyframes motion-swap {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes motion-sheen {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+@keyframes motion-ring {
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@keyframes motion-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
+}
+@keyframes motion-pop {
+  45% {
+    transform: scale(1.07);
+  }
+}
+@keyframes motion-tick {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+/* Without animations the bar would sit at full, so it stays out */
+.motion-fill {
+  transform: scaleX(0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .motion-card-in {
+    animation: motion-card-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+  .motion-swap {
+    animation: motion-swap 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .motion-sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 35%), transparent 75%);
+    animation: motion-sheen 1.1s linear infinite;
+  }
+  .motion-ring::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: inherit;
+    opacity: 0.8;
+    animation: motion-ring 900ms ease-out 3 forwards;
+  }
+  .motion-fill {
+    animation: motion-fill 12s cubic-bezier(0.1, 0.75, 0.2, 1) forwards;
+  }
+  .motion-pop {
+    animation: motion-pop 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .motion-tick path {
+    stroke-dasharray: 24;
+    animation: motion-tick 300ms ease-out 60ms backwards;
+  }
+}
+/* Minimised or hidden */
+[data-away] *,
+[data-away] *::after {
+  animation-play-state: paused !important;
+}
+
 /* Slow drifting colour blobs behind the UI (glass theme) */
 @keyframes drift {
   0%,

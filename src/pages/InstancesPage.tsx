@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
+import { MotionList } from "@/components/MotionList";
 import { InstanceCardSkeleton } from "@/components/skeletons";
 import { DeleteInstanceDialog } from "@/components/instance/DeleteInstanceDialog";
 import { CreateInstanceDialog } from "@/components/instances/CreateInstanceDialog";
@@ -140,9 +141,10 @@ export function InstancesPage({
     setNaming(null);
   }
 
-  const card = (i: Instance) => (
+  const card = (i: Instance, index: number) => (
     <InstanceCard
       key={i.id}
+      index={index}
       instance={i}
       launch={launch.instanceId === i.id ? launch : null}
       running={running.has(i.id)}
@@ -263,7 +265,7 @@ export function InstancesPage({
               .filter((s) => s.items.length > 0)
               .map((s) => (
                 <Section key={s.title} title={`${s.title} (${s.items.length})`}>
-                  <Grid>{s.items.map(card)}</Grid>
+                  <Grid ids={s.items.map((i) => i.id)}>{s.items.map(card)}</Grid>
                 </Section>
               ))
           )}
@@ -351,8 +353,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Grid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">{children}</div>;
+function Grid({ ids = [], children }: { ids?: string[]; children: ReactNode }) {
+  return (
+    <MotionList ids={ids} className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+      {children}
+    </MotionList>
+  );
 }
 
 function Empty({ children }: { children: ReactNode }) {

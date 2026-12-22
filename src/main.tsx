@@ -5,12 +5,14 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppearanceProvider } from "@/lib/appearance";
 import { initContextMenu } from "@/lib/copy-menu";
+import { pauseMotionWhenAway } from "@/lib/motion";
 import { takeWebStorage } from "@/lib/data-location";
 import { InstancesProvider } from "@/lib/instances";
 import { LauncherSettingsProvider } from "@/lib/launcher-settings";
 import "./index.css";
 
 initContextMenu();
+pauseMotionWhenAway();
 
 // After the data folder moved, its handed-over storage (skins, themes) goes in before anything reads it
 void takeWebStorage().finally(() =>

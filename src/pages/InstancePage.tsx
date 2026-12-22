@@ -22,6 +22,8 @@ import type { LaunchState } from "@/lib/launch";
 import { useHostAddress } from "@/lib/host";
 import { previewPlayitStarted, usePlayit } from "@/lib/playit";
 import { openAccountMenu } from "@/lib/accounts";
+import { useChanged } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import type { Account, Instance } from "@/types";
 
 type Tab = "mods" | "console" | "java" | "server" | "backups" | "settings";
@@ -76,6 +78,8 @@ export function InstancePage({
   const locked = busy || running || !!installing;
   // A server asked to stop can take a while to save; a second click kills it
   const [stopRequested, setStopRequested] = useState(false);
+  // The button's text moves when it changes, not when the page opens
+  const played = useChanged(running ? "running" : launch ? "launching" : "ready");
   const [hostOpen, setHostOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const manualLeft = instance.manualFiles?.length ?? 0;
@@ -117,11 +121,7 @@ export function InstancePage({
                 {instance.loaderVersion && ` ${instance.loaderVersion}`}
               </Badge>
               {instance.modpack && (
-                <Badge
-                  variant="outline"
-                  className="max-w-56 justify-start"
-                  title={`${instance.modpack.title} ${instance.modpack.version}`}
-                >
+                <Badge variant="outline" className="max-w-56 justify-start" title={`${instance.modpack.title} ${instance.modpack.version}`}>
                   {/* The badge centres its content, so the text truncates in its own span */}
                   <span className="min-w-0 truncate">
                     {instance.modpack.title} {instance.modpack.version}
@@ -129,12 +129,19 @@ export function InstancePage({
                 </Badge>
               )}
               <span className="ml-0.5 whitespace-nowrap">
-                {instance.lastPlayed
-                  ? `${isServer ? "Started" : "Played"} ${formatRelative(instance.lastPlayed).toLowerCase()}`
-                  : isServer
-                    ? "Never started"
-                    : "Never played"}
-                {!isServer && formatPlayTime(instance.playTimeMs) && ` · ${formatPlayTime(instance.playTimeMs)}`}
+                {running ? (
+                  <span className="mx-1 inline-flex items-center gap-2 font-medium text-emerald-400">
+                    <span className="motion-ring relative size-1.5 rounded-full bg-emerald-400" />
+                    Running
+                  </span>
+                ) : instance.lastPlayed ? (
+                  `${isServer ? "Started" : "Played"} ${formatRelative(instance.lastPlayed).toLowerCase()}`
+                ) : isServer ? (
+                  "Never started"
+                ) : (
+                  "Never played"
+                )}
+                {!isServer && !running && formatPlayTime(instance.playTimeMs) && ` · ${formatPlayTime(instance.playTimeMs)}`}
               </span>
             </div>
           </div>
@@ -172,8 +179,10 @@ export function InstancePage({
                 setStopRequested(true);
               }}
             >
-              <Square className="size-3.5 fill-current" />
-              {isServer && stopRequested ? "Force stop" : "Stop"}
+              <span className={cn("inline-flex items-center gap-1.5", played && "motion-swap")}>
+                <Square className="size-3.5 fill-current" />
+                {isServer && stopRequested ? "Force stop" : "Stop"}
+              </span>
             </Button>
           ) : needsAccount && !installing ? (
             // Nobody signed in: the button says so and takes you there, instead of just being grey
@@ -189,12 +198,17 @@ export function InstancePage({
           ) : (
             <span title={playHint}>
               <Button
-                className="h-9 min-w-28 rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500"
+                className={cn(
+                  "relative h-9 min-w-28 overflow-hidden rounded-lg bg-linear-to-br from-emerald-400 to-emerald-600 font-semibold text-white shadow-md shadow-emerald-500/25 hover:from-emerald-300 hover:to-emerald-500",
+                  launch && "motion-sheen disabled:opacity-90",
+                )}
                 disabled={playBlocked}
                 onClick={() => onPlay()}
               >
-                {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
-                {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
+                <span key={launch ? "launching" : "ready"} className={cn("inline-flex items-center gap-1.5", played && "motion-swap")}>
+                  {launch ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5 fill-current" />}
+                  {launch ? (isServer ? "Starting…" : "Launching…") : isServer ? "Start" : "Play"}
+                </span>
               </Button>
             </span>
           )}

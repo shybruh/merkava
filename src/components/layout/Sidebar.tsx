@@ -30,6 +30,8 @@ interface SidebarProps {
  */
 export function Sidebar({ page, onNavigate, account, hidden = [] }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  const items = navItems.filter((item) => !hidden.includes(item.page));
+  const current = items.findIndex((item) => item.page === page);
   const fade = cn("transition-opacity duration-200 motion-reduce:transition-none", collapsed && "opacity-0");
 
   function toggle() {
@@ -63,33 +65,37 @@ export function Sidebar({ page, onNavigate, account, hidden = [] }: SidebarProps
           <TooltipContent side="right">{collapsed ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
         </Tooltip>
       </div>
-      <nav className="flex flex-1 flex-col gap-1 p-2">
-        {navItems
-          .filter((item) => !hidden.includes(item.page))
-          .map(({ page: target, label, icon: Icon }) => (
-            // The name shows on hover only when there's no text next to the icon
-            <Tooltip key={target} disabled={!collapsed}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    data-tour={`nav-${target}`}
-                    onClick={() => onNavigate(target)}
-                    className={cn(
-                      "flex items-center gap-3 overflow-hidden rounded-lg px-4 py-2 text-sm whitespace-nowrap transition-all",
-                      page === target
-                        ? "bg-white/12 font-medium text-white shadow-[inset_0_1px_0_0_rgb(255_255_255/0.12)] ring-1 ring-white/10"
-                        : "text-white/60 hover:bg-white/6 hover:text-white",
-                    )}
-                  />
-                }
-              >
-                <Icon className="size-4 shrink-0" />
-                <span className={fade}>{label}</span>
-              </TooltipTrigger>
-              <TooltipContent side="right">{label}</TooltipContent>
-            </Tooltip>
-          ))}
+      <nav className="relative flex flex-1 flex-col gap-1 p-2">
+        {/* The highlight behind the open page, which slides to the next one: a button's height plus the gap, per step */}
+        {current >= 0 && (
+          <span
+            aria-hidden
+            style={{ transform: `translateY(calc(${current} * (100% + 0.25rem)))` }}
+            className="absolute inset-x-2 top-2 h-9 rounded-lg bg-white/12 shadow-[inset_0_1px_0_0_rgb(255_255_255/0.12)] ring-1 ring-white/10 transition-transform duration-220 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+          />
+        )}
+        {items.map(({ page: target, label, icon: Icon }) => (
+          // The name shows on hover only when there's no text next to the icon
+          <Tooltip key={target} disabled={!collapsed}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  data-tour={`nav-${target}`}
+                  onClick={() => onNavigate(target)}
+                  className={cn(
+                    "relative flex h-9 items-center gap-3 overflow-hidden rounded-lg px-4 text-sm whitespace-nowrap transition-colors",
+                    page === target ? "font-medium text-white" : "text-white/60 hover:bg-white/6 hover:text-white",
+                  )}
+                />
+              }
+            >
+              <Icon className="size-4 shrink-0" />
+              <span className={fade}>{label}</span>
+            </TooltipTrigger>
+            <TooltipContent side="right">{label}</TooltipContent>
+          </Tooltip>
+        ))}
       </nav>
 
       <div className="p-2" data-tour="account">

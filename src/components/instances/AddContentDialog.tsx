@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, Download, ExternalLink, Loader2, Plus, Search } from "lucide-react";
+import { Download, ExternalLink, Loader2, Plus, Search } from "lucide-react";
+import { InstallButton } from "@/components/InstallButton";
 import { LoadMore } from "@/components/LoadMore";
 import { ModDetailsDialog, type DetailsTarget } from "@/components/ModDetailsDialog";
 import { ProjectIcon } from "@/components/ProjectIcon";
@@ -184,30 +185,14 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                           >
                             <ExternalLink className="size-4" />
                           </Button>
-                          <Button
-                            size="sm"
+                          <InstallButton
+                            busy={busy}
+                            installed={isInstalled}
+                            verb={kind === "world" ? "Add" : "Install"}
                             variant={isInstalled ? "ghost" : "outline"}
-                            disabled={isInstalled || busy}
                             onClick={() => install(p)}
                             className="w-28"
-                          >
-                            {busy ? (
-                              <Loader2 className="size-4 animate-spin" />
-                            ) : isInstalled ? (
-                              <Check className="size-4" />
-                            ) : (
-                              <Download className="size-4" />
-                            )}
-                            {busy
-                              ? kind === "world"
-                                ? "Adding"
-                                : "Installing"
-                              : isInstalled
-                                ? "Installed"
-                                : kind === "world"
-                                  ? "Add"
-                                  : "Install"}
-                          </Button>
+                          />
                         </div>
                       </CardContent>
                     </Card>

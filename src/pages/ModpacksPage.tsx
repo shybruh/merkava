@@ -17,7 +17,8 @@ import { SearchFilters } from "@/components/SearchFilters";
 import { openExternal } from "@/components/instances/fields";
 import { projectUrl, sourceName, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
-import { useProjectSearch } from "@/lib/use-project-search";
+import { PAGE_SIZE, useProjectSearch } from "@/lib/use-project-search";
+import { cardIn } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { Instance, ModLoader, Modpack, ModSource } from "@/types";
 
@@ -171,12 +172,17 @@ export function ModpacksPage({ instances, mcVersions, onInstall }: ModpacksPageP
               aria-busy={loading}
             >
               {loading && packs.length === 0 && Array.from({ length: 9 }, (_, i) => <ProjectCardSkeleton key={i} index={i} />)}
-              {packs.map((pack) => {
+              {packs.map((pack, i) => {
+                const arrive = cardIn(i, PAGE_SIZE);
                 const mc = newestVersion(pack.gameVersions);
                 return (
                   // No frosting: the list's fade at the top keeps the blur from reaching the backdrop, so all it
                   // did was smear the list's edge into a glow on the first column (glass theme)
-                  <Card key={pack.id} className="transition-colors [backdrop-filter:none] hover:bg-white/8">
+                  <Card
+                    key={pack.id}
+                    style={arrive.style}
+                    className={cn("transition-colors [backdrop-filter:none] hover:bg-white/8", arrive.className)}
+                  >
                     <CardContent className="flex h-full flex-col gap-3">
                       <div className="flex gap-3">
                         <button

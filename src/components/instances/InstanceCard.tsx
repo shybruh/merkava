@@ -32,6 +32,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { formatRelative, loaderLabel } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
+import { cardIn } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import type { Instance } from "@/types";
 
 interface InstanceCardProps {
@@ -56,6 +58,8 @@ interface InstanceCardProps {
   onRename?: () => void;
   /** Asks before deleting */
   onDelete?: () => void;
+  /** Where it is in the list, for its turn to arrive */
+  index?: number;
 }
 
 export function InstanceCard({
@@ -73,7 +77,9 @@ export function InstanceCard({
   onNewGroup,
   onRename,
   onDelete,
+  index = 0,
 }: InstanceCardProps) {
+  const arrive = cardIn(index);
   const isServer = instance.kind === "server";
   const installing = instance.installing;
   // Install and launch progress share the same footer slot
@@ -86,7 +92,11 @@ export function InstanceCard({
       onClick={onOpen}
       onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && onOpen()}
       // No frosting, like the Modpacks cards: under the list's fade it only smears (glass theme)
-      className="group/instance cursor-pointer [backdrop-filter:none] transition-all hover:-translate-y-0.5 hover:bg-white/10"
+      style={arrive.style}
+      className={cn(
+        "group/instance cursor-pointer [backdrop-filter:none] transition-all hover:-translate-y-0.5 hover:bg-white/10",
+        arrive.className,
+      )}
     >
       <CardHeader className="flex flex-row items-center gap-3">
         <InstanceIcon instance={instance} className="rounded-lg" />
@@ -223,7 +233,7 @@ export function InstanceCard({
             </span>
             {running ? (
               <span className="flex items-center gap-1.5 font-medium text-emerald-400">
-                <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />
+                <span className="motion-ring relative size-1.5 rounded-full bg-emerald-400" />
                 Running
               </span>
             ) : (

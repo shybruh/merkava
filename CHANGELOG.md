@@ -17,6 +17,9 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+### Added
+- **Small animations.** Cards arrive one after another, the highlight in the sidebar and on switches slides to what you picked, Play shimmers while the game launches, Install fills up and then draws a tick, and lists close the gap when you remove something. They stop by themselves, pause while Merkava is minimised, and stay off if Windows' animation effects are off.
+
 ## [0.7.9] - 2026-12-22
 
 ### Added

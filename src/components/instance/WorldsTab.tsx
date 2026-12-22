@@ -7,12 +7,15 @@ import { FileArchive, FolderOpen, Globe, Loader2, Play, RefreshCw, Skull, Trash2
 import { toast } from "sonner";
 import { CONTENT_CHANGED } from "@/lib/imports";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { MotionList } from "@/components/MotionList";
 import { AddContentDialog } from "@/components/instances/AddContentDialog";
 import { Skeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/instance-defaults";
 import { supportsQuickPlay } from "@/lib/launch";
+import { cardIn } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import { deleteWorld, importWorld, installWorld, listWorlds, type WorldImport, type WorldInfo } from "@/lib/worlds";
 import type { Instance, Project } from "@/types";
 
@@ -103,6 +106,8 @@ export function WorldsTab({ instance, locked, onPlay }: WorldsTabProps) {
     }
   }
 
+  const sorted = [...(worlds ?? [])].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
+
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
@@ -148,87 +153,90 @@ export function WorldsTab({ instance, locked, onPlay }: WorldsTabProps) {
           No worlds yet. Play to create one, import a .zip, or download a map.
         </div>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-          {[...worlds]
-            .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-            .map((w) => {
-              const name = w.name || w.folder;
-              return (
-                <li
-                  key={w.folder}
-                  className="flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    {w.icon ? (
-                      <img src={w.icon} alt="" className="size-11 shrink-0 rounded-xl ring-1 ring-white/10 [image-rendering:pixelated]" />
-                    ) : (
-                      <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted ring-1 ring-white/10">
-                        <Globe className="size-5 text-muted-foreground" />
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-1.5 font-medium" title={w.folder}>
-                        <span className="truncate">{name}</span>
-                        {w.hardcore && <Skull className="size-3.5 shrink-0 text-red-400" aria-label="Hardcore" />}
-                      </div>
-                      <p className="truncate text-xs text-muted-foreground">{lastPlayed(w.lastPlayed)}</p>
+        <MotionList as="ul" ids={sorted.map((w) => w.folder)} className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
+          {sorted.map((w, i) => {
+            const arrive = cardIn(i);
+            const name = w.name || w.folder;
+            return (
+              <li
+                key={w.folder}
+                style={arrive.style}
+                className={cn(
+                  "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-card p-3 transition-colors hover:bg-muted/40",
+                  arrive.className,
+                )}
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  {w.icon ? (
+                    <img src={w.icon} alt="" className="size-11 shrink-0 rounded-xl ring-1 ring-white/10 [image-rendering:pixelated]" />
+                  ) : (
+                    <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted ring-1 ring-white/10">
+                      <Globe className="size-5 text-muted-foreground" />
                     </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5 font-medium" title={w.folder}>
+                      <span className="truncate">{name}</span>
+                      {w.hardcore && <Skull className="size-3.5 shrink-0 text-red-400" aria-label="Hardcore" />}
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">{lastPlayed(w.lastPlayed)}</p>
                   </div>
-                  <div className="mt-auto flex min-w-0 items-end gap-1.5">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                      {w.hardcore ? (
-                        <Badge variant="destructive">Hardcore</Badge>
-                      ) : (
-                        w.gameMode && <Badge variant="secondary">{modeLabel[w.gameMode]}</Badge>
-                      )}
-                      {w.version && (
-                        <Badge variant="outline" className="max-w-full min-w-0 shrink" title={w.version}>
-                          <span className="truncate">{w.version}</span>
-                        </Badge>
-                      )}
-                      <Badge variant="outline">{formatBytes(w.sizeBytes)}</Badge>
-                    </div>
-                    {quickPlay && (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        className="shrink-0"
-                        disabled={!onPlay}
-                        title={onPlay ? "Launch straight into this world" : "Can't launch right now"}
-                        onClick={() => onPlay?.(w.folder)}
-                      >
-                        <Play className="size-3 fill-current" />
-                        Play
-                      </Button>
+                </div>
+                <div className="mt-auto flex min-w-0 items-end gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    {w.hardcore ? (
+                      <Badge variant="destructive">Hardcore</Badge>
+                    ) : (
+                      w.gameMode && <Badge variant="secondary">{modeLabel[w.gameMode]}</Badge>
                     )}
-                    {isTauri() && (
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        className="shrink-0"
-                        aria-label={`Open ${name} folder`}
-                        title="Open folder"
-                        onClick={() => revealItemInDir(`${instance.path}\\saves\\${w.folder}`)}
-                      >
-                        <FolderOpen className="size-3.5" />
-                      </Button>
+                    {w.version && (
+                      <Badge variant="outline" className="max-w-full min-w-0 shrink" title={w.version}>
+                        <span className="truncate">{w.version}</span>
+                      </Badge>
                     )}
+                    <Badge variant="outline">{formatBytes(w.sizeBytes)}</Badge>
+                  </div>
+                  {quickPlay && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={!onPlay}
+                      title={onPlay ? "Launch straight into this world" : "Can't launch right now"}
+                      onClick={() => onPlay?.(w.folder)}
+                    >
+                      <Play className="size-3 fill-current" />
+                      Play
+                    </Button>
+                  )}
+                  {isTauri() && (
                     <Button
                       size="icon-xs"
                       variant="ghost"
                       className="shrink-0"
-                      disabled={locked}
-                      aria-label={`Delete ${name}`}
-                      title="Delete"
-                      onClick={() => setDeleting(w)}
+                      aria-label={`Open ${name} folder`}
+                      title="Open folder"
+                      onClick={() => revealItemInDir(`${instance.path}\\saves\\${w.folder}`)}
                     >
-                      <Trash2 className="size-3.5" />
+                      <FolderOpen className="size-3.5" />
                     </Button>
-                  </div>
-                </li>
-              );
-            })}
-        </ul>
+                  )}
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    className="shrink-0"
+                    disabled={locked}
+                    aria-label={`Delete ${name}`}
+                    title="Delete"
+                    onClick={() => setDeleting(w)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </MotionList>
       )}
 
       <ConfirmDialog
