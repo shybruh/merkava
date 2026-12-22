@@ -17,6 +17,8 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-22
+
 ### Added
 - **Minecraft version and loader filters on the Modpacks page**, next to sort and category, with a **Clear** button. They work the same on Modrinth and CurseForge and stay set when you switch between them. The loader filter only lists packs built on that loader: Quilt shows Quilt packs, not the Fabric ones.
 - **The sidebar folds down to just its icons.** Click the Merkava logo at the top to fold it, and again to open it. Hover an icon to see its name. Merkava remembers how you left it.
