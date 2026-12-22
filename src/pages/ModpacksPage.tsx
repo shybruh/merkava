@@ -82,29 +82,30 @@ export function ModpacksPage({ instances, mcVersions, onInstall }: ModpacksPageP
   return (
     <>
       <div className="shrink-0 space-y-4 px-5 pt-4 pb-3">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">Modpacks</h1>
-            <p className="text-sm text-muted-foreground">Install a pack as a game or a server.</p>
-          </div>
-          <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)} className="ml-auto">
-            <TabsList>
-              <TabsTrigger value="modrinth">Modrinth</TabsTrigger>
-              <TabsTrigger value="curseforge">CurseForge</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">Modpacks</h1>
 
         <div className="space-y-2">
-          <div className="relative">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-10 pl-9"
-              placeholder={`Search ${sourceName[source]} modpacks…`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                placeholder={`Search ${sourceName[source]} modpacks…`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {loading && <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+            </div>
+            <Tabs value={source} onValueChange={(v) => changeSource(v as ModSource)} className="shrink-0">
+              <TabsList>
+                <TabsTrigger value="modrinth" className="px-3">
+                  Modrinth
+                </TabsTrigger>
+                <TabsTrigger value="curseforge" className="px-3">
+                  CurseForge
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div>

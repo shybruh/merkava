@@ -170,7 +170,7 @@ function DetailsBody({
         <div className="grid flex-1 place-items-center p-8 text-center">
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">Couldn't load this from {site}.</p>
-            <p className="max-w-md text-xs text-muted-foreground/80">{details.error}</p>
+            <p className="max-w-md text-xs text-muted-foreground/80 select-text">{details.error}</p>
             <Button variant="outline" size="sm" onClick={details.retry}>
               <RefreshCw className="size-4" />
               Try again

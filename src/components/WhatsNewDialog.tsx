@@ -18,7 +18,7 @@ export function WhatsNewDialog({ version, open, onOpenChange }: { version: strin
             <DialogDescription>Everything that changed in this version.</DialogDescription>
           </div>
         </DialogHeader>
-        <ScrollArea className="max-h-[55vh] pr-3">
+        <ScrollArea className="max-h-[55vh] pr-3 select-text">
           <div className="space-y-4">
             {groups.map((group) => (
               <section key={group.title} className="space-y-1.5">

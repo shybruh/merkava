@@ -117,10 +117,10 @@ export function SkinsPage({ account }: { account: Account | null }) {
     <div className="flex h-full min-h-0 gap-4 px-5 py-4">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight">Skins</h1>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Skins</h1>
           <div className="ml-auto flex items-center gap-2">
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+              <DropdownMenuTrigger render={<Button variant="outline" />}>
                 <Download className="size-4" />
                 Import
               </DropdownMenuTrigger>
@@ -146,7 +146,7 @@ export function SkinsPage({ account }: { account: Account | null }) {
                 e.target.value = "";
               }}
             />
-            <Button size="sm" onClick={() => setCreating(true)}>
+            <Button onClick={() => setCreating(true)}>
               <Plus className="size-4" />
               New skin
             </Button>

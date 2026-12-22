@@ -69,20 +69,19 @@ export function NewsPage() {
               <TabsTrigger value="all">All</TabsTrigger>
             </TabsList>
           </Tabs>
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => void refresh()}>
+          <Button variant="outline" disabled={loading} onClick={() => void refresh()}>
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             Refresh
           </Button>
         </div>
       </div>
-      <p className="-mt-2 text-sm text-muted-foreground">Minecraft: Java Edition updates, from Mojang.</p>
 
       {error && (
         <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-sm">
           <WifiOff className="size-4 shrink-0 text-amber-400" />
           <span className="flex-1">
             {items ? "Couldn't check for new articles. Showing the ones saved earlier." : "Couldn't load the news. Check your connection."}
-            <span className="block text-xs text-muted-foreground">{error}</span>
+            <span className="block text-xs text-muted-foreground select-text">{error}</span>
           </span>
           <Button variant="outline" size="sm" disabled={loading} onClick={() => void refresh()}>
             Try again
@@ -224,7 +223,7 @@ function ArticleDialog({ item, onClose }: { item: NewsItem | null; onClose: () =
             </DialogHeader>
             <ScrollArea className="-mx-1 min-h-0 flex-1 px-1">
               {error ? (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground select-text">
                   {item.summary}
                   <span className="mt-2 block text-xs">Couldn't load the full article. {error}</span>
                 </p>

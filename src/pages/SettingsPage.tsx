@@ -26,12 +26,12 @@ export function SettingsPage() {
     <div className="max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto font-heading text-2xl font-semibold tracking-tight">Settings</h1>
-        <Button variant="outline" size="sm" onClick={() => startTour("basics")}>
-          <Compass className="size-3.5" />
+        <Button variant="outline" onClick={() => startTour("basics")}>
+          <Compass className="size-4" />
           Take the tour
         </Button>
-        <Button variant="outline" size="sm" onClick={() => startTour("servers")}>
-          <Server className="size-3.5" />
+        <Button variant="outline" onClick={() => startTour("servers")}>
+          <Server className="size-4" />
           How servers work
         </Button>
       </div>

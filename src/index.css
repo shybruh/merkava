@@ -239,7 +239,20 @@
     @apply bg-background font-sans;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background text-foreground antialiased select-none;
+  }
+
+  /* Titles, buttons and cards don't get selected, like in any app; text someone may want to copy
+     does: logs, errors, paths, descriptions. Anything else opts in with `select-text`. */
+  input,
+  textarea,
+  [contenteditable="true"],
+  pre,
+  code,
+  p.text-destructive,
+  .project-body,
+  [data-sonner-toast] [data-content] {
+    @apply select-text;
   }
 
   /* Frost every shadcn card and floating popup in the glass theme */

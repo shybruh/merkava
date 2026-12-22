@@ -1,7 +1,7 @@
 // Launcher-wide extras: what the launcher does while you play, the graphics card preference and
 // Discord's "Playing Merkava".
 import { toast } from "sonner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -22,7 +22,6 @@ export function GameplaySettings() {
     <Card>
       <CardHeader>
         <CardTitle>While playing</CardTitle>
-        <CardDescription>For every game instance.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="flex items-center gap-4">

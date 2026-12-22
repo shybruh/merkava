@@ -21,6 +21,11 @@ Template for the next release (copy it above the newest one):
 - **Minecraft version and loader filters on the Modpacks page**, next to sort and category, with a **Clear** button. They work the same on Modrinth and CurseForge and stay set when you switch between them. The loader filter only lists packs built on that loader: Quilt shows Quilt packs, not the Fabric ones.
 - **The sidebar folds down to just its icons.** Click the Merkava logo at the top to fold it, and again to open it. Hover an icon to see its name. Merkava remembers how you left it.
 
+### Changed
+- The Modpacks page fits more packs: the Modrinth / CurseForge switch sits next to the search field.
+- Page titles, their buttons and the search fields are the same size on every page, and a few descriptions that said nothing new are gone.
+- Titles, buttons and cards can no longer be selected like text on a web page. Logs, errors, folder paths, descriptions and news still can, and right-clicking selected text shows just **Copy** instead of the browser's menu.
+
 ## [0.7.8] - 2026-12-20
 
 ### Added

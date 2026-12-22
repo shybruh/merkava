@@ -80,7 +80,7 @@ export function UpdateBody({ status, onSkip, onLater }: { status: UpdateStatus; 
       {info.notes && (
         <details className="group text-sm">
           <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground">What's new</summary>
-          <div className="mt-2 max-h-48 overflow-y-auto rounded-md bg-muted/50 p-2 text-xs leading-relaxed whitespace-pre-line">
+          <div className="mt-2 max-h-48 overflow-y-auto rounded-md bg-muted/50 p-2 text-xs leading-relaxed whitespace-pre-line select-text">
             {plainNotes(info.notes)}
           </div>
         </details>

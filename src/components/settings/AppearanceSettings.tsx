@@ -4,7 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { ThemeEditor } from "@/components/settings/ThemeEditor";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -111,7 +111,6 @@ export function AppearanceSettings() {
         <Card>
           <CardHeader>
             <CardTitle>Edit theme</CardTitle>
-            <CardDescription>Changes apply right away and are saved as you go.</CardDescription>
           </CardHeader>
           <CardContent>
             <ThemeEditor
