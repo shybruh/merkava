@@ -49,6 +49,8 @@ export interface AccountMenuProps {
   onPollMicrosoft: (deviceCode: string) => Promise<AccountsState | null>;
   onSignInMicrosoft: () => Promise<AccountsState>;
   onRemove: (account: Account) => void;
+  /** The sidebar is folded: only the face shows */
+  collapsed?: boolean;
 }
 
 const typeLabel = (a: Account) => (a.type === "microsoft" ? "Microsoft" : a.type === "elyby" ? "Ely.by" : "Offline");
@@ -113,6 +115,7 @@ export function AccountMenu({
   onPollMicrosoft,
   onSignInMicrosoft,
   onRemove,
+  collapsed = false,
 }: AccountMenuProps) {
   const [adding, setAdding] = useState(false);
   const [addingEly, setAddingEly] = useState(false);
@@ -121,18 +124,22 @@ export function AccountMenu({
   const [removing, setRemoving] = useState<Account | null>(null);
   const microsoftAccounts = accounts.filter((a) => a.type === "microsoft");
   const hasMicrosoft = microsoftAccounts.length > 0;
+  const fade = cn("transition-opacity duration-200 motion-reduce:transition-none", collapsed && "opacity-0");
   useEffect(() => onOpenAccountMenu(() => setMenuOpen(true)), []);
 
   return (
     <>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-ring">
+        <DropdownMenuTrigger
+          title={collapsed ? (activeAccount?.username ?? "Add an account") : undefined}
+          className="flex w-full items-center gap-2 overflow-hidden rounded-xl px-2 py-2 text-left text-sm outline-none hover:bg-white/6 focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <AccountFace account={activeAccount} className="size-8" />
-          <div className="min-w-0 flex-1">
+          <div className={cn("min-w-0 flex-1", fade)}>
             <div className="truncate font-medium">{activeAccount?.username ?? "No account"}</div>
             <div className="truncate text-xs text-muted-foreground">{activeAccount ? typeLabel(activeAccount) : "Add one to play"}</div>
           </div>
-          <ChevronsUpDown className="size-4 text-muted-foreground" />
+          <ChevronsUpDown className={cn("size-4 shrink-0 text-muted-foreground", fade)} />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent side="top" align="start" className="w-64">
