@@ -253,9 +253,12 @@ pub(crate) async fn version_candidate(client: &reqwest::Client, version_id: &str
     })
 }
 
+/// How many small lookups run at once. The sites allow a few hundred a minute.
+pub(crate) const LOOKUPS: usize = 12;
+
 async fn compatible_versions(client: &reqwest::Client, project: &str, loaders: &[&str], mc: &str) -> Result<Vec<ApiVersion>, String> {
     let url = format!(
-        "{API}/project/{}/version?loaders={}&game_versions={}",
+        "{API}/project/{}/version?loaders={}&game_versions={}&include_changelog=false",
         encode(project),
         encode(&json_list(loaders)),
         encode(&json_list(&[mc]))
@@ -465,7 +468,7 @@ pub async fn modrinth_categories(state: State<'_, JavaState>, kind: String) -> R
 /// Versions of a project, newest first (for the modpack version picker).
 #[tauri::command]
 pub async fn modrinth_versions(state: State<'_, JavaState>, project_id: String) -> Result<Vec<VersionInfo>, String> {
-    let url = format!("{API}/project/{}/version", encode(&project_id));
+    let url = format!("{API}/project/{}/version?include_changelog=false", encode(&project_id));
     let versions: Vec<ApiVersion> = minecraft::get_json(&state.client, &url).await?;
     let mut ids: Vec<String> = versions.iter().flat_map(|v| v.dependencies.iter().filter_map(|d| d.project_id.clone())).collect();
     ids.sort();
@@ -766,11 +769,6 @@ pub(crate) async fn resolve_mod(
     let mut warnings = Vec::new();
     while !level.is_empty() {
         level.retain(|p| seen.insert(p.clone()));
-        if !is_root {
-            // Already installed from the other site (same title)? Then it's not needed again.
-            let titles = project_titles(client, &level).await;
-            level.retain(|p| titles.get(p).is_none_or(|t| !titles_installed.contains(&t.trim().to_lowercase())));
-        }
         let lookups: Vec<_> = level
             .iter()
             .map(|project| {
@@ -781,7 +779,16 @@ pub(crate) async fn resolve_mod(
                 }
             })
             .collect();
-        let found: Vec<(String, Result<Vec<ApiVersion>, String>)> = futures_util::stream::iter(lookups).buffered(8).collect().await;
+        let versions = futures_util::stream::iter(lookups).buffered(LOOKUPS).collect::<Vec<(String, Result<Vec<ApiVersion>, String>)>>();
+        let found = if is_root {
+            versions.await
+        } else {
+            // Already installed from the other site (same title)? Then it's not needed again. The
+            // names are asked for alongside the versions, so nothing waits for them.
+            let (titles, mut found) = futures_util::join!(project_titles(client, &level), versions);
+            found.retain(|(p, _)| titles.get(p).is_none_or(|t| !titles_installed.contains(&t.trim().to_lowercase())));
+            found
+        };
 
         let mut dep_versions = Vec::new(); // dependencies given only as a version id
         let mut next = Vec::new();
@@ -823,7 +830,7 @@ pub(crate) async fn resolve_mod(
                 async move { minecraft::get_json::<ApiVersion>(&client, &format!("{API}/version/{}", encode(&v))).await.ok().map(|v| v.project_id) }
             })
             .collect();
-        next.extend(futures_util::stream::iter(lookups).buffered(8).filter_map(|p| async move { p }).collect::<Vec<_>>().await);
+        next.extend(futures_util::stream::iter(lookups).buffered(LOOKUPS).filter_map(|p| async move { p }).collect::<Vec<_>>().await);
         level = next;
         is_root = false;
     }
@@ -872,7 +879,7 @@ pub fn mod_remove(app: AppHandle, id: String, mod_id: String) -> Result<Vec<ModE
 
 /// Match the mod list to the jars in mods/: jars added by hand appear, deleted ones go away, and a
 /// jar renamed to or from `.disabled` outside Merkava flips its switch.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mods_refresh(app: AppHandle, id: String) -> Result<Vec<ModEntry>, String> {
     let (_, meta) = instances::modify_meta(&app, &id, |meta, dir| {
         let files = match std::fs::read_dir(dir.join("mods")) {
@@ -1389,7 +1396,7 @@ pub(crate) async fn newer_mods_by_hash(client: &reqwest::Client, hashes: &[Strin
 /// (packs often keep working across versions). Shaders prefer the build for the loader's shader
 /// mod: Iris on Fabric/Quilt, OptiFine-format otherwise.
 pub(crate) async fn pack_file(client: &reqwest::Client, project: &str, mc: &str, kind: crate::packs::PackKind, loader: &str) -> Result<crate::packs::PackFile, String> {
-    let url = format!("{API}/project/{}/version", encode(project));
+    let url = format!("{API}/project/{}/version?include_changelog=false", encode(project));
     let versions: Vec<ApiVersion> = minecraft::get_json(client, &url).await.map_err(|e| format!("Modrinth: {e}"))?;
     let preferred = match (kind, loader) {
         (crate::packs::PackKind::Shader, "fabric" | "quilt") => "iris",

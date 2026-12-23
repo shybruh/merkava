@@ -14,7 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
 import { openExternal } from "@/components/instances/fields";
-import { contentLabel, projectUrl, sourceName, type ContentKind, type SortKey } from "@/lib/projects";
+import { contentLabel, loadAhead, projectUrl, sourceName, type ContentKind, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
 import { useProjectSearch } from "@/lib/use-project-search";
 import { cn } from "@/lib/utils";
@@ -153,7 +153,7 @@ export function AddContentDialog({ instance, kind, installed, onInstall }: AddCo
                   const isInstalled = installed.has(p.id);
                   const busy = installingIds.has(p.id);
                   return (
-                    <Card key={p.id} size="sm" className="transition-colors hover:bg-muted/40">
+                    <Card key={p.id} size="sm" className="transition-colors hover:bg-muted/40" {...loadAhead(p)}>
                       <CardContent className="flex h-full flex-col gap-2.5">
                         <button
                           type="button"

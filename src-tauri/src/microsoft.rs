@@ -591,13 +591,18 @@ pub struct Wardrobe {
 async fn wardrobe_of(client: &reqwest::Client, p: McProfile) -> Result<Wardrobe, String> {
     let current = p.skins.into_iter().find(|s| s.state == "ACTIVE");
     let slim = current.as_ref().is_some_and(|s| s.variant.eq_ignore_ascii_case("slim"));
-    let skin = match current {
-        Some(s) => texture(client, &s.url).await.ok(),
-        None => None,
+    // The skin and every cape at once
+    let skin = async {
+        match current {
+            Some(s) => texture(client, &s.url).await.ok(),
+            None => None,
+        }
     };
+    let pictures = futures_util::future::join_all(p.capes.iter().map(|c| texture(client, &c.url)));
+    let (skin, pictures) = futures_util::join!(skin, pictures);
     let mut capes = Vec::new();
-    for c in p.capes {
-        let png = texture(client, &c.url).await.unwrap_or_default();
+    for (c, png) in p.capes.into_iter().zip(pictures) {
+        let png = png.unwrap_or_default();
         let name = if c.alias.is_empty() { "Cape".into() } else { c.alias.replace('_', " ") };
         capes.push(WardrobeCape { id: c.id, name, active: c.state == "ACTIVE", png });
     }

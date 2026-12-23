@@ -496,7 +496,7 @@ pub fn apply_if_pending(app: &AppHandle, id: &str) {
 
 // ---------- commands ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn my_settings_info(app: AppHandle) -> Result<Option<MySettings>, String> {
     Ok(read_info(&dir(&app)?))
 }

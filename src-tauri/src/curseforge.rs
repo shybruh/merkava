@@ -619,7 +619,6 @@ async fn resolve_mod(
         if level.is_empty() {
             break;
         }
-        let mut infos = mods_by_id(client, &level).await?;
         let lookups: Vec<_> = level
             .iter()
             .map(|&mod_id| {
@@ -627,7 +626,9 @@ async fn resolve_mod(
                 async move { (mod_id, newest_file(&client, mod_id, &loaders, &mc).await) }
             })
             .collect();
-        let found: Vec<(u64, Result<Option<CfFile>, String>)> = futures_util::stream::iter(lookups).buffered(8).collect().await;
+        let files = futures_util::stream::iter(lookups).buffered(mr::LOOKUPS).collect::<Vec<(u64, Result<Option<CfFile>, String>)>>();
+        let (infos, found) = futures_util::join!(mods_by_id(client, &level), files);
+        let mut infos = infos?;
         let mut next = Vec::new();
         for (mod_id, file) in found {
             let info = infos.remove(&mod_id);
@@ -947,12 +948,13 @@ pub(crate) async fn newer_mods(client: &reqwest::Client, mods: &[(u64, u64)], lo
     if mods.is_empty() {
         return Ok(out);
     }
-    let dates = file_dates(client, &mods.iter().map(|m| m.1).collect::<Vec<_>>()).await?;
-    let results: Vec<(u64, u64, Result<Option<CfFile>, String>)> = futures_util::stream::iter(mods.iter().copied())
+    let ids: Vec<u64> = mods.iter().map(|m| m.1).collect();
+    let results = futures_util::stream::iter(mods.iter().copied())
         .map(|(project, file)| async move { (project, file, newest_file(client, project, loaders, mc).await) })
-        .buffer_unordered(6)
-        .collect()
-        .await;
+        .buffer_unordered(mr::LOOKUPS)
+        .collect::<Vec<(u64, u64, Result<Option<CfFile>, String>)>>();
+    let (dates, results) = futures_util::join!(file_dates(client, &ids), results);
+    let dates = dates?;
     let (mut first_error, mut failures) = (None, 0);
     for (project, current, result) in results {
         let newest = match result {

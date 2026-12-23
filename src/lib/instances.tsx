@@ -31,6 +31,10 @@ interface InstancesContextValue {
   deleteBackup: (id: string, backup: Backup) => Promise<void>;
 }
 
+/** Asked for as soon as the app's code runs, so the list is often there by the time the window draws */
+const firstList = isTauri() ? invoke<Instance[]>("instances_list") : null;
+firstList?.catch(() => {}); // told to the player below
+
 const InstancesContext = createContext<InstancesContextValue | null>(null);
 
 export function InstancesProvider({ children }: { children: ReactNode }) {
@@ -49,12 +53,12 @@ export function InstancesProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (!onDisk) return;
-    invoke<Instance[]>("instances_list")
+    if (!firstList) return;
+    firstList
       .then((list) => update(() => list))
       .catch((e) => toast.error("Couldn't load instances", { description: String(e) }))
       .finally(() => setLoaded(true));
-  }, [onDisk, update]);
+  }, [update]);
 
   const create = useCallback(
     async (instance: Instance) => {

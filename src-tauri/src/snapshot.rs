@@ -181,7 +181,7 @@ pub fn undo(snap: &Path, instance: &Path, mods_now: Vec<ModEntry>) -> Result<Vec
 
 // ---------- commands ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mods_undo_info(app: AppHandle, id: String) -> Result<Option<UndoInfo>, String> {
     Ok(info(&dir_for(&app, &id)?))
 }

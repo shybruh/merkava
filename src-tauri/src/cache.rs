@@ -62,7 +62,7 @@ fn clear_in(dir: &Path) -> Result<u64, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cache_load(app: AppHandle, name: String) -> Result<Option<String>, String> {
     load_in(&cache_dir(&app)?, &name)
 }
@@ -73,12 +73,12 @@ pub async fn cache_save(app: AppHandle, name: String, json: String) -> Result<()
     tauri::async_runtime::spawn_blocking(move || save_in(&dir, &name, &json)).await.map_err(err)?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cache_size(app: AppHandle) -> Result<u64, String> {
     Ok(size_in(&cache_dir(&app)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cache_clear(app: AppHandle) -> Result<u64, String> {
     clear_in(&cache_dir(&app)?)
 }

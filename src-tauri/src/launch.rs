@@ -415,11 +415,15 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     emit_progress(app, id, format!("Getting Minecraft {mc_version}…"), None);
     let layout = Layout { root: settings::data_dir(app)? };
     let client = &java_state.client;
-    let url = match java::manifest(java_state).await {
-        Ok(list) => list.iter().find(|v| v.id == mc_version).map(|v| v.url.clone()),
-        Err(_) => None, // offline: fine if we've launched this version before
+    let version = match minecraft::saved_version(&layout, &mc_version).await {
+        // Launched before: nothing to ask Mojang (and no waiting for an answer when offline)
+        Some(v) => v,
+        None => {
+            let list = java::manifest(java_state).await.ok();
+            let url = list.and_then(|l| l.iter().find(|v| v.id == mc_version).map(|v| v.url.clone()));
+            minecraft::load_version(client, &layout, &mc_version, url.as_deref()).await?
+        }
     };
-    let version = minecraft::load_version(client, &layout, &mc_version, url.as_deref()).await?;
     // Mod loader on top, at the instance's loader version (or the newest stable one)
     let loader = match loader {
         Some(l) => {

@@ -330,7 +330,7 @@ pub async fn packs_meta(app: AppHandle, state: State<'_, JavaState>, id: String,
 }
 
 /// Packs of this kind (data packs: in `world`, or the server's world).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn packs_list(app: AppHandle, id: String, kind: String, world: Option<String>) -> Result<Vec<InstalledPackFile>, String> {
     let (_, _, _, folder) = target(&app, &id, &kind, world.as_deref())?;
     list_folder(&folder)

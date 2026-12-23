@@ -244,14 +244,21 @@ fn system_candidate_homes() -> Vec<PathBuf> {
     homes
 }
 
+/// Folders of the Javas Merkava installed (not one that's still being unpacked)
+fn managed_homes(runtimes: &Path) -> Vec<PathBuf> {
+    child_dirs(runtimes).into_iter().filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect()
+}
+
+/// Merkava's own copy of this Java, if there is one
+fn detect_managed(runtimes: &Path, major: u32) -> Option<JavaInstall> {
+    managed_homes(runtimes).iter().filter_map(|home| inspect_home(home, true)).find(|j| j.major == major)
+}
+
 fn detect(runtimes: &Path) -> Vec<JavaInstall> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
 
-    let managed = child_dirs(runtimes)
-        .into_iter()
-        .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
-        .map(|p| (p, true));
+    let managed = managed_homes(runtimes).into_iter().map(|p| (p, true));
     let system = system_candidate_homes().into_iter().map(|p| (p, false));
 
     for (home, is_managed) in managed.chain(system) {
@@ -480,6 +487,7 @@ async fn install_to(
     let part = downloads.join(format!("{}.part", pkg.name));
     let resp = client
         .get(&pkg.link)
+        .header(reqwest::header::ACCEPT_ENCODING, "identity")
         .send()
         .await
         .map_err(err)?
@@ -596,6 +604,12 @@ pub async fn ensure_major(
     major: u32,
     report: impl Fn(&'static str, u64, u64),
 ) -> Result<JavaInstall, String> {
+    // Merkava's own copy wins anyway, so look there before searching the whole PC
+    let runtimes = runtimes_dir(app)?;
+    let own = tauri::async_runtime::spawn_blocking(move || detect_managed(&runtimes, major)).await.map_err(err)?;
+    if let Some(found) = own {
+        return Ok(found);
+    }
     if let Some(found) = detect_async(app).await?.into_iter().find(|j| j.major == major) {
         return Ok(found);
     }
@@ -628,6 +642,25 @@ pub async fn java_ensure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Launching finds Merkava's own Java without looking around the PC, and skips a half-unpacked one
+    #[test]
+    fn own_java_is_found_first() {
+        let runtimes = std::env::temp_dir().join("merkava-own-java-test");
+        let _ = std::fs::remove_dir_all(&runtimes);
+        for (folder, version) in [("temurin-17", "17.0.9"), ("temurin-21", "21.0.5"), (".extract-25", "25.0.1")] {
+            let home = runtimes.join(folder);
+            std::fs::create_dir_all(home.join("bin")).unwrap();
+            std::fs::write(home.join("bin").join(JAVA_BIN), b"").unwrap();
+            std::fs::write(home.join("release"), format!("JAVA_VERSION=\"{version}\"\n")).unwrap();
+        }
+        let found = detect_managed(&runtimes, 21).unwrap();
+        assert_eq!((found.major, found.managed), (21, true));
+        assert!(found.home.ends_with("temurin-21"));
+        assert!(detect_managed(&runtimes, 8).is_none());
+        assert!(detect_managed(&runtimes, 25).is_none());
+        std::fs::remove_dir_all(&runtimes).unwrap();
+    }
 
     /// MERKAVA_TEST_JAVA_MAJOR=25: installs that Temurin into Merkava's runtimes folder, like a launch would.
     #[test]

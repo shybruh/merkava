@@ -15,7 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDownloads, loaderLabel } from "@/lib/format";
 import { SearchFilters } from "@/components/SearchFilters";
 import { openExternal } from "@/components/instances/fields";
-import { projectUrl, sourceName, type SortKey } from "@/lib/projects";
+import { loadAhead, projectUrl, sourceName, type SortKey } from "@/lib/projects";
 import { useDebounced } from "@/lib/use-debounced";
 import { PAGE_SIZE, useProjectSearch } from "@/lib/use-project-search";
 import { cardIn } from "@/lib/motion";
@@ -180,6 +180,7 @@ export function ModpacksPage({ instances, mcVersions, onInstall }: ModpacksPageP
                   // did was smear the list's edge into a glow on the first column (glass theme)
                   <Card
                     key={pack.id}
+                    {...loadAhead(pack)}
                     style={arrive.style}
                     className={cn("transition-colors [backdrop-filter:none] hover:bg-white/8", arrive.className)}
                   >

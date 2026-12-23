@@ -513,7 +513,8 @@ fn too_slow(got: u64, elapsed: Duration) -> bool {
 async fn fetch(client: &reqwest::Client, d: &Download, url: &str, give_up_if_slow: bool, received: &AtomicU64) -> Result<u64, Failure> {
     use tokio::io::AsyncWriteExt;
     let started = std::time::Instant::now();
-    let resp = client.get(url).send().await.map_err(|e| Failure::Retry(e.to_string()))?;
+    // As it is, not compressed on the way: the size and checksum are those of the file itself
+    let resp = client.get(url).header(reqwest::header::ACCEPT_ENCODING, "identity").send().await.map_err(|e| Failure::Retry(e.to_string()))?;
     let status = resp.status();
     if !status.is_success() {
         let msg = format!("server said {status}");
@@ -727,15 +728,19 @@ pub async fn download_missing(
     Ok(())
 }
 
+/// The version JSON kept from an earlier launch
+pub async fn saved_version(layout: &Layout, id: &str) -> Option<Version> {
+    let text = tokio::fs::read_to_string(layout.version_dir(id).join(format!("{id}.json"))).await.ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// The version JSON, from `versions/<id>/<id>.json` if we already have it (works offline),
 /// otherwise from Mojang via `url`.
 pub async fn load_version(client: &reqwest::Client, layout: &Layout, id: &str, url: Option<&str>) -> Result<Version, String> {
-    let file = layout.version_dir(id).join(format!("{id}.json"));
-    if let Ok(text) = tokio::fs::read_to_string(&file).await {
-        if let Ok(v) = serde_json::from_str(&text) {
-            return Ok(v);
-        }
+    if let Some(v) = saved_version(layout, id).await {
+        return Ok(v);
     }
+    let file = layout.version_dir(id).join(format!("{id}.json"));
     let url = url.ok_or_else(|| format!("Couldn't find Minecraft {id}. Are you online?"))?;
     let text = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(err)?.text().await.map_err(err)?;
     let version: Version = serde_json::from_str(&text).map_err(|e| format!("Mojang's file for {id} couldn't be read: {e}"))?;

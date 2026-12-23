@@ -173,7 +173,7 @@ pub async fn instance_add_files(app: AppHandle, java: State<'_, JavaState>, id: 
 
 /// What each dropped path is, for the Instances page: "modpack", "folder" (maybe an instance to
 /// import) or "other".
-#[tauri::command]
+#[tauri::command(async)]
 pub fn classify_drop(paths: Vec<String>) -> Vec<String> {
     paths
         .iter()

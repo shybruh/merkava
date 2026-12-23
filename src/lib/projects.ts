@@ -258,6 +258,26 @@ export async function projectVersions(project: Pick<Project, "id" | "source">): 
   );
 }
 
+/** There's one pointer, so one timer (a card can redraw while it's rested on) */
+let restTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * For a card that opens a project's page: resting the pointer on it starts loading the page, so it's
+ * usually there by the click. Passing over cards on the way elsewhere asks for nothing.
+ */
+export function loadAhead(project: Pick<Project, "id" | "source">) {
+  return {
+    onPointerEnter: () => {
+      clearTimeout(restTimer);
+      restTimer = setTimeout(() => {
+        projectDetails(project.source, project.id).catch(() => {});
+        projectVersions(project).catch(() => {});
+      }, 150);
+    },
+    onPointerLeave: () => clearTimeout(restTimer),
+  };
+}
+
 export interface ModInstallResult {
   mods: InstalledMod[];
   /** Titles of everything installed, the requested mod first */

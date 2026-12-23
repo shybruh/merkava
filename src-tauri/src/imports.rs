@@ -289,7 +289,7 @@ pub async fn import_scan_folder(app: AppHandle, path: String) -> Result<Vec<Impo
 // ---------- modpack files ----------
 
 /// What a modpack file on disk is: an `.mrpack` or a CurseForge pack zip.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn modpack_file_info(path: String) -> Result<PackFileInfo, String> {
     let path = Path::new(&path);
     if let Some(info) = mr::read_pack_header(path)? {

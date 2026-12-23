@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -119,17 +120,18 @@ async fn find_mod_updates(
         .map_err(err)?
     };
     let hashes: Vec<String> = hashed.iter().map(|(_, h)| h.clone()).collect();
-    let by_hash = mr::newer_mods_by_hash(client, &hashes, &loaders, &mc).await?;
-    let mut out: Vec<(ModEntry, Candidate)> = hashed.iter().filter_map(|(i, h)| Some((mods[*i].clone(), by_hash.get(h)?.clone()))).collect();
-
-    // CurseForge, by file id
-    let mut warning = None;
+    // CurseForge, by file id, asked at the same time
     let cf: Vec<(u64, u64)> = mods
         .iter()
         .filter(|m| m.source == "curseforge")
         .filter_map(|m| Some((m.id.parse().ok()?, m.version_id.as_deref()?.parse().ok()?)))
         .collect();
-    match curseforge::newer_mods(client, &cf, &loaders, &mc).await {
+    let (by_hash, by_id) = futures_util::join!(mr::newer_mods_by_hash(client, &hashes, &loaders, &mc), curseforge::newer_mods(client, &cf, &loaders, &mc));
+    let by_hash = by_hash?;
+    let mut out: Vec<(ModEntry, Candidate)> = hashed.iter().filter_map(|(i, h)| Some((mods[*i].clone(), by_hash.get(h)?.clone()))).collect();
+
+    let mut warning = None;
+    match by_id {
         Ok(found) => out.extend(mods.iter().filter(|m| m.source == "curseforge").filter_map(|m| Some((m.clone(), found.get(&m.id.parse().ok()?)?.clone())))),
         Err(e) => warning = Some(format!("Couldn't check CurseForge mods: {e}")),
     }
@@ -181,11 +183,31 @@ fn apply_mod_update(entry: &mut ModEntry, c: &Candidate) {
     }
 }
 
-/// Download `c` and put it in place of the mod `old`, keeping it on or off as it was. The old jar
-/// is kept in the undo snapshot `snap` first.
-async fn swap_in_mod(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, old: &ModEntry, c: &Candidate, snap: &Path) -> Result<(), String> {
-    let download = Download { url: c.url.clone(), path: dir.join("mods").join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
-    minecraft::download_one(client, &download).await?;
+/// How many updates download at once
+const PARALLEL_UPDATES: usize = 8;
+
+/// Download these into `folder`, several at once, handing back each one as it's done
+fn download_updates<T: Send + 'static>(
+    client: &reqwest::Client,
+    folder: &Path,
+    found: Vec<(T, Candidate)>,
+) -> impl futures_util::Stream<Item = (T, Candidate, Result<(), String>)> + Send {
+    let (client, folder) = (client.clone(), folder.to_path_buf());
+    futures_util::stream::iter(found)
+        .map(move |(old, c)| {
+            let client = client.clone();
+            let download = Download { url: c.url.clone(), path: folder.join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
+            async move {
+                let result = minecraft::download_one(&client, &download).await.map(|_| ());
+                (old, c, result)
+            }
+        })
+        .buffer_unordered(PARALLEL_UPDATES)
+}
+
+/// Put `c`, already downloaded into the mods folder, in place of the mod `old`, keeping it on or
+/// off as it was. The old jar is kept in the undo snapshot `snap` first.
+fn swap_in_mod(app: &AppHandle, id: &str, old: &ModEntry, c: &Candidate, snap: &Path) -> Result<(), String> {
     instances::modify_meta(app, id, |meta, dir| {
         let mut mods = mr::mods_of(meta);
         let entry = mods.iter_mut().find(|m| m.id == old.id).ok_or("That mod was removed")?;
@@ -235,7 +257,8 @@ pub async fn mod_set_version(app: AppHandle, state: State<'_, JavaState>, id: St
         let d = dir.clone();
         let s = snap.clone();
         tauri::async_runtime::spawn_blocking(move || snapshot::begin(&s, &d, &label, mods)).await.map_err(err)??;
-        let result = swap_in_mod(&app, client, &id, &dir, &old, &c, &snap).await;
+        let download = Download { url: c.url.clone(), path: dir.join("mods").join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
+        let result = minecraft::download_one(client, &download).await.and_then(|_| swap_in_mod(&app, &id, &old, &c, &snap));
         snapshot::finish(&snap);
         result?;
     }
@@ -258,13 +281,18 @@ pub async fn mods_update(app: AppHandle, state: State<'_, JavaState>, id: String
         let (d, s, mods) = (dir.clone(), snap.clone(), mr::mods_of(&meta));
         tauri::async_runtime::spawn_blocking(move || snapshot::begin(&s, &d, &label, mods)).await.map_err(err)??;
     }
-    for (old, c) in found {
-        match swap_in_mod(&app, client, &id, &dir, &old, &c, &snap).await {
+    let mods_dir = dir.join("mods");
+    let mut downloads = std::pin::pin!(download_updates(client, &mods_dir, found));
+    while let Some((old, c, downloaded)) = downloads.next().await {
+        match downloaded.and_then(|()| swap_in_mod(&app, &id, &old, &c, &snap)) {
             Ok(()) => updated.push(c.title.clone().filter(|_| old.source == "local").unwrap_or(old.title)),
             Err(e) => failed.push(format!("{}: {e}", old.title)),
         }
     }
     snapshot::finish(&snap);
+    // They finish in any order
+    updated.sort_by_key(|t| t.to_lowercase());
+    failed.sort_by_key(|t| t.to_lowercase());
     Ok(UpdateResult { items: mr::mods_of(&instances::read_meta(&dir)?), updated, failed })
 }
 
@@ -301,6 +329,7 @@ async fn find_pack_updates(
     let cf_dates = curseforge::file_dates(client, &cf_ids).await.unwrap_or_default();
 
     let (mut out, mut warning) = (Vec::new(), None);
+    let mut lookups = Vec::new();
     for (hash, file_name) in hashes {
         let (source, project, current_date) = if let Some(k) = known.get(&hash) {
             ("modrinth", k.project_id.clone(), Some(k.date.clone()))
@@ -310,7 +339,14 @@ async fn find_pack_updates(
         } else {
             continue;
         };
-        let latest = match packs::newest_file(client, source, &project, meta, kind).await {
+        lookups.push(async move {
+            let latest = packs::newest_file(client, source, &project, meta, kind).await;
+            (hash, file_name, source, project, current_date, latest)
+        });
+    }
+    let answers: Vec<_> = futures_util::stream::iter(lookups).buffered(mr::LOOKUPS).collect().await;
+    for (hash, file_name, source, project, current_date, latest) in answers {
+        let latest = match latest {
             Ok(f) => f,
             Err(e) => {
                 warning.get_or_insert(format!("{file_name}: {e}"));
@@ -424,10 +460,10 @@ pub async fn packs_update(
     let folder = packs::pack_dir(&dir, &meta, kind, world.as_deref())?;
     let world_key = packs::world_key(&meta, kind, world.as_deref()).map(str::to_string);
     let (mut updated, mut failed) = (Vec::new(), Vec::new());
-    for (old, c) in found {
-        let download = Download { url: c.url.clone(), path: folder.join(&c.file_name), sha1: c.sha1.clone(), size: c.size };
-        let result = match minecraft::download_one(client, &download).await {
-            Ok(_) => instances::modify_meta(&app, &id, |meta, dir| {
+    let mut downloads = std::pin::pin!(download_updates(client, &folder, found));
+    while let Some((old, c, downloaded)) = downloads.next().await {
+        let result = match downloaded {
+            Ok(()) => instances::modify_meta(&app, &id, |meta, dir| {
                 if old != c.file_name {
                     remove_if_exists(&folder.join(&old))?;
                 }
@@ -443,6 +479,8 @@ pub async fn packs_update(
             Err(e) => failed.push(format!("{old}: {e}")),
         }
     }
+    updated.sort_by_key(|f| f.to_lowercase());
+    failed.sort_by_key(|f| f.to_lowercase());
     Ok(UpdateResult { items: packs::list_folder(&folder)?, updated, failed })
 }
 
@@ -541,6 +579,51 @@ pub async fn modpack_update(app: AppHandle, state: State<'_, JavaState>, id: Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Live: ten mods one at a time against `download_updates`; a broken one doesn't stop the others.
+    #[test]
+    #[ignore = "network"]
+    fn live_updates_download_together() {
+        tauri::async_runtime::block_on(async {
+            let client = minecraft::http_client();
+            let mut found = Vec::new();
+            for slug in ["sodium", "lithium", "fabric-api", "iris", "modmenu", "entityculling", "ferrite-core", "sodium-extra", "jei", "cloth-config"] {
+                let url = format!("https://api.modrinth.com/v2/project/{slug}/version?loaders={}&game_versions={}&include_changelog=false", mr::encode(r#"["fabric"]"#), mr::encode(r#"["1.21.1"]"#));
+                let list: Vec<Value> = minecraft::get_json(&client, &url).await.unwrap();
+                let f = &list[0]["files"][0];
+                found.push((slug, Candidate {
+                    project_id: slug.into(),
+                    source: "modrinth",
+                    title: None,
+                    version_id: "v".into(),
+                    version: "1".into(),
+                    url: f["url"].as_str().unwrap().into(),
+                    file_name: format!("{slug}.jar"),
+                    sha1: f["hashes"]["sha1"].as_str().map(str::to_string),
+                    size: f["size"].as_u64().unwrap(),
+                }));
+            }
+            let dir = temp("merkava-updates-together");
+            // Once first, so the site's nearest copy is equally warm for both
+            for round in 0..2 {
+                let start = std::time::Instant::now();
+                for (_, c) in &found {
+                    minecraft::download_one(&client, &Download { url: c.url.clone(), path: dir.join("one").join(&c.file_name), sha1: c.sha1.clone(), size: c.size }).await.unwrap();
+                }
+                let one = start.elapsed();
+                let start = std::time::Instant::now();
+                let done: Vec<_> = download_updates(&client, &dir.join("many"), found.clone()).collect().await;
+                println!("UPDATES round {round}: one at a time {one:.1?}, together {:.1?}", start.elapsed());
+                assert!(done.iter().all(|(_, _, r)| r.is_ok()));
+            }
+            let mut broken = found.clone();
+            broken[3].1.url = "https://cdn.modrinth.com/data/nope/nope.jar".into();
+            let done: Vec<_> = download_updates(&client, &dir.join("broken"), broken).collect().await;
+            assert_eq!(done.iter().filter(|(_, _, r)| r.is_err()).map(|(s, _, _)| *s).collect::<Vec<_>>(), ["iris"]);
+            assert_eq!(done.len(), 10);
+            std::fs::remove_dir_all(&dir).unwrap();
+        });
+    }
 
     fn entry(id: &str, file: &str, pack: bool, enabled: bool) -> ModEntry {
         let mut m = mr::local_mod(file);

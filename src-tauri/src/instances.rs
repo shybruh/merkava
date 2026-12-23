@@ -209,7 +209,7 @@ pub fn modify_meta<T>(
 }
 
 /// Re-read one instance from disk (after a server stops and its settings were read back).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn instance_get(app: AppHandle, id: String) -> Result<InstanceView, String> {
     view_by_id(&app, &id)
 }
@@ -564,12 +564,26 @@ pub fn instance_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 pub async fn instances_list(app: AppHandle) -> Result<Vec<InstanceView>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let data = settings::data_dir(&app)?;
+        let entries = read_registry(&data)?.instances;
+        // Read side by side: the list is what the whole window waits for at the start, and one
+        // folder on a sleeping drive shouldn't hold up reading the others
+        let read = |entry: &RegistryEntry| match read_meta(&entry.path) {
+            Ok(meta) if meta.id == entry.id => view(&app, meta, &entry.path).map(Ok),
+            other => Ok(Err(other.map(|_| ()))),
+        };
+        let mut views = Vec::with_capacity(entries.len());
+        for some in entries.chunks(16) {
+            views.extend(std::thread::scope(|s| {
+                let threads: Vec<_> = some.iter().map(|e| s.spawn(|| read(e))).collect();
+                threads.into_iter().map(|t| t.join().map_err(|_| "Couldn't read an instance".to_string())?).collect::<Vec<Result<_, String>>>()
+            }));
+        }
         let mut out = Vec::new();
-        for entry in read_registry(&data)?.instances {
-            match read_meta(&entry.path) {
-                Ok(meta) if meta.id == entry.id => out.push(view(&app, meta, &entry.path)?),
-                Ok(_) => eprintln!("[instances] {} belongs to another instance, skipping", entry.path.display()),
-                Err(e) => eprintln!("[instances] skipping {}: {e}", entry.id),
+        for (entry, view) in entries.iter().zip(views) {
+            match view? {
+                Ok(v) => out.push(v),
+                Err(Ok(())) => eprintln!("[instances] {} belongs to another instance, skipping", entry.path.display()),
+                Err(Err(e)) => eprintln!("[instances] skipping {}: {e}", entry.id),
             }
         }
         Ok(out)

@@ -20,6 +20,13 @@ Template for the next release (copy it above the newest one):
 ### Added
 - **Small animations.** Cards arrive one after another, the highlight in the sidebar and on switches slides to what you picked, Play shimmers while the game launches, Install fills up and then draws a tick, and lists close the gap when you remove something. They stop by themselves, pause while Merkava is minimised, and stay off if Windows' animation effects are off.
 
+### Changed
+- **Updating several mods or packs is much faster.** They download together instead of one after another.
+- **Less waiting before the game starts.** For a version you've played before, Merkava no longer asks Mojang for its version list first, and it looks for its own Java before searching the rest of your PC. Starting without internet no longer waits for that list to time out.
+- **Searches, version lists and mod pages use much less data**, because Merkava now asks for them compressed.
+- Resting the pointer on a mod or modpack starts loading its page, so it's often ready when you click. Search results also start a little sooner after you stop typing.
+- The instances list is read earlier and all at once when Merkava starts, and saved searches no longer hold up the window while they load.
+
 ## [0.7.9] - 2026-12-22
 
 ### Added
