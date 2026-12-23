@@ -37,12 +37,14 @@ export interface MinecraftVersion {
 }
 
 /** Resolves once the game/server process is running. Rejects with a readable message.
- *  `world` opens that world (a folder in saves/) straight away (Minecraft 1.20+). */
-export const launchInstance = (id: string, account: Account | null, world?: string) =>
+ *  `world` opens that world (a folder in saves/) straight away (Minecraft 1.20+).
+ *  `useInstalled`, for Bedrock games: play the version that's installed, or replace it. */
+export const launchInstance = (id: string, account: Account | null, world?: string, useInstalled?: boolean) =>
   invoke<void>("instance_launch", {
     id,
     account: account && { username: account.username, uuid: account.uuid, type: account.type },
     world: world ?? null,
+    useInstalled: useInstalled ?? null,
   });
 
 /** Minecraft 1.20+ can open a world or server straight from the launcher */

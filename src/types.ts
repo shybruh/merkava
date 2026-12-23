@@ -2,7 +2,7 @@ export type Page = "instances" | "modpacks" | "skins" | "news" | "settings";
 
 export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
 
-/** Java unless an instance says otherwise. Bedrock instances are servers for now. */
+/** Java unless an instance says otherwise */
 export type Edition = "java" | "bedrock";
 
 /** A game install you play, or a dedicated server you host */
@@ -124,6 +124,8 @@ export interface Instance {
   edition?: Edition;
   /** Bedrock: `mcVersion` is a preview */
   preview?: boolean;
+  /** Bedrock games: Windows' number for `mcVersion` ("1.26.7101.0") */
+  bedrockPackage?: string;
   name: string;
   mcVersion: string;
   loader: ModLoader;

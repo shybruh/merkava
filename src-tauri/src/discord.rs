@@ -180,7 +180,9 @@ fn describe(meta: &InstanceMeta) -> (String, String) {
         _ => meta.name.clone(),
     };
     let mc = text("mcVersion");
-    let version = format!("Minecraft {mc} · {}", loader_name(&text("loader")));
+    let loader = text("loader");
+    let flavor = if crate::bedrock::is_bedrock(meta) { "Bedrock" } else { loader_name(&loader) };
+    let version = format!("Minecraft {mc} · {flavor}");
     (title, version)
 }
 

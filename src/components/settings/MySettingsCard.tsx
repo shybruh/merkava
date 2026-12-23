@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { isBedrockGame } from "@/lib/bedrock";
 import { useInstances } from "@/lib/instances";
 import { PART_INFO, clearMySettings, modTitles, saveMySettings, setMySettings, useMySettings, type MyPart } from "@/lib/my-settings";
 
@@ -20,7 +21,10 @@ export function MySettingsCard() {
   const { instances } = useInstances();
   // Game instances, most recently played first: the likeliest place someone set things up
   const games = useMemo(
-    () => instances.filter((i) => i.kind === "client").sort((a, b) => (b.lastPlayed ?? "").localeCompare(a.lastPlayed ?? "")),
+    () =>
+      instances
+        .filter((i) => i.kind === "client" && !isBedrockGame(i))
+        .sort((a, b) => (b.lastPlayed ?? "").localeCompare(a.lastPlayed ?? "")),
     [instances],
   );
   const [picked, setPicked] = useState<string | null>(null);
@@ -69,7 +73,9 @@ export function MySettingsCard() {
                       id={id}
                       className="mt-0.5"
                       checked={on}
-                      onCheckedChange={(checked) => update(checked ? [...mine.parts, part] : mine.parts.filter((p) => p !== part), mine.auto)}
+                      onCheckedChange={(checked) =>
+                        update(checked ? [...mine.parts, part] : mine.parts.filter((p) => p !== part), mine.auto)
+                      }
                     />
                     <div className="min-w-0">
                       <Label htmlFor={id}>{PART_INFO[part].label}</Label>

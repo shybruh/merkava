@@ -1,49 +1,82 @@
-// Bedrock instances: what sets them apart from Java ones, the server versions Mojang offers, and
-// the packs in a server (src-tauri/src/bedrock.rs). Only servers for now, no Bedrock games.
+// Bedrock instances: what sets them apart from Java ones, the versions there are, and the packs in
+// a server (src-tauri/src/bedrock.rs for servers, bedrock_game.rs for the game).
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useInstances } from "@/lib/instances";
-import type { Instance } from "@/types";
+import type { Instance, InstanceKind } from "@/types";
 
 export const isBedrock = (i: Pick<Instance, "edition">) => i.edition === "bedrock";
+
+/** The game itself. It uses Minecraft's own data folder, so its worlds aren't in the instance. */
+export const isBedrockGame = (i: Pick<Instance, "edition" | "kind">) => isBedrock(i) && i.kind === "client";
 
 export interface BedrockVersion {
   id: string;
   preview: boolean;
+  /** Games: Windows' number for this version */
+  package?: string;
 }
 
 export const bedrockVersionLabel = (v: BedrockVersion) => (v.preview ? `${v.id} (Preview)` : v.id);
 
-const previewVersions: BedrockVersion[] = [
-  { id: "1.26.71.1", preview: false },
-  { id: "1.27.0.22", preview: true },
-];
+const previewVersions: Record<InstanceKind, BedrockVersion[]> = {
+  server: [
+    { id: "1.26.71.1", preview: false },
+    { id: "1.27.0.22", preview: true },
+  ],
+  client: [
+    { id: "1.26.71.01", preview: false, package: "1.26.7101.0" },
+    { id: "1.26.70.03", preview: false, package: "1.26.7003.0" },
+    { id: "1.21.120.04", preview: false, package: "1.21.12004.0" },
+    { id: "1.27.0.22", preview: true, package: "1.27.22.0" },
+  ],
+};
 
-let asked: Promise<BedrockVersion[]> | null = null;
+const asked: Partial<Record<InstanceKind, Promise<BedrockVersion[]>>> = {};
 
-/** The newest release and preview: Mojang doesn't offer older ones. Asked once, again after a failure. */
-function bedrockVersions(): Promise<BedrockVersion[]> {
-  asked ??= (isTauri() ? invoke<BedrockVersion[]>("bedrock_versions") : Promise.resolve(previewVersions)).catch((e) => {
-    asked = null;
+/** Servers: only the newest release and preview, Mojang doesn't offer older ones. Games: everything
+ *  since 1.21.120, releases first. Asked once, again after a failure. */
+function bedrockVersions(kind: InstanceKind): Promise<BedrockVersion[]> {
+  const command = kind === "server" ? "bedrock_versions" : "bedrock_game_versions";
+  return (asked[kind] ??= (isTauri() ? invoke<BedrockVersion[]>(command) : Promise.resolve(previewVersions[kind])).catch((e) => {
+    asked[kind] = undefined;
     throw e;
-  });
-  return asked;
+  }));
+}
+
+export interface BedrockGameStatus {
+  /** Windows' number for the installed version */
+  installed: string | null;
+  /** Where Minecraft keeps worlds and packs, once there is one */
+  dataFolder: string | null;
+}
+
+export const bedrockGameStatus = (preview: boolean): Promise<BedrockGameStatus> =>
+  isTauri()
+    ? invoke("bedrock_game_status", { preview })
+    : Promise.resolve({ installed: "1.26.7003.0", dataFolder: "C:\\Users\\you\\AppData\\Roaming\\Minecraft Bedrock" });
+
+/** "1.26.7101.0" -> "1.26.71.01", the way Minecraft shows it. Early 1.21 and x.0 versions differ, so
+ *  the list decides when it knows the version. */
+export function packageLabel(number: string, versions: BedrockVersion[]): string {
+  return versions.find((v) => v.package === number)?.id ?? number;
 }
 
 /** Loaded while `wanted`; empty until the answer is in */
-export function useBedrockVersions(wanted: boolean): { versions: BedrockVersion[]; error: string | null } {
+export function useBedrockVersions(wanted: boolean, kind: InstanceKind = "server"): { versions: BedrockVersion[]; error: string | null } {
   const [state, setState] = useState<{ versions: BedrockVersion[]; error: string | null }>({ versions: [], error: null });
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    bedrockVersions()
+    setState({ versions: [], error: null }); // the other kind's, when it changes
+    bedrockVersions(kind)
       .then((versions) => current && setState({ versions, error: null }))
       .catch((e) => current && setState({ versions: [], error: String(e) }));
     return () => {
       current = false;
     };
-  }, [wanted]);
+  }, [wanted, kind]);
   return state;
 }
 

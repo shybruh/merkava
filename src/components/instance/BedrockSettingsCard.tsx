@@ -2,13 +2,22 @@ import { Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { bedrockVersionLabel, newerVersions, useBedrockVersions, useChangeBedrockVersion } from "@/lib/bedrock";
+import { bedrockVersionLabel, isBedrockGame, newerVersions, useBedrockVersions, useChangeBedrockVersion } from "@/lib/bedrock";
+import { useInstances } from "@/lib/instances";
 import type { Instance } from "@/types";
 
 export function BedrockSettingsCard({ instance, busy }: { instance: Instance; busy: boolean }) {
-  const { versions, error } = useBedrockVersions(true);
+  const game = isBedrockGame(instance);
+  const { versions, error } = useBedrockVersions(true, instance.kind);
+  const { save } = useInstances();
   const { change, changing } = useChangeBedrockVersion(instance);
-  const choices = [{ id: instance.mcVersion, preview: !!instance.preview }, ...newerVersions(instance, versions)];
+  const current = { id: instance.mcVersion, preview: !!instance.preview, package: instance.bedrockPackage };
+  // The game can go back to an older version (its worlds are backed up when it's installed)
+  const choices = game
+    ? versions.some((v) => v.id === current.id)
+      ? versions
+      : [current, ...versions]
+    : [current, ...newerVersions(instance, versions)];
   const items = choices.map((v) => ({ value: v.id, label: bedrockVersionLabel(v) }));
 
   return (
@@ -25,7 +34,14 @@ export function BedrockSettingsCard({ instance, busy }: { instance: Instance; bu
             disabled={busy || changing}
             onValueChange={(id) => {
               const picked = choices.find((v) => v.id === id);
-              if (picked && picked.id !== instance.mcVersion) void change(picked);
+              if (!picked || picked.id === instance.mcVersion) return;
+              if (!game) return void change(picked);
+              void save(instance.id, (i) => ({
+                ...i,
+                mcVersion: picked.id,
+                preview: picked.preview || undefined,
+                bedrockPackage: picked.package,
+              }));
             }}
           >
             <SelectTrigger className="w-56">
@@ -42,7 +58,10 @@ export function BedrockSettingsCard({ instance, busy }: { instance: Instance; bu
           {changing && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
         </div>
         <p className="text-xs text-muted-foreground">
-          {error ?? "The world is backed up before the version changes. It can't go back to an older version afterwards."}
+          {error ??
+            (game
+              ? "Installed the next time you play, after a backup of your worlds. Worlds from a newer version may not open in an older one."
+              : "The world is backed up before the version changes. It can't go back to an older version afterwards.")}
         </p>
       </CardContent>
     </Card>

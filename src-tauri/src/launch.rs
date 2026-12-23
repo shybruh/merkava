@@ -75,6 +75,8 @@ struct Running {
     stdin: Option<ChildStdin>,
     kind: Kind,
     stopped: Arc<Mutex<bool>>,
+    /// A Bedrock game: `child` only watches it, the game itself is this process
+    bedrock_game: Option<u32>,
 }
 
 type LogBuffer = Arc<Mutex<VecDeque<String>>>;
@@ -305,7 +307,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, program: &Path, args: &[String],
 
     app.state::<LaunchState>().running.lock().unwrap().insert(
         id.into(),
-        Running { child: child.clone(), stdin, kind, stopped: stopped.clone() },
+        Running { child: child.clone(), stdin, kind, stopped: stopped.clone(), bedrock_game: None },
     );
 
     // Watch for the process to end
@@ -352,14 +354,24 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, program: &Path, args: &[String],
     Ok(())
 }
 
-async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Option<LaunchAccount>, world: Option<String>) -> Result<(), String> {
+async fn launch(
+    app: &AppHandle,
+    java_state: &JavaState,
+    id: &str,
+    account: Option<LaunchAccount>,
+    world: Option<String>,
+    use_installed: Option<bool>,
+) -> Result<(), String> {
     // A new game instance gets the player's saved settings the first time it starts
     crate::my_settings::apply_if_pending(app, id);
     let dir = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&dir)?;
     let mc_version = text_field(&meta, "mcVersion").ok_or("This instance has no Minecraft version")?.to_string();
     if crate::bedrock::is_bedrock(&meta) {
-        return launch_bedrock(app, &java_state.client, id, &dir, &meta, &mc_version).await;
+        return match meta.kind {
+            Kind::Server => launch_bedrock(app, &java_state.client, id, &dir, &meta, &mc_version).await,
+            Kind::Client => play_bedrock(app, &java_state.client, id, &dir, &meta, use_installed).await,
+        };
     }
     let loader_name = text_field(&meta, "loader").unwrap_or("vanilla").to_string();
     let loader = match loader_name.as_str() {
@@ -616,19 +628,53 @@ async fn launch_bedrock(app: &AppHandle, client: &reqwest::Client, id: &str, dir
     if !cfg!(windows) {
         return Err("Bedrock servers only work on Windows for now".into());
     }
-    if meta.kind != Kind::Server {
-        return Err("Merkava can't start Bedrock games yet, only Bedrock servers".into());
-    }
     if !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {
         return Err("Accept the Minecraft EULA in the Server tab first".into());
     }
     instances::write_settings_files(dir, meta)?;
     let preview = meta.rest.get("preview").and_then(Value::as_bool).unwrap_or(false);
     crate::bedrock::install(client, &settings::data_dir(app)?, dir, version, preview, |message, percent| emit_progress(app, id, message, percent)).await?;
+    if meta.server.as_ref().is_some_and(|s| s.playit) {
+        emit_progress(app, id, "Getting its address from playit…", None);
+    }
+    let address = crate::playit::prepare_bedrock(app, id).await;
     emit_progress(app, id, "Starting server…", Some(100.0));
+    let port = meta.server.as_ref().map(|s| s.port).unwrap_or_default();
     let game: GameSettings = meta.rest.get("game").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
-    spawn(app, id, meta.kind, &dir.join(crate::bedrock::EXE), &[], dir, priority_flags(&game.priority))?;
-    crate::playit::server_started(app, id);
+    crate::bedrock::set_public_address(dir, address, port)
+        .and_then(|_| spawn(app, id, meta.kind, &dir.join(crate::bedrock::EXE), &[], dir, priority_flags(&game.priority)))
+        .inspect_err(|_| crate::playit::server_stopped(app, id))?;
+    // In the Console too, so a join that fails can be checked against playit.gg
+    if let (Some((ip, public)), Some(shared)) = (address, crate::playit::address(id)) {
+        let line = format!("[Merkava] Shared with playit. Players join at {shared} (game traffic: {ip}:{public} to port {port})");
+        let _ = app.emit(LOG_EVENT, LogLine { id: id.into(), line: line.clone() });
+        app.state::<LaunchState>().logs.lock().unwrap().entry(id.into()).or_default().lock().unwrap().push_back(line);
+    }
+    Ok(())
+}
+
+/// The Bedrock game: Windows installs and opens it, Merkava waits for it to close
+async fn play_bedrock(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, meta: &InstanceMeta, use_installed: Option<bool>) -> Result<(), String> {
+    let package = text_field(meta, "bedrockPackage").unwrap_or("");
+    let preview = meta.rest.get("preview").and_then(Value::as_bool).unwrap_or(false);
+    let data = settings::data_dir(app)?;
+    let started = crate::bedrock_game::start(client, &data, package, preview, use_installed, |message, percent| emit_progress(app, id, message, percent)).await;
+    let pid = match started {
+        Ok(pid) => pid,
+        Err(e) => {
+            // Also in the Log tab: Windows' errors are long, and the message on screen goes away
+            let _ = app.emit(LOG_EVENT, LogLine { id: id.into(), line: e.clone() });
+            let state = app.state::<LaunchState>();
+            state.logs.lock().unwrap().entry(id.into()).or_default().lock().unwrap().push_back(e.clone());
+            return Err(e);
+        }
+    };
+    let (program, args) = crate::bedrock_game::watcher(pid);
+    spawn(app, id, meta.kind, &program, &args, dir, 0)?;
+    if let Some(r) = app.state::<LaunchState>().running.lock().unwrap().get_mut(id) {
+        r.bedrock_game = Some(pid);
+    }
+    crate::discord::game_started(app, meta, instances::has_icon(dir, meta.kind));
     Ok(())
 }
 
@@ -662,6 +708,7 @@ pub async fn instance_launch(
     id: String,
     account: Option<LaunchAccount>,
     world: Option<String>,
+    use_installed: Option<bool>,
 ) -> Result<(), String> {
     if launch_state.running.lock().unwrap().contains_key(&id) {
         return Err("It's already running".into());
@@ -670,7 +717,7 @@ pub async fn instance_launch(
         return Err("It's already starting".into());
     }
     let _guard = StartingGuard { set: &launch_state.starting, id: id.clone() };
-    launch(&app, &java_state, &id, account, world).await
+    launch(&app, &java_state, &id, account, world, use_installed).await
 }
 
 /// Servers are asked to save and stop (like typing `stop`); `force` or a game client is killed.
@@ -679,6 +726,9 @@ pub fn instance_stop(state: State<'_, LaunchState>, id: String, force: bool) -> 
     let mut running = state.running.lock().unwrap();
     let r = running.get_mut(&id).ok_or("It isn't running")?;
     *r.stopped.lock().unwrap() = true;
+    if let Some(pid) = r.bedrock_game {
+        return crate::bedrock_game::close(pid, force);
+    }
     if r.kind == Kind::Server && !force {
         if let Some(stdin) = r.stdin.as_mut() {
             if stdin.write_all(b"stop\n").and_then(|_| stdin.flush()).is_ok() {

@@ -42,7 +42,7 @@ export function EditionToggle({ value, onChange }: { value: Edition; onChange: (
       onChange={onChange}
       options={[
         { value: "java", icon: Boxes, title: "Java", text: "Mods and modpacks" },
-        { value: "bedrock", icon: Smartphone, title: "Bedrock", text: "A server for phones and PC" },
+        { value: "bedrock", icon: Smartphone, title: "Bedrock", text: "Phones and Windows" },
       ]}
     />
   );

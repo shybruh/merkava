@@ -84,6 +84,18 @@ export const mockInstances: Instance[] = [
     id: "family",
     lastPlayed: daysAgo(0.4),
   },
+  {
+    ...makeInstance({
+      kind: "client",
+      edition: "bedrock",
+      name: "Bedrock",
+      mcVersion: "1.26.71.01",
+      bedrockPackage: "1.26.7101.0",
+      loader: "vanilla",
+      path: `${MOCK_ROOT}\\bedrock`,
+    }),
+    id: "bedrock-game",
+  },
 ];
 
 export const mockMcVersions = [

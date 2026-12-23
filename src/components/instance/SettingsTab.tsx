@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { isBedrock } from "@/lib/bedrock";
+import { isBedrock, isBedrockGame } from "@/lib/bedrock";
 import type { Instance } from "@/types";
 
 interface SettingsTabProps {
@@ -56,10 +56,12 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
             </form>
             <p className="text-xs text-muted-foreground">Renaming doesn't rename the folder.</p>
           </div>
-          <div className="space-y-2">
-            <Label>Folder</Label>
-            <FolderField instance={instance} busy={busy} />
-          </div>
+          {!isBedrockGame(instance) && (
+            <div className="space-y-2">
+              <Label>Folder</Label>
+              <FolderField instance={instance} busy={busy} />
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -69,9 +71,13 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
         <GameSettingsCard instance={instance} onChange={onChange} />
       )}
 
-      <MySettingsRow instance={instance} busy={busy} />
-
-      <ShareCard instance={instance} busy={busy} />
+      {/* Its settings, worlds and packs aren't in the instance, so there's nothing to copy */}
+      {!isBedrockGame(instance) && (
+        <>
+          <MySettingsRow instance={instance} busy={busy} />
+          <ShareCard instance={instance} busy={busy} />
+        </>
+      )}
 
       <Card className="ring-destructive/30">
         <CardHeader>

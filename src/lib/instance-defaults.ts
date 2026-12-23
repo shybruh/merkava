@@ -41,6 +41,7 @@ interface NewInstanceOptions {
   loaderVersion?: string;
   edition?: Edition;
   preview?: boolean;
+  bedrockPackage?: string;
   path: string;
   server?: ServerSettings;
 }

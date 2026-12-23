@@ -48,7 +48,8 @@ import {
   type PackInstallResult,
 } from "@/lib/projects";
 import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
-import { importBedrockPacks, isBedrock } from "@/lib/bedrock";
+import { bedrockGameStatus, importBedrockPacks, isBedrock, isBedrockGame } from "@/lib/bedrock";
+import { BedrockSwitchDialog } from "@/components/instance/BedrockSwitchDialog";
 import { InstancesPage } from "@/pages/InstancesPage";
 import { watchHosting } from "@/lib/host";
 import type { Instance, Page } from "@/types";
@@ -144,6 +145,8 @@ export default function App() {
   /** Mod problems found before a launch, waiting for "Play anyway" */
   /** Instance whose crash the crash doctor is looking at */
   const [crashed, setCrashed] = useState<string | null>(null);
+  /** A Bedrock game to play while another version is installed */
+  const [bedrockSwitch, setBedrockSwitch] = useState<{ instance: Instance; installed: string } | null>(null);
   const [modWarning, setModWarning] = useState<{ instance: Instance; world?: string; problems: ModProblem[] } | null>(null);
 
   useEffect(() => {
@@ -202,9 +205,9 @@ export default function App() {
   const opened = instances.find((i) => i.id === openId) ?? null;
   const busy = launch.instanceId !== null;
 
-  /** Servers don't need a Microsoft account, but do need the EULA accepted */
+  /** Servers don't need an account, but do need the EULA accepted. Bedrock uses Windows' own account. */
   const canLaunch = (i: Instance) =>
-    !i.installing && !running.has(i.id) && (i.kind === "server" ? !!i.server?.eulaAccepted : !!activeAccount);
+    !i.installing && !running.has(i.id) && (i.kind === "server" ? !!i.server?.eulaAccepted : isBedrock(i) || !!activeAccount);
 
   function navigate(target: Page) {
     setPage(target);
@@ -465,7 +468,7 @@ export default function App() {
     };
   }, []);
 
-  async function launchInstance(instance: Instance, world?: string, skipModCheck = false) {
+  async function launchInstance(instance: Instance, world?: string, skipModCheck = false, useInstalled?: boolean) {
     if (busy || running.has(instance.id) || !canLaunch(instance)) return;
     const isServer = instance.kind === "server";
     // Pack files still to download from CurseForge: without them the game won't start, so finish
@@ -492,10 +495,19 @@ export default function App() {
         return;
       }
     }
+    if (isBedrockGame(instance) && useInstalled === undefined) {
+      setLaunch({ instanceId: instance.id, progress: 0, message: "Checking what's installed…" });
+      const status = await bedrockGameStatus(!!instance.preview).catch(() => null);
+      setLaunch(IDLE_LAUNCH);
+      if (status?.installed && status.installed !== instance.bedrockPackage) {
+        setBedrockSwitch({ instance, installed: status.installed });
+        return;
+      }
+    }
     const progress = (value: number, message: string) => setLaunch({ instanceId: instance.id, progress: value, message });
 
     // 0. Automatic backup before launch
-    if (instance.backupSettings.beforeLaunch) {
+    if (instance.backupSettings.beforeLaunch && !isBedrockGame(instance)) {
       progress(0, isServer ? "Backing up the world…" : "Backing up worlds…");
       try {
         await store.backup(instance.id, "worlds", true);
@@ -531,7 +543,7 @@ export default function App() {
         }));
     });
     try {
-      await launchInstanceCommand(instance.id, activeAccount, world);
+      await launchInstanceCommand(instance.id, activeAccount, world, useInstalled);
       setRunning((r) => new Set(r).add(instance.id));
       const after = settings.game.afterLaunch;
       if (!isServer && after !== "keep") {
@@ -553,6 +565,8 @@ export default function App() {
     } catch (e) {
       toast.error(`Couldn't start ${instance.name}`, {
         description: String(e),
+        // Windows' install errors take a while to read (they're in the Log tab too)
+        duration: isBedrockGame(instance) ? 30000 : undefined,
       });
     } finally {
       unlisten();
@@ -669,15 +683,26 @@ export default function App() {
             <p className="text-lg font-semibold">{page === "instances" && opened ? `Drop to add to ${opened.name}` : "Drop to import"}</p>
             <p className="text-sm text-muted-foreground">
               {page === "instances" && opened
-                ? isBedrock(opened)
-                  ? "Add-ons and resource packs (.mcaddon, .mcpack)."
-                  : "Mods, resource packs, shaders and worlds go where they belong."
+                ? isBedrockGame(opened)
+                  ? "Not here: open Bedrock files yourself and Minecraft imports them."
+                  : isBedrock(opened)
+                    ? "Add-ons and resource packs (.mcaddon, .mcpack)."
+                    : "Mods, resource packs, shaders and worlds go where they belong."
                 : "Modpacks (.mrpack, CurseForge zips) become new instances; other launchers' folders can be imported."}
             </p>
           </div>
         </div>
       )}
       <CrashDoctorDialog instanceId={crashed} onClose={() => setCrashed(null)} />
+      <BedrockSwitchDialog
+        instance={bedrockSwitch?.instance ?? null}
+        installed={bedrockSwitch?.installed ?? ""}
+        onClose={() => setBedrockSwitch(null)}
+        onPick={(useInstalled) => {
+          if (bedrockSwitch) void launchInstance(bedrockSwitch.instance, undefined, true, useInstalled);
+          setBedrockSwitch(null);
+        }}
+      />
       <ModProblemsDialog
         instance={modWarning?.instance ?? null}
         problems={modWarning?.problems ?? []}

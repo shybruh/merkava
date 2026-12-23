@@ -5,7 +5,7 @@
 //! The zip is unpacked into the instance folder the first time the server starts, and again when
 //! its version changes; worlds, settings, player lists and the player's own packs are kept.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
@@ -126,6 +126,54 @@ pub fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), Str
         Err(e) => return Err(format!("Couldn't read server.properties: {e}")),
     };
     instances::write_atomic(&file, instances::merge_properties(&existing, &managed(server)).as_bytes())
+}
+
+/// What sharing wrote into server.properties, so it can be taken out again
+#[derive(Serialize, Deserialize, Default, Debug)]
+struct PublicAddress {
+    set: BTreeMap<String, String>,
+    /// The player's own values from before
+    before: BTreeMap<String, String>,
+}
+
+const PUBLIC_FILE: &str = ".merkava-public-address.json";
+
+/// The same text without these keys (comments stay)
+fn without_keys(text: &str, keys: &BTreeMap<String, String>) -> String {
+    text.split_inclusive('\n')
+        .filter(|l| l.trim_start().starts_with('#') || !l.split_once('=').is_some_and(|(k, _)| keys.contains_key(k.trim())))
+        .collect()
+}
+
+/// Tells the server the address players reach it at from outside (`None`: only its own ones).
+/// Values the player set themselves come back once it isn't shared any more.
+pub fn set_public_address(dir: &Path, address: Option<(std::net::Ipv4Addr, u16)>, port: u16) -> Result<(), String> {
+    let (file, note) = (dir.join("server.properties"), dir.join(PUBLIC_FILE));
+    let last: PublicAddress = std::fs::read(&note).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if address.is_none() && last.set.is_empty() {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("Couldn't read server.properties: {e}"))?;
+
+    // Back to how it was, except for what the player has changed since
+    let now: BTreeMap<String, String> = pairs(&text).into_iter().collect();
+    let ours: BTreeMap<String, String> = last.set.into_iter().filter(|(k, v)| now.get(k) == Some(v)).collect();
+    let back: Vec<(&str, String)> = last.before.iter().filter(|(k, _)| ours.contains_key(*k)).map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let text = instances::merge_properties(&without_keys(&text, &ours), &back);
+
+    let Some((ip, public_port)) = address else {
+        instances::write_atomic(&file, text.as_bytes())?;
+        return std::fs::remove_file(&note).map_err(err);
+    };
+    let values = [("server-public-ip", ip.to_string()), ("server-udp-ports", format!("{public_port}:{port}"))];
+    let current = pairs(&text);
+    let saved = PublicAddress {
+        set: values.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+        before: current.into_iter().filter(|(k, _)| values.iter().any(|(own, _)| own == k)).collect(),
+    };
+    // The note first: without it the address could never be taken out again
+    instances::write_atomic(&note, &serde_json::to_vec_pretty(&saved).map_err(err)?)?;
+    instances::write_atomic(&file, instances::merge_properties(&text, &values).as_bytes())
 }
 
 /// A new version's file with the player's values in it, so new keys (and Mojang's notes) arrive
@@ -538,7 +586,7 @@ fn server_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     let dir = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&dir)?;
     if !is_bedrock(&meta) || meta.kind != Kind::Server {
-        return Err("This isn't a Bedrock server".into());
+        return Err("Only Bedrock servers take packs here. For the game, open the file: Minecraft imports it.".into());
     }
     Ok(dir)
 }
@@ -654,6 +702,36 @@ mod tests {
         assert_eq!(level_name(&dir), "Île");
         std::fs::write(dir.join("server.properties"), "level-name=../../x\n").unwrap();
         assert_eq!(level_name(&dir), "Bedrock level");
+    }
+
+    #[test]
+    fn the_public_address_comes_and_goes() {
+        let dir = temp("public-address");
+        let file = dir.join("server.properties");
+        let read = || pairs(&std::fs::read_to_string(&file).unwrap()).into_iter().collect::<BTreeMap<_, _>>();
+        std::fs::write(&file, "# server-public-ip=\nserver-port=19132\nserver-udp-ports=19140\n").unwrap();
+        // Not shared, never was: nothing to do
+        set_public_address(&dir, None, 19132).unwrap();
+        assert!(!dir.join(PUBLIC_FILE).exists());
+
+        set_public_address(&dir, Some(([203, 0, 113, 7].into(), 52355)), 19132).unwrap();
+        assert_eq!(read()["server-public-ip"], "203.0.113.7");
+        assert_eq!(read()["server-udp-ports"], "52355:19132");
+        // A new address doesn't forget the player's own value
+        set_public_address(&dir, Some(([203, 0, 113, 8].into(), 5)), 19132).unwrap();
+        assert_eq!(read()["server-udp-ports"], "5:19132");
+        set_public_address(&dir, None, 19132).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap().matches("server-public-ip").count(), 1, "only Mojang's note is left");
+        assert_eq!(read()["server-udp-ports"], "19140");
+        assert_eq!(read()["server-port"], "19132");
+
+        // What the player changes while it's shared stays theirs
+        set_public_address(&dir, Some(([203, 0, 113, 7].into(), 52355)), 19132).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap().replace("203.0.113.7", "198.51.100.1");
+        std::fs::write(&file, text).unwrap();
+        set_public_address(&dir, None, 19132).unwrap();
+        assert_eq!(read()["server-public-ip"], "198.51.100.1");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

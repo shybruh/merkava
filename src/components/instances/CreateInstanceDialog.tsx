@@ -37,12 +37,10 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
   const [open, setOpen] = useState(false);
   const [edition, setEdition] = useState<Edition>("java");
   const bedrock = edition === "bedrock";
-  const { versions: bedrockVersions, error: bedrockError } = useBedrockVersions(open && bedrock);
+  const [kind, setKind] = useState<InstanceKind>("client");
+  const { versions: bedrockVersions, error: bedrockError } = useBedrockVersions(open && bedrock, kind);
   const [pickedBedrock, setPickedBedrock] = useState<string | null>(null);
   const bedrockVersion = bedrockVersions.find((v) => v.id === pickedBedrock) ?? bedrockVersions[0];
-  const [javaKind, setKind] = useState<InstanceKind>("client");
-  // Only servers for now
-  const kind = bedrock ? "server" : javaKind;
   const [name, setName] = useState("");
   const [version, setVersion] = useState(mcVersions[0] ?? "");
   // The real version list arrives after mounting; keep the pick valid
@@ -86,7 +84,13 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
           kind,
           name: finalName,
           ...(bedrock
-            ? { edition, mcVersion: bedrockVersion.id, preview: bedrockVersion.preview || undefined, loader: "vanilla" }
+            ? {
+                edition,
+                mcVersion: bedrockVersion.id,
+                preview: bedrockVersion.preview || undefined,
+                bedrockPackage: bedrockVersion.package,
+                loader: "vanilla",
+              }
             : { mcVersion: version, loader, loaderVersion: needsLoaderVersion ? loaderVersion : undefined }),
           path,
           server:
@@ -113,7 +117,11 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Create instance</DialogTitle>
-          <DialogDescription>Each instance has its own folder.</DialogDescription>
+          <DialogDescription>
+            {bedrock && kind === "client"
+              ? "Windows installs the game, and only one version at a time."
+              : "Each instance has its own folder."}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="grid min-w-0 gap-4">
@@ -124,7 +132,7 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
               setPort(""); // each edition has its own usual ports
             }}
           />
-          {!bedrock && <KindToggle value={kind} onChange={setKind} />}
+          <KindToggle value={kind} onChange={setKind} />
 
           <div className="grid gap-2">
             <Label htmlFor="instance-name">Name</Label>
@@ -153,7 +161,11 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
               {bedrockError ? (
                 <p className="text-xs text-destructive">{bedrockError}</p>
               ) : (
-                <p className="text-xs text-muted-foreground">Mojang only offers the newest version. Players need the same one.</p>
+                <p className="text-xs text-muted-foreground">
+                  {kind === "server"
+                    ? "Mojang only offers the newest version. Players need the same one."
+                    : "About 2 GB, downloaded the first time you play. You need to own Minecraft: Bedrock Edition and be signed in to the Xbox app. Your worlds stay where Minecraft keeps them."}
+                </p>
               )}
             </div>
           ) : (
@@ -213,7 +225,10 @@ export function CreateInstanceDialog({ mcVersions, existing, onCreate }: CreateI
             </div>
           )}
 
-          <LocationField path={path} customParent={customParent} onCustomParentChange={setCustomParent} />
+          {/* A Bedrock game's files go where Windows puts them */}
+          {!(bedrock && kind === "client") && (
+            <LocationField path={path} customParent={customParent} onCustomParentChange={setCustomParent} />
+          )}
 
           {kind === "server" && <EulaField checked={eula} onChange={setEula} />}
           {error && <p className="text-sm text-destructive">{error}</p>}

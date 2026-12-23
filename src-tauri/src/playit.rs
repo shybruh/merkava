@@ -7,12 +7,15 @@
 //! - Sharing: Merkava runs playit's own agent (playitd, BSD-2-Clause, downloaded from playit's
 //!   GitHub releases and checked against a pinned SHA-256) while a shared server runs, and keeps
 //!   one tunnel per server instance, so each server keeps its address.
-//! - Bedrock servers use playit's NetherNet tunnel: since 1.26.50 Bedrock players connect over TCP
-//!   and then UDP, which the older Bedrock (UDP only) tunnel can't carry.
+//! - Bedrock servers use playit's "NetherNet with signaling" tunnel: since 1.26.50 Bedrock players
+//!   connect over TCP and then UDP, on one port. (playit's plain NetherNet tunnel is for Geyser and
+//!   WaterdogPE, and the older Bedrock one only carries UDP.) The server sends players the address
+//!   for the UDP part itself, so it has to know playit's before it starts: see `prepare_bedrock`.
 //!
 //! API shapes follow playit's agent source (packages/api_client/src/api.rs in playit-agent).
 
 use std::collections::{HashMap, HashSet};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,6 +71,8 @@ struct Shared {
     cleaned: bool,
     /// Servers being shared right now
     sharing: HashSet<String>,
+    /// Running Bedrock servers that were told their public address when they started
+    addressed: HashSet<String>,
     statuses: HashMap<String, Status>,
 }
 
@@ -414,8 +419,17 @@ pub fn shutdown() {
 /// name, and one of the other kind wouldn't work.
 fn tunnel_name(instance: &str, bedrock: bool) -> String {
     let clean: String = instance.chars().filter(|c| c.is_ascii_alphanumeric() || " -_.".contains(*c)).collect();
-    let name = format!("Merkava {}{}", if bedrock { "BE " } else { "" }, clean.trim());
+    let name = format!("Merkava {}{}", if bedrock { "Bedrock " } else { "" }, clean.trim());
     name.chars().take(32).collect::<String>().trim().to_string()
+}
+
+fn tunnel_type(bedrock: bool) -> &'static str {
+    if bedrock { "nethernet-with-signaling" } else { "minecraft-java" }
+}
+
+/// Whether a tunnel can carry this kind of server. Only a type playit names can rule it out.
+fn right_type(tunnel: &Value, bedrock: bool) -> bool {
+    tunnel["tunnel_type"].as_str().is_none_or(|t| t == tunnel_type(bedrock))
 }
 
 fn local_config(port: u16) -> Value {
@@ -445,13 +459,30 @@ fn listed_address(tunnel: &Value) -> Option<String> {
         .find_map(|kind| addresses.iter().find(|a| a["type"] == *kind)?.pointer("/value/address")?.as_str().map(str::to_string))
 }
 
+fn has_port(address: &str) -> bool {
+    address.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+}
+
+/// What Bedrock players type in: the address and port the tunnel's page on playit.gg shows.
+/// The agent's own data can name the port of the game traffic (UDP) instead, where nobody can join.
+fn bedrock_address(tunnel: &Value) -> Option<String> {
+    let address = listed_address(tunnel)?;
+    if has_port(&address) {
+        return Some(address);
+    }
+    // Joining starts over TCP
+    let allocations = tunnel["public_allocations"].as_array()?;
+    let port = allocations.iter().map(|a| &a["details"]).find(|a| matches!(a["port_type"].as_str(), Some("tcp" | "both")))?["port"].as_u64()?;
+    Some(format!("{address}:{port}"))
+}
+
 /// The create request in playit's current shape (as playit.gg's own site sends it; the
 /// older `ports`/`alloc` shape in the agent's api.rs is no longer accepted).
 /// Region "global" is the free "Automatic" location.
 fn create_body(agent_id: &str, name: &str, port: u16, bedrock: bool) -> Value {
     json!({
         "name": tunnel_name(name, bedrock),
-        "protocol": { "type": "tunnel-type", "details": if bedrock { "nethernet" } else { "minecraft-java" } },
+        "protocol": { "type": "tunnel-type", "details": tunnel_type(bedrock) },
         "origin": { "type": "agent", "data": { "agent_id": agent_id, "config": local_config(port) } },
         "endpoint": { "type": "region", "details": { "region": "global", "port": null } },
         "enabled": true,
@@ -465,8 +496,15 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
     let listed = account_tunnels(client, secret).await;
     let saved = read_tunnels(app);
     let taken = |tunnel: &str| claimed_elsewhere(&saved, id, tunnel, |other| exists(app, other));
+    // Older versions made Bedrock servers a tunnel of the wrong type, which can't be changed
+    let wrong = |tunnel: &str| {
+        [Some(&run["tunnels"]), Some(&run["pending"]), listed.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|list| find(list, tunnel).is_some_and(|t| !right_type(t, bedrock)))
+    };
     // (a tunnel another server also has saved, from older versions, is left to that server)
-    if let Some(tunnel) = saved.get(id).filter(|t| !taken(t)) {
+    if let Some(tunnel) = saved.get(id).filter(|t| !taken(t) && !wrong(t)) {
         if let Some(t) = find(&run["tunnels"], tunnel) {
             if tunnel_port(t).as_deref() != Some(port.to_string().as_str()) {
                 call(client, Some(secret), "/v1/tunnels/config", json!({ "tunnel_id": tunnel, "new_agent_id": null, "new_config": local_config(port) }))
@@ -486,7 +524,7 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
         .into_iter()
         .chain(listed.as_ref())
         .flat_map(|list| list.as_array().into_iter().flatten())
-        .filter(|t| t["name"] == wanted.as_str())
+        .filter(|t| t["name"] == wanted.as_str() && right_type(t, bedrock))
         .filter_map(|t| t["id"].as_str())
         .find(|t| !taken(t));
     if let Some(tunnel) = existing {
@@ -521,6 +559,7 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
     let meta = crate::instances::read_meta(&dir)?;
     let port = meta.server.as_ref().map(|s| s.port).ok_or("Only servers can be shared with playit")?;
     let name = meta.rest.get("name").and_then(Value::as_str).unwrap_or("Server").to_string();
+    let bedrock = crate::bedrock::is_bedrock(&meta);
 
     set_status(app, id, Status::Starting { message: "Getting playit ready…".into() });
     let exe = agent_exe(app, &client).await?;
@@ -536,7 +575,7 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
         explain(e)
     };
     set_status(app, id, Status::Starting { message: "Setting up your address…".into() });
-    let tunnel = ensure_tunnel(app, &client, &secret, id, &name, port, crate::bedrock::is_bedrock(&meta)).await.map_err(fail)?;
+    let tunnel = ensure_tunnel(app, &client, &secret, id, &name, port, bedrock).await.map_err(fail)?;
 
     // A new tunnel takes a moment to get an address; the agent takes a moment to connect
     let started = Instant::now();
@@ -547,8 +586,16 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
             if let Some(reason) = t["disabled_reason"].as_str() {
                 return Err(format!("playit turned this tunnel off: {reason}"));
             }
-            if let Some(address) = t["display_address"].as_str().filter(|a| !a.is_empty()) {
-                set_status(app, id, Status::Online { address: address.to_string() });
+            let shown = t["display_address"].as_str().filter(|a| !a.is_empty()).map(str::to_string);
+            let address = if bedrock {
+                let listed = account_tunnels(&client, &secret).await.as_ref().and_then(|l| find(l, &tunnel)).and_then(bedrock_address);
+                // (the server waits for this, so not for long)
+                listed.or(shown.filter(|_| started.elapsed() > Duration::from_secs(30)))
+            } else {
+                shown
+            };
+            if let Some(address) = address {
+                set_status(app, id, Status::Online { address });
                 return Ok(());
             }
         } else if let Some(p) = find(&run["pending"], &tunnel) {
@@ -578,6 +625,68 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     Ok(())
+}
+
+/// The public IPv4 address and port players' game traffic goes to
+fn public_endpoint(tunnel: &Value) -> Option<(Ipv4Addr, u16)> {
+    let allocated = tunnel["public_allocations"].as_array().into_iter().flatten().filter(|a| a["type"] == "PortAllocation").map(|a| &a["details"]);
+    let from_allocation = allocated.filter(|a| a["port_type"] != "tcp").find_map(|a| {
+        let ip = a["ip"].as_str()?.parse().ok()?;
+        Some((ip, u16::try_from(a["port"].as_u64()?).ok()?))
+    });
+    from_allocation.or_else(|| {
+        let addresses = tunnel["connect_addresses"].as_array()?;
+        let address: SocketAddrV4 = addresses.iter().find(|a| a["type"] == "addr4")?.pointer("/value/address")?.as_str()?.parse().ok()?;
+        Some((*address.ip(), address.port()))
+    })
+}
+
+/// Before a Bedrock server starts: gets its tunnel ready and returns the public address the server
+/// has to give players. `None` when it isn't shared, or sharing failed (the Host window says why).
+pub async fn prepare_bedrock(app: &AppHandle, id: &str) -> Option<(Ipv4Addr, u16)> {
+    with_state(|s| s.addressed.remove(id));
+    if !wants_sharing(app, id) {
+        return None;
+    }
+    with_state(|s| s.sharing.insert(id.to_string()));
+    let result = async {
+        share(app, id).await?;
+        let client = app.state::<JavaState>().client.clone();
+        let secret = read_secret(app).ok_or("Connect playit first")?;
+        let tunnel = read_tunnels(app).remove(id).ok_or("playit didn't give this server an address")?;
+        for _ in 0..10 {
+            if !still_sharing(id) {
+                return Err("Sharing was turned off".to_string());
+            }
+            if let Some(endpoint) = account_tunnels(&client, &secret).await.as_ref().and_then(|l| find(l, &tunnel)).and_then(public_endpoint) {
+                return Ok(endpoint);
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        Err("playit didn't say which address players reach this server at. Restart the server to try again.".into())
+    }
+    .await;
+    match result {
+        Ok(endpoint) => {
+            with_state(|s| s.addressed.insert(id.to_string()));
+            Some(endpoint)
+        }
+        Err(message) => {
+            if with_state(|s| s.sharing.remove(id)) {
+                set_status(app, id, Status::Failed { message });
+            }
+            stop_if_idle();
+            None
+        }
+    }
+}
+
+/// The address a shared server shows its players
+pub fn address(id: &str) -> Option<String> {
+    with_state(|s| match s.statuses.get(id) {
+        Some(Status::Online { address }) => Some(address.clone()),
+        _ => None,
+    })
 }
 
 /// Starts sharing a running server (no-op when it's already shared)
@@ -627,6 +736,7 @@ pub fn server_started(app: &AppHandle, id: &str) {
 
 /// A server stopped: its address goes offline
 pub fn server_stopped(app: &AppHandle, id: &str) {
+    with_state(|s| s.addressed.remove(id));
     stop(app, id);
 }
 
@@ -634,6 +744,12 @@ pub fn server_stopped(app: &AppHandle, id: &str) {
 #[tauri::command]
 pub fn playit_apply(app: AppHandle, id: String) {
     if wants_sharing(&app, &id) && crate::launch::is_running(&app, &id) {
+        // A Bedrock server only takes its public address when it starts
+        let bedrock = crate::instances::instance_path(&app, &id).and_then(|d| crate::instances::read_meta(&d)).is_ok_and(|m| crate::bedrock::is_bedrock(&m));
+        if bedrock && !with_state(|s| s.addressed.contains(&id)) {
+            set_status(&app, &id, Status::Failed { message: "Stop the server and start it again to share it.".into() });
+            return;
+        }
         start(&app, &id);
     } else {
         stop(&app, &id);
@@ -666,10 +782,35 @@ mod tests {
     }
 
     #[test]
+    fn bedrock_tunnels() {
+        // The type older versions made is no use, whatever it's called
+        assert!(!right_type(&json!({ "tunnel_type": "nethernet" }), true));
+        assert!(right_type(&json!({ "tunnel_type": "nethernet-with-signaling" }), true));
+        assert!(right_type(&json!({ "tunnel_type": "minecraft-java" }), false));
+        assert!(right_type(&json!({ "tunnel_type": null }), true));
+        let allocation = |kind: &str, ip: &str, port: u16| json!({ "type": "PortAllocation", "details": { "ip": ip, "port": port, "port_type": kind } });
+        let want = Some((Ipv4Addr::new(203, 0, 113, 7), 52355));
+        let t = json!({ "public_allocations": [allocation("tcp", "203.0.113.7", 19132), allocation("both", "203.0.113.7", 52355)] });
+        assert_eq!(public_endpoint(&t), want);
+        let t = json!({ "public_allocations": [], "connect_addresses": [{ "type": "auto", "value": { "address": "a.ply.gg:1" } }, { "type": "addr4", "value": { "address": "203.0.113.7:52355" } }] });
+        assert_eq!(public_endpoint(&t), want);
+        assert_eq!(public_endpoint(&json!({})), None);
+
+        // Players get the port playit.gg shows, never the one of the game traffic
+        let auto = |address: &str| json!([{ "type": "auto", "value": { "address": address } }]);
+        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg:19132"), "public_allocations": [allocation("udp", "203.0.113.7", 52355)] });
+        assert_eq!(bedrock_address(&t).as_deref(), Some("fox.tun.ply.gg:19132"));
+        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg"), "public_allocations": [allocation("udp", "203.0.113.7", 52355), allocation("tcp", "203.0.113.7", 19132)] });
+        assert_eq!(bedrock_address(&t).as_deref(), Some("fox.tun.ply.gg:19132"));
+        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg"), "public_allocations": [allocation("udp", "203.0.113.7", 52355)] });
+        assert_eq!(bedrock_address(&t), None);
+    }
+
+    #[test]
     fn tunnel_names_and_ports() {
         assert_eq!(tunnel_name("Fabric 26.4 Server", false), "Merkava Fabric 26.4 Server");
-        assert_eq!(tunnel_name("Family", true), "Merkava BE Family");
-        assert_eq!(create_body("a", "Family", 19132, true)["protocol"]["details"], "nethernet");
+        assert_eq!(tunnel_name("Family", true), "Merkava Bedrock Family");
+        assert_eq!(create_body("a", "Family", 19132, true)["protocol"]["details"], "nethernet-with-signaling");
         assert_eq!(tunnel_name("Été ✨ survival", false), "Merkava t  survival");
         assert!(tunnel_name("a very long server name that keeps going and going", true).len() <= 32);
         let t = json!({ "id": "x", "agent_config": local_config(25566) });

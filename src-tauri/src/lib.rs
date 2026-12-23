@@ -2,6 +2,7 @@ mod accounts;
 mod app_update;
 mod backups;
 mod bedrock;
+mod bedrock_game;
 mod cache;
 mod crash;
 mod curseforge;
@@ -142,6 +143,8 @@ pub fn run() {
             bedrock::bedrock_pack_import,
             bedrock::bedrock_pack_enable,
             bedrock::bedrock_pack_remove,
+            bedrock_game::bedrock_game_versions,
+            bedrock_game::bedrock_game_status,
             backups::backup_create,
             backups::backup_restore,
             backups::backup_delete,

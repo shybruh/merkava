@@ -7,6 +7,7 @@ import { BackupsTab } from "@/components/instance/BackupsTab";
 import { ConsoleTab } from "@/components/instance/ConsoleTab";
 import { JavaTab } from "@/components/instance/JavaTab";
 import { BedrockContentTab } from "@/components/instance/BedrockContentTab";
+import { BedrockGameTab } from "@/components/instance/BedrockGameTab";
 import { ContentTab } from "@/components/instance/ContentTab";
 import { HostDialog } from "@/components/instance/HostDialog";
 import { PlayitDialog } from "@/components/instance/PlayitDialog";
@@ -21,7 +22,7 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatPlayTime, formatRelative } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
-import { bedrockUpdate, isBedrock, useBedrockVersions, useChangeBedrockVersion } from "@/lib/bedrock";
+import { bedrockUpdate, isBedrock, isBedrockGame, useBedrockVersions, useChangeBedrockVersion } from "@/lib/bedrock";
 import { useHostAddress } from "@/lib/host";
 import { previewPlayitStarted, usePlayit } from "@/lib/playit";
 import { openAccountMenu } from "@/lib/accounts";
@@ -64,13 +65,15 @@ export function InstancePage({
 }: InstancePageProps) {
   const isServer = instance.kind === "server";
   const bedrock = isBedrock(instance);
-  const update = bedrockUpdate(instance, useBedrockVersions(bedrock).versions);
+  const bedrockGame = isBedrockGame(instance);
+  const serverVersions = useBedrockVersions(bedrock && isServer).versions;
+  const update = bedrockGame ? undefined : bedrockUpdate(instance, serverVersions);
   const { change: changeVersion, changing: updating } = useChangeBedrockVersion(instance);
   const [tab, setTab] = useState<Tab>("mods");
   const installing = instance.installing;
   const needsEula = isServer && !instance.server?.eulaAccepted;
-  // Servers don't need a Microsoft account to start
-  const needsAccount = !isServer && !account;
+  // Servers don't need an account to start, and Bedrock uses the one Windows is signed in to
+  const needsAccount = !isServer && !bedrock && !account;
   const playBlocked = busy || !!installing || needsEula || needsAccount;
   // A dimmed Play button always says why
   const playHint = installing
@@ -148,31 +151,42 @@ export function InstancePage({
               </span>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={hostAddress ? "text-emerald-300 hover:text-emerald-200" : undefined}
-            title={
-              hostAddress
-                ? `Friends can join at ${hostAddress}`
-                : isServer
-                  ? "Let friends join this server over the internet"
-                  : "Let friends join your world over the internet"
-            }
-            onClick={() => setHostOpen(true)}
-          >
-            {hostAddress ? (
-              <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
-            ) : sharing && playit.status.state === "starting" ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Users className="size-3.5" />
-            )}
-            {hostAddress ? "Hosting" : "Host"}
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Open folder" title={instance.path} onClick={openFolder} disabled={!isTauri()}>
-            <FolderOpen className="size-4" />
-          </Button>
+          {!bedrockGame && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={hostAddress ? "text-emerald-300 hover:text-emerald-200" : undefined}
+              title={
+                hostAddress
+                  ? `Friends can join at ${hostAddress}`
+                  : isServer
+                    ? "Let friends join this server over the internet"
+                    : "Let friends join your world over the internet"
+              }
+              onClick={() => setHostOpen(true)}
+            >
+              {hostAddress ? (
+                <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
+              ) : sharing && playit.status.state === "starting" ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Users className="size-3.5" />
+              )}
+              {hostAddress ? "Hosting" : "Host"}
+            </Button>
+          )}
+          {!bedrockGame && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Open folder"
+              title={instance.path}
+              onClick={openFolder}
+              disabled={!isTauri()}
+            >
+              <FolderOpen className="size-4" />
+            </Button>
+          )}
           {running ? (
             <Button
               variant="destructive"
@@ -184,7 +198,7 @@ export function InstancePage({
             >
               <span className={cn("inline-flex items-center gap-1.5", played && "motion-swap")}>
                 <Square className="size-3.5 fill-current" />
-                {isServer && stopRequested ? "Force stop" : "Stop"}
+                {(isServer || bedrock) && stopRequested ? "Force stop" : "Stop"}
               </span>
             </Button>
           ) : needsAccount && !installing ? (
@@ -272,12 +286,14 @@ export function InstancePage({
           <TabsTrigger value="console">{isServer ? "Console" : "Log"}</TabsTrigger>
           {!bedrock && <TabsTrigger value="java">Java</TabsTrigger>}
           {isServer && <TabsTrigger value="server">Server</TabsTrigger>}
-          <TabsTrigger value="backups">Backups</TabsTrigger>
+          {!bedrockGame && <TabsTrigger value="backups">Backups</TabsTrigger>}
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <div className="pt-3">
           <TabsContent value="mods">
-            {bedrock ? (
+            {bedrockGame ? (
+              <BedrockGameTab instance={instance} running={running} launching={!!launch} />
+            ) : bedrock ? (
               <BedrockContentTab instance={instance} locked={locked} />
             ) : (
               <ContentTab
@@ -301,9 +317,11 @@ export function InstancePage({
               <ServerTab instance={instance} others={instances} running={running} onChange={onChange} />
             </TabsContent>
           )}
-          <TabsContent value="backups">
-            <BackupsTab instance={instance} busy={locked} onChange={onChange} />
-          </TabsContent>
+          {!bedrockGame && (
+            <TabsContent value="backups">
+              <BackupsTab instance={instance} busy={locked} onChange={onChange} />
+            </TabsContent>
+          )}
           <TabsContent value="settings">
             <SettingsTab instance={instance} busy={locked} onChange={onChange} onDelete={onDelete} />
           </TabsContent>
@@ -319,7 +337,7 @@ export function InstancePage({
           open={hostOpen}
           onOpenChange={setHostOpen}
         />
-      ) : (
+      ) : bedrockGame ? null : (
         <HostDialog
           instance={instance}
           running={running}

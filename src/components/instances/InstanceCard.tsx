@@ -3,6 +3,7 @@ import {
   Clock,
   FolderInput,
   FolderPlus,
+  Gamepad2,
   Loader2,
   MoreHorizontal,
   Network,
@@ -33,7 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { formatRelative } from "@/lib/format";
-import { isBedrock } from "@/lib/bedrock";
+import { isBedrock, isBedrockGame } from "@/lib/bedrock";
 import type { LaunchState } from "@/lib/launch";
 import { cardIn } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -189,7 +190,7 @@ export function InstanceCard({
           >
             <Square className="size-3.5 fill-current" />
           </Button>
-        ) : needsAccount && !installing && !isServer ? (
+        ) : needsAccount && !installing && !isServer && !isBedrock(instance) ? (
           <Button
             size="icon"
             variant="secondary"
@@ -230,12 +231,20 @@ export function InstanceCard({
         ) : (
           <div className="flex justify-between">
             <span className="flex items-center gap-1">
-              {isBedrock(instance) ? <Network className="size-3.5" /> : <Package className="size-3.5" />}
-              {isBedrock(instance)
-                ? `Port ${instance.server?.port}`
-                : instance.loader === "vanilla"
-                  ? "No mods"
-                  : `${instance.mods.length} mod${instance.mods.length === 1 ? "" : "s"}`}
+              {isBedrockGame(instance) ? (
+                <Gamepad2 className="size-3.5" />
+              ) : isBedrock(instance) ? (
+                <Network className="size-3.5" />
+              ) : (
+                <Package className="size-3.5" />
+              )}
+              {isBedrockGame(instance)
+                ? "Game"
+                : isBedrock(instance)
+                  ? `Port ${instance.server?.port}`
+                  : instance.loader === "vanilla"
+                    ? "No mods"
+                    : `${instance.mods.length} mod${instance.mods.length === 1 ? "" : "s"}`}
               {instance.modpack && <span className="truncate"> · {instance.modpack.title}</span>}
             </span>
             {running ? (
