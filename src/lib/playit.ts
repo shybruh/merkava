@@ -80,7 +80,7 @@ export function applyPlayit(instanceId: string, on: boolean, running: boolean, b
   if (!on || !running) return setStatus(instanceId, OFF);
   setStatus(instanceId, { state: "starting", message: "Setting up your address…" });
   setTimeout(
-    () => setStatus(instanceId, { state: "online", address: bedrock ? "brave-fox.gl.at.ply.gg:41932" : "brave-fox.gl.joinmc.link" }),
+    () => setStatus(instanceId, { state: "online", address: bedrock ? "brave-fox.tun.ply.gg" : "brave-fox.gl.joinmc.link" }),
     1800,
   );
 }

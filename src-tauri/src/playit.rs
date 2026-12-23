@@ -459,21 +459,13 @@ fn listed_address(tunnel: &Value) -> Option<String> {
         .find_map(|kind| addresses.iter().find(|a| a["type"] == *kind)?.pointer("/value/address")?.as_str().map(str::to_string))
 }
 
-fn has_port(address: &str) -> bool {
-    address.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
-}
-
-/// What Bedrock players type in: the address and port the tunnel's page on playit.gg shows.
-/// The agent's own data can name the port of the game traffic (UDP) instead, where nobody can join.
-fn bedrock_address(tunnel: &Value) -> Option<String> {
-    let address = listed_address(tunnel)?;
-    if has_port(&address) {
-        return Some(address);
+/// What Bedrock players type in: the address alone. Minecraft fills in port 19132 by itself and
+/// playit takes joins there, whatever ports it lists for the tunnel.
+fn without_port(address: &str) -> String {
+    match address.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() && port.parse::<u16>().is_ok() => host.to_string(),
+        _ => address.to_string(),
     }
-    // Joining starts over TCP
-    let allocations = tunnel["public_allocations"].as_array()?;
-    let port = allocations.iter().map(|a| &a["details"]).find(|a| matches!(a["port_type"].as_str(), Some("tcp" | "both")))?["port"].as_u64()?;
-    Some(format!("{address}:{port}"))
 }
 
 /// The create request in playit's current shape (as playit.gg's own site sends it; the
@@ -588,9 +580,9 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
             }
             let shown = t["display_address"].as_str().filter(|a| !a.is_empty()).map(str::to_string);
             let address = if bedrock {
-                let listed = account_tunnels(&client, &secret).await.as_ref().and_then(|l| find(l, &tunnel)).and_then(bedrock_address);
+                let listed = account_tunnels(&client, &secret).await.as_ref().and_then(|l| find(l, &tunnel)).and_then(listed_address);
                 // (the server waits for this, so not for long)
-                listed.or(shown.filter(|_| started.elapsed() > Duration::from_secs(30)))
+                listed.or(shown.filter(|_| started.elapsed() > Duration::from_secs(30))).map(|a| without_port(&a))
             } else {
                 shown
             };
@@ -796,14 +788,9 @@ mod tests {
         assert_eq!(public_endpoint(&t), want);
         assert_eq!(public_endpoint(&json!({})), None);
 
-        // Players get the port playit.gg shows, never the one of the game traffic
-        let auto = |address: &str| json!([{ "type": "auto", "value": { "address": address } }]);
-        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg:19132"), "public_allocations": [allocation("udp", "203.0.113.7", 52355)] });
-        assert_eq!(bedrock_address(&t).as_deref(), Some("fox.tun.ply.gg:19132"));
-        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg"), "public_allocations": [allocation("udp", "203.0.113.7", 52355), allocation("tcp", "203.0.113.7", 19132)] });
-        assert_eq!(bedrock_address(&t).as_deref(), Some("fox.tun.ply.gg:19132"));
-        let t = json!({ "connect_addresses": auto("fox.tun.ply.gg"), "public_allocations": [allocation("udp", "203.0.113.7", 52355)] });
-        assert_eq!(bedrock_address(&t), None);
+        // Players only need the address
+        assert_eq!(without_port("fox.tun.ply.gg:52355"), "fox.tun.ply.gg");
+        assert_eq!(without_port("fox.tun.ply.gg"), "fox.tun.ply.gg");
     }
 
     #[test]

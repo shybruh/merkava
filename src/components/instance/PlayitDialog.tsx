@@ -29,8 +29,6 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
   const [copied, setCopied] = useState(false);
   const on = !!instance.server?.playit;
   const bedrock = isBedrock(instance);
-  // Bedrock asks for the address and the port separately
-  const [, host, port] = (bedrock && status.state === "online" && /^(.+):(\d+)$/.exec(status.address)) || [];
 
   async function connect() {
     setLinking(true);
@@ -80,7 +78,7 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
           <DialogTitle>Share this server</DialogTitle>
           <DialogDescription>
             {bedrock
-              ? "Friends join over the internet with an address and a port, from a phone or PC. No port forwarding."
+              ? "Friends join over the internet with an address, from a phone or PC. No port forwarding."
               : "Friends join over the internet with an address, from any launcher. No port forwarding, and it works behind any router."}
           </DialogDescription>
         </DialogHeader>
@@ -129,23 +127,18 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
                 <div className="flex items-center gap-2">
                   <code
                     className="min-w-0 flex-1 truncate rounded-md bg-background/60 px-2 py-1.5 font-mono text-sm"
-                    title={host ?? status.address}
+                    title={status.address}
                   >
-                    {host ?? status.address}
+                    {status.address}
                   </code>
-                  <Button size="sm" variant="outline" onClick={() => void copy(host ?? status.address)}>
+                  <Button size="sm" variant="outline" onClick={() => void copy(status.address)}>
                     {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     {copied ? "Copied" : "Copy"}
                   </Button>
                 </div>
-                {port && (
-                  <p className="text-sm">
-                    Port <code className="ml-1 rounded-md bg-background/60 px-2 py-1 font-mono select-text">{port}</code>
-                  </p>
-                )}
                 <p className="text-xs text-muted-foreground">
                   {bedrock
-                    ? "In Minecraft they go to Play, then Servers, then Add Server, and fill in both. Anyone with them can join, so turn on the allow list in the Server tab if it should be friends only."
+                    ? "In Minecraft they go to Play, then Servers, then Add Server, and paste it. The port can stay as it is. Anyone with the address can join, so turn on the allow list in the Server tab if it should be friends only."
                     : "In Minecraft they go to Multiplayer → Add Server and paste it. Anyone with the address can join, so turn on the whitelist in the Server tab if it should be friends only."}
                 </p>
               </div>
