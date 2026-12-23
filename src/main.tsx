@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { WindowControls } from "@/components/layout/WindowControls";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppearanceProvider } from "@/lib/appearance";
@@ -24,6 +25,8 @@ void takeWebStorage().finally(() =>
             <TooltipProvider>
               <App />
               <Toaster position="bottom-right" />
+              {/* Outside the app, so dialogs open below it */}
+              <WindowControls />
             </TooltipProvider>
           </InstancesProvider>
         </LauncherSettingsProvider>

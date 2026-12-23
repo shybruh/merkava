@@ -17,10 +17,17 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
+- **Minecraft: Bedrock Edition (new, still being tested).** New instance now asks for Java or Bedrock, and the Instances page has a tab for each. Thanks to WhyRyS for the idea ([#6](https://github.com/shybruh/merkava/issues/6)).
+  - **Play it.** Pick a version and Merkava downloads the game (about 2 GB) from Microsoft's servers and has Windows install it. You need to own Bedrock Edition and be signed in to the Xbox app. Windows only keeps one release and one preview at a time, so if another version is installed, Merkava asks whether to play that one or replace it. It backs up your worlds before replacing anything, but worlds from a newer version may not open in an older one.
+  - **Host a server.** Merkava sets up Mojang's own Bedrock server, with the console, backups, an allow list, add-ons and resource packs (`.mcaddon`, `.mcpack`), and a button to update it when a new version is out.
+  - **Share a server** through playit.gg, like a Java one. Friends add its address in Minecraft and leave the port as it is. This is new at playit, so it may not always work.
 - **Small animations.** Cards arrive one after another, the highlight in the sidebar and on switches slides to what you picked, Play shimmers while the game launches, Install fills up and then draws a tick, and lists close the gap when you remove something. They stop by themselves, pause while Merkava is minimised, and stay off if Windows' animation effects are off.
 
 ### Changed
+- **The title bar is gone.** Merkava now reaches the top of the window, with minimize, maximize and close in the corner. Drag the window by its top edge.
 - **Updating several mods or packs is much faster.** They download together instead of one after another.
 - **Less waiting before the game starts.** For a version you've played before, Merkava no longer asks Mojang for its version list first, and it looks for its own Java before searching the rest of your PC. Starting without internet no longer waits for that list to time out.
 - **Searches, version lists and mod pages use much less data**, because Merkava now asks for them compressed.

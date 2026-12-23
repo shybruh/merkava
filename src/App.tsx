@@ -651,8 +651,9 @@ export default function App() {
           </Suspense>
         </main>
       ) : (
-        <ScrollArea className="min-h-0 min-w-0 flex-1 rounded-[20px]">
-          <main className="px-5 py-4">
+        // Starts below the window's buttons, so nothing scrolls under them
+        <ScrollArea className="mt-4 min-h-0 min-w-0 flex-1 rounded-[20px]">
+          <main className="px-5 pb-4">
             <Suspense fallback={null}>
               {page === "instances" && opened && (
                 <InstancePage

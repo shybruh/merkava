@@ -122,6 +122,10 @@ Sign in in your browser with your **Microsoft** account or an **[Ely.by](https:/
 - **Protected from Log4Shell** on every version that needs it, using Mojang's official fix
 - Backups before launch, with retention
 
+### Bedrock Edition (new)
+- **Play:** pick a version and Merkava downloads it from Microsoft and has Windows install it. You need to own the game and be signed in to the Xbox app. Windows keeps one release and one preview at a time, and your worlds are backed up before a version is replaced
+- **Host:** Mojang's own Bedrock server with a live console, backups, an allow list, add-ons and resource packs, shared through playit.gg if you like
+
 ### When things go wrong
 - **Crash doctor:** press **Why?** after a crash and Merkava reads the crash report, says in plain words what happened and which mod is most likely the cause, and offers the fix
 - **Smaller, faster backups:** each backup only stores what changed, so backing up before every launch is quick, and each one still restores on its own
@@ -177,6 +181,8 @@ Merkava has **no accounts system, no analytics and no telemetry**. It does two t
 | Forge (`maven.minecraftforge.net`, `files.minecraftforge.net`), NeoForge (`maven.neoforged.net`) | Loader versions, installers and libraries. Some old Forge versions also get libraries from Maven Central (`repo.maven.apache.org`) |
 | CreeperHost (`maven.creeperhost.net`), BMCLAPI (`bmclapi2.bangbang93.com`) | Only when Forge's own server is too slow: the same Forge installer and libraries, checked against Forge's checksums |
 | Mojang (`launchercontent.mojang.com`), minecraft.net | Only when you open the News tab: the list of Java updates, their pictures and patch notes, and checking an article's link before opening it in your browser |
+| Mojang (`net-secondary.web.minecraft-services.net`, `www.minecraft.net`) | Only for Bedrock servers: the newest versions and the server itself |
+| Xbox (`assets1.xboxlive.com`, `assets2.xboxlive.com`), GitHub (`raw.githubusercontent.com`) | Only for the Bedrock game: the game's installer from Microsoft, and the list of its versions and checksums, kept by the LeviMC project |
 | Adoptium (`api.adoptium.net`) | Downloading Java when you don't have the right version |
 | Microsoft (`login.microsoftonline.com`), Xbox Live (`user.auth.xboxlive.com`, `xsts.auth.xboxlive.com`), Minecraft (`api.minecraftservices.com`, `textures.minecraft.net`) | Only with a Microsoft account: signing in, renewing the sign-in before a game, and your skin and capes |
 | Ely.by (`account.ely.by`, `authserver.ely.by`, `skinsystem.ely.by`) | Only with an Ely.by account or server: signing in and renewing the sign-in before a game. In game, skins and server sign-in go to Ely.by too |
@@ -192,6 +198,7 @@ Requests carry a `Merkava/<version>` user agent and nothing that identifies you.
 
 **Changes outside its own folders:**
 - Turning on *Prefer dedicated GPU* adds an entry for Java under `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`. Merkava keeps track of the entries it adds.
+- Playing a Bedrock instance has Windows install that version of Minecraft, replacing another one only if you say so. Its worlds and settings stay in Minecraft's own folder, and Merkava never uninstalls it.
 - When you finish a CurseForge download by hand, Merkava watches your Downloads folder and copies the finished file into the instance. It doesn't delete or move anything there.
 - Deleting a world moves it to the Recycle Bin. Deleting an instance only removes its files if you tick that option.
 
