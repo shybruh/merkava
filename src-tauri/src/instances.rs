@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use tauri::{AppHandle, State};
 
 use crate::backups::{self, BackupInfo};
+use crate::bedrock;
 use crate::settings;
 
 /// Settings file written into every instance folder
@@ -235,8 +236,17 @@ fn write_meta(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
     write_atomic(&dir.join(META_FILE), &serde_json::to_vec_pretty(meta).map_err(err)?)
 }
 
+/// The settings files a server reads, for whichever edition it is (nothing for a game)
+pub fn write_settings_files(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
+    match &meta.server {
+        Some(server) if bedrock::is_bedrock(meta) => bedrock::write_server_files(dir, server),
+        Some(server) => write_server_files(dir, server),
+        None => Ok(()),
+    }
+}
+
 /// `eula.txt` and the Merkava-managed keys of `server.properties`. Other keys are kept as they are.
-pub fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), String> {
+fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), String> {
     let eula = format!(
         "#By changing the setting below to TRUE you are indicating your agreement to the EULA (https://aka.ms/MinecraftEULA).\n#Written by Merkava\neula={}\n",
         server.eula_accepted
@@ -258,7 +268,7 @@ pub fn write_server_files(dir: &Path, server: &ServerSettings) -> Result<(), Str
 }
 
 /// Replace `key=value` lines for the given keys, append any that are missing, keep everything else.
-fn merge_properties(existing: &str, managed: &[(&str, String)]) -> String {
+pub(crate) fn merge_properties(existing: &str, managed: &[(&str, String)]) -> String {
     let mut seen = HashSet::new();
     let mut out = String::new();
     for line in existing.lines() {
@@ -380,6 +390,10 @@ pub struct Property {
 /// (`/whitelist on|off` rewrites the file), so the next start doesn't undo it.
 pub fn sync_from_properties(app: &AppHandle, id: &str) -> Result<(), String> {
     modify_meta(app, id, |meta, dir| {
+        // Bedrock's console doesn't change its server.properties
+        if bedrock::is_bedrock(meta) {
+            return Ok(());
+        }
         if let (Some(server), Ok(text)) = (meta.server.as_mut(), std::fs::read_to_string(dir.join("server.properties"))) {
             sync_server_settings(server, &parse_properties(&text));
         }
@@ -416,6 +430,9 @@ pub fn server_properties_save(app: AppHandle, id: String, values: Vec<(String, S
     let _guard = META_LOCK.lock().map_err(err)?;
     let dir = instance_path(&app, &id)?;
     let mut meta = read_meta(&dir)?;
+    if bedrock::is_bedrock(&meta) {
+        return Err("Bedrock servers are set up in the Server tab".into());
+    }
     let server = meta.server.as_mut().ok_or("Only servers have server.properties")?;
     sync_server_settings(server, &values);
     let file = dir.join("server.properties");
@@ -439,9 +456,7 @@ fn create_on_disk(dir: &Path, meta: &InstanceMeta) -> Result<(), String> {
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
     write_meta(dir, meta)?;
-    if let Some(server) = &meta.server {
-        write_server_files(dir, server)?;
-    }
+    write_settings_files(dir, meta)?;
     Ok(())
 }
 
@@ -634,6 +649,9 @@ pub fn instance_update(app: AppHandle, mut instance: InstanceMeta) -> Result<Ins
     if current.kind != instance.kind {
         return Err("An instance can't switch between game and server".into());
     }
+    if bedrock::is_bedrock(&current) != bedrock::is_bedrock(&instance) {
+        return Err("An instance can't switch between Java and Bedrock".into());
+    }
     // Mods kept for "Undo update" were built for the old Minecraft version or loader
     if ["mcVersion", "loader"].iter().any(|k| current.rest.get(*k) != instance.rest.get(*k)) {
         let _ = std::fs::remove_dir_all(crate::snapshot::dir_for(&app, &instance.id)?);
@@ -646,9 +664,7 @@ pub fn instance_update(app: AppHandle, mut instance: InstanceMeta) -> Result<Ins
         };
     }
     write_meta(&dir, &instance)?;
-    if let Some(server) = &instance.server {
-        write_server_files(&dir, server)?;
-    }
+    write_settings_files(&dir, &instance)?;
     backups::prune(&backups::dir_for(&app, &instance.id)?, instance.backup_settings.keep)?;
     view(&app, instance, &dir)
 }
@@ -892,15 +908,23 @@ pub fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     copy_tree(from, to, &[])
 }
 
-/// Lowest port from 25565 up that no other server instance uses
-fn free_port(registry: &Registry) -> u16 {
+/// Lowest port no other server instance uses: from 25565 up, or for Bedrock from 19132 up in twos
+/// (a Bedrock server also takes the port after its own, for IPv6)
+fn free_port(registry: &Registry, for_bedrock: bool) -> u16 {
     let used: HashSet<u16> = registry
         .instances
         .iter()
         .filter_map(|e| read_meta(&e.path).ok())
-        .filter_map(|m| m.server.map(|s| s.port))
+        .flat_map(|m| {
+            let second = bedrock::is_bedrock(&m);
+            m.server.into_iter().flat_map(move |s| [Some(s.port), s.port.checked_add(1).filter(|_| second)]).flatten()
+        })
         .collect();
-    (25565..=u16::MAX).find(|p| !used.contains(p)).unwrap_or(25565)
+    if for_bedrock {
+        (19132..u16::MAX).step_by(2).find(|p| !used.contains(p) && !used.contains(&(p + 1))).unwrap_or(19132)
+    } else {
+        (25565..=u16::MAX).find(|p| !used.contains(p)).unwrap_or(25565)
+    }
 }
 
 fn new_id() -> String {
@@ -927,6 +951,7 @@ pub async fn instance_duplicate(app: AppHandle, store: State<'_, InstanceStore>,
     if !copy_worlds {
         match meta.kind {
             Kind::Client => skip.push("saves"),
+            Kind::Server if bedrock::is_bedrock(&meta) => skip.push("worlds"),
             Kind::Server => skip.extend([level.as_str(), "world_nether", "world_the_end"]),
         }
     }
@@ -945,10 +970,11 @@ pub async fn instance_duplicate(app: AppHandle, store: State<'_, InstanceStore>,
     let _guard = store.lock.lock().map_err(err)?;
     let data = settings::data_dir(&app)?;
     let mut registry = read_registry(&data)?;
+    let for_bedrock = bedrock::is_bedrock(&meta);
     if let Some(server) = meta.server.as_mut() {
-        server.port = free_port(&registry);
-        write_server_files(&dir, server)?;
+        server.port = free_port(&registry, for_bedrock);
     }
+    write_settings_files(&dir, &meta)?;
     write_meta(&dir, &meta)?;
     registry.instances.push(RegistryEntry { id: meta.id.clone(), path: dir.clone() });
     write_registry(&data, &registry)?;
@@ -968,8 +994,9 @@ pub async fn instance_make_server(
     leave_out: Vec<String>,
 ) -> Result<InstanceView, String> {
     let src = instance_path(&app, &from)?;
-    if read_meta(&src)?.kind != Kind::Client {
-        return Err("Servers can only be made from game instances".into());
+    let source = read_meta(&src)?;
+    if source.kind != Kind::Client || bedrock::is_bedrock(&source) {
+        return Err("Servers can only be made from Java game instances".into());
     }
     if instance.kind != Kind::Server {
         return Err("The new instance has to be a server".into());
@@ -1026,6 +1053,29 @@ pub async fn instance_make_server(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_servers_get_their_own_port() {
+        let dir = temp("ports");
+        let add = |id: &str, edition: Option<&str>, port: u16| {
+            let path = dir.join(id);
+            std::fs::create_dir_all(&path).unwrap();
+            let mut meta = serde_json::json!({ "id": id, "kind": "server", "name": id, "server": {
+                "port": port, "maxPlayers": 5, "motd": "x", "onlineMode": true, "pvp": true, "difficulty": "easy", "eulaAccepted": true } });
+            if let Some(e) = edition {
+                meta["edition"] = e.into();
+            }
+            let meta: InstanceMeta = serde_json::from_value(meta).unwrap();
+            create_on_disk(&path, &meta).unwrap();
+            RegistryEntry { id: id.into(), path }
+        };
+        let registry = Registry { instances: vec![add("java", None, 25565), add("one", Some("bedrock"), 19132), add("odd", Some("bedrock"), 19135)] };
+        assert_eq!(free_port(&registry, false), 25566);
+        assert_eq!(free_port(&registry, true), 19138, "19134 needs 19135, and 19136 is taken by 19135's second port");
+        let read = |id: &str| std::fs::read_to_string(dir.join(id).join("server.properties")).unwrap();
+        assert!(read("java").contains("motd=x") && dir.join("java/eula.txt").is_file());
+        assert!(read("one").contains("server-name=x") && !read("one").contains("motd") && !dir.join("one/eula.txt").exists());
+    }
 
     #[test]
     fn folder_names_and_copies() {

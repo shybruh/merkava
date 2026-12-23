@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { openExternal } from "@/components/instances/fields";
+import { isBedrock } from "@/lib/bedrock";
 import { useInstances } from "@/lib/instances";
 import { applyPlayit, cancelPlayitLink, linkPlayit, PLAYIT_URL, reopenPlayitLink, unlinkPlayit, usePlayit } from "@/lib/playit";
 import type { Instance } from "@/types";
@@ -27,6 +28,9 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
   const [linking, setLinking] = useState(false);
   const [copied, setCopied] = useState(false);
   const on = !!instance.server?.playit;
+  const bedrock = isBedrock(instance);
+  // Bedrock asks for the address and the port separately
+  const [, host, port] = (bedrock && status.state === "online" && /^(.+):(\d+)$/.exec(status.address)) || [];
 
   async function connect() {
     setLinking(true);
@@ -43,7 +47,7 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
   async function setOn(next: boolean) {
     await save(instance.id, (i) => (i.server ? { ...i, server: { ...i.server, playit: next } } : i));
     try {
-      await applyPlayit(instance.id, next, running);
+      await applyPlayit(instance.id, next, running, bedrock);
     } catch (e) {
       toast.error("Couldn't change sharing", { description: String(e) });
     }
@@ -75,7 +79,9 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
         <DialogHeader>
           <DialogTitle>Share this server</DialogTitle>
           <DialogDescription>
-            Friends join over the internet with an address, from any launcher. No port forwarding, and it works behind any router.
+            {bedrock
+              ? "Friends join over the internet with an address and a port, from a phone or PC. No port forwarding."
+              : "Friends join over the internet with an address, from any launcher. No port forwarding, and it works behind any router."}
           </DialogDescription>
         </DialogHeader>
 
@@ -110,6 +116,10 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
               <Switch checked={on} onCheckedChange={(v) => void setOn(v)} />
             </label>
 
+            {bedrock && (
+              <p className="text-xs text-amber-300">Experimental: Bedrock sharing is new at playit, so friends may not always get in.</p>
+            )}
+
             {on && status.state === "online" && (
               <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-emerald-300">
@@ -119,18 +129,24 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
                 <div className="flex items-center gap-2">
                   <code
                     className="min-w-0 flex-1 truncate rounded-md bg-background/60 px-2 py-1.5 font-mono text-sm"
-                    title={status.address}
+                    title={host ?? status.address}
                   >
-                    {status.address}
+                    {host ?? status.address}
                   </code>
-                  <Button size="sm" variant="outline" onClick={() => void copy(status.address)}>
+                  <Button size="sm" variant="outline" onClick={() => void copy(host ?? status.address)}>
                     {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     {copied ? "Copied" : "Copy"}
                   </Button>
                 </div>
+                {port && (
+                  <p className="text-sm">
+                    Port <code className="ml-1 rounded-md bg-background/60 px-2 py-1 font-mono select-text">{port}</code>
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  In Minecraft they go to Multiplayer → Add Server and paste it. Anyone with the address can join, so turn on the whitelist
-                  in the Server tab if it should be friends only.
+                  {bedrock
+                    ? "In Minecraft they go to Play, then Servers, then Add Server, and fill in both. Anyone with them can join, so turn on the allow list in the Server tab if it should be friends only."
+                    : "In Minecraft they go to Multiplayer → Add Server and paste it. Anyone with the address can join, so turn on the whitelist in the Server tab if it should be friends only."}
                 </p>
               </div>
             )}
@@ -144,7 +160,7 @@ export function PlayitDialog({ instance, running, canStart, onStart, open, onOpe
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs text-red-300">{status.message}</p>
                 {running && (
-                  <Button size="sm" variant="outline" onClick={() => void applyPlayit(instance.id, true, running)}>
+                  <Button size="sm" variant="outline" onClick={() => void applyPlayit(instance.id, true, running, bedrock)}>
                     <RotateCw className="size-3.5" />
                     Try again
                   </Button>

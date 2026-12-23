@@ -71,6 +71,19 @@ export const mockInstances: Instance[] = [
       { id: "s2", createdAt: daysAgo(3), sizeBytes: 95_000_000, scope: "worlds", automatic: true },
     ],
   },
+  {
+    ...makeInstance({
+      kind: "server",
+      edition: "bedrock",
+      name: "Family server",
+      mcVersion: "1.26.60.1",
+      loader: "vanilla",
+      path: `${MOCK_ROOT}\\family-server`,
+      server: { ...defaultServer(19132), motd: "Family server", maxPlayers: 10, eulaAccepted: true, whitelist: true },
+    }),
+    id: "family",
+    lastPlayed: daysAgo(0.4),
+  },
 ];
 
 export const mockMcVersions = [

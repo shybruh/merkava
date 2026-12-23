@@ -74,15 +74,18 @@ export async function unlinkPlayit() {
 }
 
 /** Start or stop sharing a running server after its switch changed (the setting must be saved first) */
-export function applyPlayit(instanceId: string, on: boolean, running: boolean) {
+export function applyPlayit(instanceId: string, on: boolean, running: boolean, bedrock = false) {
   if (isTauri()) return invoke<void>("playit_apply", { id: instanceId });
   // Preview: pretend
   if (!on || !running) return setStatus(instanceId, OFF);
   setStatus(instanceId, { state: "starting", message: "Setting up your address…" });
-  setTimeout(() => setStatus(instanceId, { state: "online", address: "brave-fox.gl.joinmc.link" }), 1800);
+  setTimeout(
+    () => setStatus(instanceId, { state: "online", address: bedrock ? "brave-fox.gl.at.ply.gg:41932" : "brave-fox.gl.joinmc.link" }),
+    1800,
+  );
 }
 
 /** Preview only: a server with sharing on just started */
-export function previewPlayitStarted(instanceId: string) {
-  applyPlayit(instanceId, true, true);
+export function previewPlayitStarted(instanceId: string, bedrock: boolean) {
+  applyPlayit(instanceId, true, true, bedrock);
 }

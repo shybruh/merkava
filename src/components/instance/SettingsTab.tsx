@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { BedrockSettingsCard } from "@/components/instance/BedrockSettingsCard";
 import { DeleteInstanceDialog } from "@/components/instance/DeleteInstanceDialog";
 import { FolderField } from "@/components/instance/FolderField";
 import { IconField } from "@/components/instance/IconField";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isBedrock } from "@/lib/bedrock";
 import type { Instance } from "@/types";
 
 interface SettingsTabProps {
@@ -61,7 +63,11 @@ export function SettingsTab({ instance, busy, onChange, onDelete }: SettingsTabP
         </CardContent>
       </Card>
 
-      <GameSettingsCard instance={instance} onChange={onChange} />
+      {isBedrock(instance) ? (
+        <BedrockSettingsCard instance={instance} busy={busy} />
+      ) : (
+        <GameSettingsCard instance={instance} onChange={onChange} />
+      )}
 
       <MySettingsRow instance={instance} busy={busy} />
 

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { CrashDoctorDialog } from "@/components/instance/CrashDoctorDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isBedrock } from "@/lib/bedrock";
 import { instanceLog, onInstanceLog, serverCommand } from "@/lib/launch";
 import { cn } from "@/lib/utils";
 import type { Instance } from "@/types";
@@ -74,10 +75,19 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
         {running ? "Running" : "Stopped"}
         {lines.length > 0 && <span className="tabular-nums">· {lines.length} lines</span>}
         <div className="ml-auto flex gap-1">
-          <Button variant="ghost" size="xs" disabled={running} onClick={() => setDoctor(true)} title="Read the last crash report and suggest fixes">
-            <Stethoscope className="size-3.5" />
-            Diagnose crash
-          </Button>
+          {/* It reads Java crash reports */}
+          {!isBedrock(instance) && (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={running}
+              onClick={() => setDoctor(true)}
+              title="Read the last crash report and suggest fixes"
+            >
+              <Stethoscope className="size-3.5" />
+              Diagnose crash
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="xs"
@@ -150,8 +160,9 @@ export function ConsoleTab({ instance, running }: ConsoleTabProps) {
 
 function lineColor(line: string) {
   if (line.startsWith("> ")) return "text-sky-300";
-  if (/\/(ERROR|FATAL)\]|Exception|^\s+at /.test(line)) return "text-red-400";
-  if (/\/WARN\]/.test(line)) return "text-amber-300";
+  // (Java writes "/ERROR]", Bedrock " ERROR]")
+  if (/[/ ](ERROR|FATAL)\]|Exception|^\s+at /.test(line)) return "text-red-400";
+  if (/[/ ]WARN\]/.test(line)) return "text-amber-300";
   return "text-zinc-300";
 }
 

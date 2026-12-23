@@ -12,9 +12,31 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isBedrock } from "@/lib/bedrock";
 import type { LaunchState } from "@/lib/launch";
 import { cn } from "@/lib/utils";
-import type { Instance, InstanceKind } from "@/types";
+import type { Instance } from "@/types";
+
+type Show = "all" | "client" | "server" | "java" | "bedrock";
+const javaOnly: { value: Show; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "client", label: "Games" },
+  { value: "server", label: "Servers" },
+];
+/** Once there's a Bedrock instance, which edition matters more than game or server */
+const bothEditions: { value: Show; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "java", label: "Java" },
+  { value: "bedrock", label: "Bedrock" },
+  { value: "server", label: "Servers" },
+];
+const shows: Record<Show, (i: Instance) => boolean> = {
+  all: () => true,
+  client: (i) => i.kind === "client",
+  server: (i) => i.kind === "server",
+  java: (i) => !isBedrock(i),
+  bedrock: isBedrock,
+};
 
 type SortKey = "recent" | "name" | "version";
 const SORT_KEY = "merkava.instanceSort";
@@ -92,7 +114,7 @@ export function InstancesPage({
   onImportFolderHandled,
 }: InstancesPageProps) {
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<"all" | InstanceKind>("all");
+  const [picked, setPicked] = useState<Show>("all");
   const [group, setGroup] = useState<string | null>(null);
   const [sort, setSortState] = useState<SortKey>(() => (localStorage.getItem(SORT_KEY) as SortKey | null) ?? "recent");
   const setSort = (s: SortKey) => {
@@ -110,11 +132,16 @@ export function InstancesPage({
   const groups = [...new Set(all.map((i) => i.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
   // A filter on a group that was emptied out shows everything again
   const activeGroup = group && groups.includes(group) ? group : null;
+  const showItems = all.some(isBedrock) ? bothEditions : javaOnly;
+  // The choices change with the first and last Bedrock instance; one that is gone shows everything again
+  const show = showItems.some((s) => s.value === picked) ? picked : "all";
   const q = query.trim().toLowerCase();
   const instances = all
-    .filter((i) => kind === "all" || i.kind === kind)
+    .filter(shows[show])
     .filter((i) => !activeGroup || i.group === activeGroup)
-    .filter((i) => !q || `${i.name} ${i.mcVersion} ${i.loader} ${i.group ?? ""} ${i.modpack?.title ?? ""}`.toLowerCase().includes(q))
+    .filter(
+      (i) => !q || `${i.name} ${i.mcVersion} ${i.edition ?? i.loader} ${i.group ?? ""} ${i.modpack?.title ?? ""}`.toLowerCase().includes(q),
+    )
     .sort(compare(sort));
 
   // Pinned first, then each group, then the rest
@@ -205,17 +232,13 @@ export function InstancesPage({
               </SelectContent>
             </Select>
           </div>
-          <Tabs value={kind} onValueChange={(v) => setKind(v as typeof kind)} className="shrink-0" data-tour="kinds">
+          <Tabs value={show} onValueChange={(v) => setPicked(v as Show)} className="shrink-0" data-tour="kinds">
             <TabsList>
-              <TabsTrigger value="all" className="px-3">
-                All
-              </TabsTrigger>
-              <TabsTrigger value="client" className="px-3">
-                Games
-              </TabsTrigger>
-              <TabsTrigger value="server" className="px-3">
-                Servers
-              </TabsTrigger>
+              {showItems.map((s) => (
+                <TabsTrigger key={s.value} value={s.value} className="px-3">
+                  {s.label}
+                </TabsTrigger>
+              ))}
             </TabsList>
           </Tabs>
         </div>
@@ -256,7 +279,7 @@ export function InstancesPage({
             <Empty>
               {q
                 ? `No instances match “${query}”.`
-                : kind === "server"
+                : show === "server"
                   ? "No servers yet."
                   : "No instances yet. Create one, or import from another launcher."}
             </Empty>

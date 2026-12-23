@@ -48,6 +48,7 @@ import {
   type PackInstallResult,
 } from "@/lib/projects";
 import { addFiles, announceContentChanged, classifyDrop, packFileInfo, type PackFileInfo } from "@/lib/imports";
+import { importBedrockPacks, isBedrock } from "@/lib/bedrock";
 import { InstancesPage } from "@/pages/InstancesPage";
 import { watchHosting } from "@/lib/host";
 import type { Instance, Page } from "@/types";
@@ -176,7 +177,8 @@ export default function App() {
         toast.error(`${name} crashed${code !== null ? ` (exit code ${code})` : ""}`, {
           description: [hint, ...log.slice(hint ? -2 : -3)].filter(Boolean).join("\n") || undefined,
           duration: 30000,
-          action: { label: "Diagnose", onClick: () => setCrashed(id) },
+          // It reads Java crash reports
+          action: exited && isBedrock(exited) ? undefined : { label: "Diagnose", onClick: () => setCrashed(id) },
           classNames: {
             description: "whitespace-pre-line break-all font-mono text-[11px]",
           },
@@ -392,6 +394,16 @@ export default function App() {
     if (target) {
       if (target.installing) return void toast("Wait for the install to finish first");
       const toastId = toast.loading(`Adding to ${target.name}…`);
+      if (isBedrock(target)) {
+        try {
+          await importBedrockPacks(target.id, paths);
+          toast.success(`Added to ${target.name}`, { id: toastId });
+        } catch (e) {
+          toast.error("Couldn't add that", { id: toastId, description: String(e) });
+        }
+        announceContentChanged(target.id); // some may have gone in before one failed
+        return;
+      }
       try {
         const { added, skipped } = await addFiles(target.id, paths);
         store.reload(target.id).catch(console.error);
@@ -657,7 +669,9 @@ export default function App() {
             <p className="text-lg font-semibold">{page === "instances" && opened ? `Drop to add to ${opened.name}` : "Drop to import"}</p>
             <p className="text-sm text-muted-foreground">
               {page === "instances" && opened
-                ? "Mods, resource packs, shaders and worlds go where they belong."
+                ? isBedrock(opened)
+                  ? "Add-ons and resource packs (.mcaddon, .mcpack)."
+                  : "Mods, resource packs, shaders and worlds go where they belong."
                 : "Modpacks (.mrpack, CurseForge zips) become new instances; other launchers' folders can be imported."}
             </p>
           </div>

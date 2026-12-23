@@ -5,6 +5,7 @@ import {
   FolderPlus,
   Loader2,
   MoreHorizontal,
+  Network,
   Package,
   Pencil,
   Pin,
@@ -15,6 +16,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
+import { BedrockBadge, VersionBadges } from "@/components/instances/VersionBadges";
 import { openAccountMenu } from "@/lib/accounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,7 +32,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
-import { formatRelative, loaderLabel } from "@/lib/format";
+import { formatRelative } from "@/lib/format";
+import { isBedrock } from "@/lib/bedrock";
 import type { LaunchState } from "@/lib/launch";
 import { cardIn } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -106,9 +109,9 @@ export function InstanceCard({
             <span className="truncate">{instance.name}</span>
           </CardTitle>
           <div className="mt-1 flex gap-1.5">
+            {isBedrock(instance) && <BedrockBadge />}
             {isServer && <Badge className="bg-sky-500/20 text-sky-300">Server</Badge>}
-            <Badge variant="secondary">{instance.mcVersion}</Badge>
-            <Badge variant="outline">{loaderLabel[instance.loader]}</Badge>
+            <VersionBadges instance={instance} />
           </div>
         </div>
         {onPin && (
@@ -227,8 +230,12 @@ export function InstanceCard({
         ) : (
           <div className="flex justify-between">
             <span className="flex items-center gap-1">
-              <Package className="size-3.5" />
-              {instance.loader === "vanilla" ? "No mods" : `${instance.mods.length} mod${instance.mods.length === 1 ? "" : "s"}`}
+              {isBedrock(instance) ? <Network className="size-3.5" /> : <Package className="size-3.5" />}
+              {isBedrock(instance)
+                ? `Port ${instance.server?.port}`
+                : instance.loader === "vanilla"
+                  ? "No mods"
+                  : `${instance.mods.length} mod${instance.mods.length === 1 ? "" : "s"}`}
               {instance.modpack && <span className="truncate"> · {instance.modpack.title}</span>}
             </span>
             {running ? (

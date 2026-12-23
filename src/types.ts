@@ -2,6 +2,9 @@ export type Page = "instances" | "modpacks" | "skins" | "news" | "settings";
 
 export type ModLoader = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
 
+/** Java unless an instance says otherwise. Bedrock instances are servers for now. */
+export type Edition = "java" | "bedrock";
+
 /** A game install you play, or a dedicated server you host */
 export type InstanceKind = "client" | "server";
 
@@ -117,6 +120,10 @@ export interface ManualFile {
 export interface Instance {
   id: string;
   kind: InstanceKind;
+  /** Missing on Java instances */
+  edition?: Edition;
+  /** Bedrock: `mcVersion` is a preview */
+  preview?: boolean;
   name: string;
   mcVersion: string;
   loader: ModLoader;

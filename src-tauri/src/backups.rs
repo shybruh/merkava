@@ -26,8 +26,9 @@ use crate::instances::{self, Kind, META_FILE};
 use crate::settings;
 
 /// Never included in full backups, and never replaced by a restore. `libraries/` and the marker
-/// are a Forge/NeoForge server's install (see forge.rs): big, and rebuilt on demand.
-const SKIPPED_TOP_LEVEL: [&str; 7] = ["logs", "crash-reports", RESTORE_OLD, META_FILE, "libraries", ".merkava-loader.json", ".merkava-install"];
+/// are a Forge/NeoForge server's install (see forge.rs): big, and rebuilt on demand. So is a Bedrock
+/// server's program (see bedrock.rs).
+const SKIPPED_TOP_LEVEL: [&str; 9] = ["logs", "crash-reports", RESTORE_OLD, META_FILE, "libraries", ".merkava-loader.json", ".merkava-install", crate::bedrock::MARKER, crate::bedrock::EXE];
 /// Holds what a restore replaced, until the restore succeeds
 const RESTORE_OLD: &str = ".merkava-restore-old";
 /// Held open by a running game/server, and useless in a backup
@@ -248,7 +249,8 @@ fn roots(instance: &Path, kind: Kind, scope: Scope) -> Result<Vec<String>, Strin
             (Scope::Full, _) => !SKIPPED_TOP_LEVEL.contains(&name.as_str()) && !name.ends_with(".tmp-merkava"),
             (Scope::Worlds, Kind::Client) => name == "saves" && path.is_dir(),
             // Servers keep worlds at the top level: world/, world_nether/, … each with a level.dat
-            (Scope::Worlds, Kind::Server) => path.join("level.dat").is_file(),
+            // (Bedrock servers keep theirs inside worlds/)
+            (Scope::Worlds, Kind::Server) => path.join("level.dat").is_file() || (name == "worlds" && has_world(&path)),
         };
         if include {
             out.push(name);
@@ -256,6 +258,10 @@ fn roots(instance: &Path, kind: Kind, scope: Scope) -> Result<Vec<String>, Strin
     }
     out.sort();
     Ok(out)
+}
+
+fn has_world(worlds: &Path) -> bool {
+    std::fs::read_dir(worlds).is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| e.path().join("level.dat").is_file())))
 }
 
 /// Every file and folder under `path`, in a stable order (symlinks aren't followed out of the instance)
@@ -546,12 +552,13 @@ struct Target {
     backups: PathBuf,
     kind: Kind,
     keep: u32,
+    bedrock: bool,
 }
 
 fn target(app: &AppHandle, id: &str) -> Result<Target, String> {
     let instance = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&instance)?;
-    Ok(Target { instance, backups: dir_for(app, id)?, kind: meta.kind, keep: meta.backup_settings.keep })
+    Ok(Target { instance, backups: dir_for(app, id)?, kind: meta.kind, keep: meta.backup_settings.keep, bedrock: crate::bedrock::is_bedrock(&meta) })
 }
 
 /// Returns `null` when there's nothing to back up yet (e.g. no worlds).
@@ -559,6 +566,10 @@ fn target(app: &AppHandle, id: &str) -> Result<Target, String> {
 #[tauri::command]
 pub async fn backup_create(app: AppHandle, id: String, scope: Scope, automatic: bool) -> Result<Option<BackupInfo>, String> {
     let t = target(&app, &id)?;
+    // Bedrock worlds are databases: copied while the server writes to them, they'd be broken
+    if t.bedrock && crate::launch::is_running(&app, &id) {
+        return Err("Stop the server first, so its world is saved".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = LOCK.lock().map_err(err)?;
         let made = create_locked(&t.instance, &t.backups, t.kind, scope, automatic)?;
@@ -600,6 +611,10 @@ pub async fn backup_restore(app: AppHandle, id: String, backup_id: String) -> Re
         let (_, scope, _) = parse_stem(&backup_id).ok_or("Unknown backup")?;
         create_locked(&t.instance, &t.backups, t.kind, scope, true)?;
         restore(&t.instance, &t.backups, &stored, t.kind, scope)?;
+        // The packs in a full backup can be from another server version
+        if t.bedrock && scope == Scope::Full {
+            crate::bedrock::needs_reinstall(&t.instance)?;
+        }
         // Prune last, and never the backup we just restored from
         prune_locked(&t.backups, t.keep.max(1))?;
         list(&t.backups)
@@ -630,6 +645,23 @@ mod tests {
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn bedrock_worlds_are_backed_up() {
+        let dir = temp("bedrock");
+        let (server, store) = (dir.join("server"), dir.join("store"));
+        write(&server.join("worlds/Bedrock level/world_behavior_packs.json"), "[]");
+        assert!(create(&server, &store, Kind::Server, Scope::Worlds, true).unwrap().is_none(), "no world yet");
+        write(&server.join("worlds/Bedrock level/level.dat"), "a");
+        write(&server.join("worlds/Bedrock level/db/CURRENT"), "a");
+        write(&server.join(crate::bedrock::EXE), "exe");
+        write(&server.join("allowlist.json"), "[]");
+        let made = create(&server, &store, Kind::Server, Scope::Worlds, true).unwrap().unwrap();
+        write(&server.join("worlds/Bedrock level/db/CURRENT"), "changed");
+        restore(&server, &store, &backup_file(&store, &made.id).unwrap(), Kind::Server, Scope::Worlds).unwrap();
+        assert_eq!(std::fs::read_to_string(server.join("worlds/Bedrock level/db/CURRENT")).unwrap(), "a");
+        assert_eq!(roots(&server, Kind::Server, Scope::Full).unwrap(), ["allowlist.json", "worlds"], "not the program");
     }
 
     #[test]

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Download, FolderOpen, Loader2, Play, Square, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, CircleArrowUp, Download, FolderOpen, Loader2, Play, Square, UserPlus, Users } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { BackupsTab } from "@/components/instance/BackupsTab";
 import { ConsoleTab } from "@/components/instance/ConsoleTab";
 import { JavaTab } from "@/components/instance/JavaTab";
+import { BedrockContentTab } from "@/components/instance/BedrockContentTab";
 import { ContentTab } from "@/components/instance/ContentTab";
 import { HostDialog } from "@/components/instance/HostDialog";
 import { PlayitDialog } from "@/components/instance/PlayitDialog";
@@ -13,12 +14,14 @@ import { BlockedFilesDialog } from "@/components/modpacks/BlockedFilesDialog";
 import { ServerTab } from "@/components/instance/ServerTab";
 import { SettingsTab } from "@/components/instance/SettingsTab";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
+import { BedrockBadge, VersionBadges } from "@/components/instances/VersionBadges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatPlayTime, formatRelative, loaderLabel } from "@/lib/format";
+import { formatPlayTime, formatRelative } from "@/lib/format";
 import type { LaunchState } from "@/lib/launch";
+import { bedrockUpdate, isBedrock, useBedrockVersions, useChangeBedrockVersion } from "@/lib/bedrock";
 import { useHostAddress } from "@/lib/host";
 import { previewPlayitStarted, usePlayit } from "@/lib/playit";
 import { openAccountMenu } from "@/lib/accounts";
@@ -60,6 +63,9 @@ export function InstancePage({
   onDelete,
 }: InstancePageProps) {
   const isServer = instance.kind === "server";
+  const bedrock = isBedrock(instance);
+  const update = bedrockUpdate(instance, useBedrockVersions(bedrock).versions);
+  const { change: changeVersion, changing: updating } = useChangeBedrockVersion(instance);
   const [tab, setTab] = useState<Tab>("mods");
   const installing = instance.installing;
   const needsEula = isServer && !instance.server?.eulaAccepted;
@@ -89,8 +95,8 @@ export function InstancePage({
   const hostAddress = isServer ? (sharing && playit.status.state === "online" ? playit.status.address : null) : e4mcAddress;
   // Preview: there's no backend to start sharing when the server starts
   useEffect(() => {
-    if (!isTauri() && running && isServer && instance.server?.playit) previewPlayitStarted(instance.id);
-  }, [running, isServer, instance.id, instance.server?.playit]);
+    if (!isTauri() && running && isServer && instance.server?.playit) previewPlayitStarted(instance.id, bedrock);
+  }, [running, isServer, bedrock, instance.id, instance.server?.playit]);
   useEffect(() => {
     if (!running) setStopRequested(false);
   }, [running]);
@@ -114,12 +120,9 @@ export function InstancePage({
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-heading text-lg leading-tight font-semibold tracking-tight">{instance.name}</h1>
             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              {bedrock && <BedrockBadge />}
               {isServer && <Badge className="bg-sky-500/20 text-sky-300">Port {instance.server?.port}</Badge>}
-              <Badge variant="secondary">{instance.mcVersion}</Badge>
-              <Badge variant="outline">
-                {loaderLabel[instance.loader]}
-                {instance.loaderVersion && ` ${instance.loaderVersion}`}
-              </Badge>
+              <VersionBadges instance={instance} loaderVersion />
               {instance.modpack && (
                 <Badge variant="outline" className="max-w-56 justify-start" title={`${instance.modpack.title} ${instance.modpack.version}`}>
                   {/* The badge centres its content, so the text truncates in its own span */}
@@ -214,6 +217,25 @@ export function InstancePage({
           )}
         </div>
 
+        {bedrock && update && (
+          <div className="flex items-center gap-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
+            <CircleArrowUp className="size-4 shrink-0 text-emerald-300" />
+            <span className="min-w-0 flex-1 text-emerald-100/90">
+              Bedrock {update.id} is out. Players on it may not be able to join until this server is updated.
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || updating}
+              title={running ? "Stop the server first" : undefined}
+              onClick={() => void changeVersion(update)}
+            >
+              {updating && <Loader2 className="size-3.5 animate-spin" />}
+              Update
+            </Button>
+          </div>
+        )}
+
         {manualLeft > 0 && !installing && !manualOpen && (
           <div className="flex items-center gap-3 rounded-xl bg-amber-500/10 px-3 py-2 text-sm">
             <Download className="size-4 shrink-0 text-amber-300" />
@@ -248,26 +270,32 @@ export function InstancePage({
         <TabsList>
           <TabsTrigger value="mods">Content</TabsTrigger>
           <TabsTrigger value="console">{isServer ? "Console" : "Log"}</TabsTrigger>
-          <TabsTrigger value="java">Java</TabsTrigger>
+          {!bedrock && <TabsTrigger value="java">Java</TabsTrigger>}
           {isServer && <TabsTrigger value="server">Server</TabsTrigger>}
           <TabsTrigger value="backups">Backups</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
         <div className="pt-3">
           <TabsContent value="mods">
-            <ContentTab
-              instance={instance}
-              onChange={onChange}
-              locked={running}
-              onPlayWorld={playBlocked || running ? undefined : (world) => onPlay(world)}
-            />
+            {bedrock ? (
+              <BedrockContentTab instance={instance} locked={locked} />
+            ) : (
+              <ContentTab
+                instance={instance}
+                onChange={onChange}
+                locked={running}
+                onPlayWorld={playBlocked || running ? undefined : (world) => onPlay(world)}
+              />
+            )}
           </TabsContent>
           <TabsContent value="console">
             <ConsoleTab instance={instance} running={running} />
           </TabsContent>
-          <TabsContent value="java">
-            <JavaTab instance={instance} onChange={onChange} />
-          </TabsContent>
+          {!bedrock && (
+            <TabsContent value="java">
+              <JavaTab instance={instance} onChange={onChange} />
+            </TabsContent>
+          )}
           {isServer && (
             <TabsContent value="server">
               <ServerTab instance={instance} others={instances} running={running} onChange={onChange} />

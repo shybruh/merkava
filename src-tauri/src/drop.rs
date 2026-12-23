@@ -154,7 +154,11 @@ fn place(dir: &Path, kind: Kind, paths: &[PathBuf]) -> (DropResult, Vec<String>)
 #[tauri::command]
 pub async fn instance_add_files(app: AppHandle, java: State<'_, JavaState>, id: String, paths: Vec<String>) -> Result<DropResult, String> {
     let dir = instances::instance_path(&app, &id)?;
-    let kind = instances::read_meta(&dir)?.kind;
+    let meta = instances::read_meta(&dir)?;
+    if crate::bedrock::is_bedrock(&meta) {
+        return Err("Add Bedrock packs from the Content tab".into());
+    }
+    let kind = meta.kind;
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let d = dir.clone();
     let (result, jars) = tauri::async_runtime::spawn_blocking(move || place(&d, kind, &paths)).await.map_err(err)?;

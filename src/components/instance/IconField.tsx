@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { InstanceIcon } from "@/components/instances/InstanceIcon";
 import { Button } from "@/components/ui/button";
 import { pickImage, setIconFromUrl, setInstanceIcon } from "@/lib/instance-icon";
+import { isBedrock } from "@/lib/bedrock";
 import { useInstances } from "@/lib/instances";
 import { projectDetails } from "@/lib/projects";
 import type { Instance } from "@/types";
@@ -64,7 +65,7 @@ export function IconField({ instance }: { instance: Instance }) {
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          {isServer
+          {isServer && !isBedrock(instance)
             ? "Also shown next to your server in Minecraft's multiplayer list. Saved as a 64×64 server-icon.png."
             : "PNG, JPG, WebP or GIF. Cropped to a square."}
         </p>

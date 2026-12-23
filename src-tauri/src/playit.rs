@@ -6,7 +6,9 @@
 //!   and never sent to the window.
 //! - Sharing: Merkava runs playit's own agent (playitd, BSD-2-Clause, downloaded from playit's
 //!   GitHub releases and checked against a pinned SHA-256) while a shared server runs, and keeps
-//!   one Minecraft Java tunnel per server instance, so each server keeps its address.
+//!   one tunnel per server instance, so each server keeps its address.
+//! - Bedrock servers use playit's NetherNet tunnel: since 1.26.50 Bedrock players connect over TCP
+//!   and then UDP, which the older Bedrock (UDP only) tunnel can't carry.
 //!
 //! API shapes follow playit's agent source (packages/api_client/src/api.rs in playit-agent).
 
@@ -408,10 +410,11 @@ pub fn shutdown() {
 
 // ---------- tunnels ----------
 
-/// A tunnel name playit accepts: ASCII, short
-fn tunnel_name(instance: &str) -> String {
+/// A tunnel name playit accepts: ASCII, short. Bedrock's say so: a tunnel is found again by its
+/// name, and one of the other kind wouldn't work.
+fn tunnel_name(instance: &str, bedrock: bool) -> String {
     let clean: String = instance.chars().filter(|c| c.is_ascii_alphanumeric() || " -_.".contains(*c)).collect();
-    let name = format!("Merkava {}", clean.trim());
+    let name = format!("Merkava {}{}", if bedrock { "BE " } else { "" }, clean.trim());
     name.chars().take(32).collect::<String>().trim().to_string()
 }
 
@@ -445,10 +448,10 @@ fn listed_address(tunnel: &Value) -> Option<String> {
 /// The create request in playit's current shape (as playit.gg's own site sends it; the
 /// older `ports`/`alloc` shape in the agent's api.rs is no longer accepted).
 /// Region "global" is the free "Automatic" location.
-fn create_body(agent_id: &str, name: &str, port: u16) -> Value {
+fn create_body(agent_id: &str, name: &str, port: u16, bedrock: bool) -> Value {
     json!({
-        "name": tunnel_name(name),
-        "protocol": { "type": "tunnel-type", "details": "minecraft-java" },
+        "name": tunnel_name(name, bedrock),
+        "protocol": { "type": "tunnel-type", "details": if bedrock { "nethernet" } else { "minecraft-java" } },
         "origin": { "type": "agent", "data": { "agent_id": agent_id, "config": local_config(port) } },
         "endpoint": { "type": "region", "details": { "region": "global", "port": null } },
         "enabled": true,
@@ -456,7 +459,7 @@ fn create_body(agent_id: &str, name: &str, port: u16) -> Value {
 }
 
 /// Makes sure this server has a tunnel pointing at its port. Returns the tunnel id.
-async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, id: &str, name: &str, port: u16) -> Result<String, ApiErr> {
+async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, id: &str, name: &str, port: u16, bedrock: bool) -> Result<String, ApiErr> {
     let run = call(client, Some(secret), "/v1/agents/rundata", json!({})).await?;
     let agent_id = run["agent_id"].as_str().ok_or_else(|| ApiErr::Other("playit didn't say which agent this is".into()))?.to_string();
     let listed = account_tunnels(client, secret).await;
@@ -478,7 +481,7 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
         }
     }
     // One this server made before (maybe before Merkava lost track of it): use it again
-    let wanted = tunnel_name(name);
+    let wanted = tunnel_name(name, bedrock);
     let existing = [&run["tunnels"], &run["pending"]]
         .into_iter()
         .chain(listed.as_ref())
@@ -490,7 +493,7 @@ async fn ensure_tunnel(app: &AppHandle, client: &reqwest::Client, secret: &str, 
         save_tunnel(app, id, tunnel).map_err(ApiErr::Other)?;
         return Ok(tunnel.to_string());
     }
-    let body = create_body(&agent_id, name, port);
+    let body = create_body(&agent_id, name, port, bedrock);
     // playit only accepts a tunnel once the agent has connected and told it its version
     let deadline = Instant::now() + Duration::from_secs(90);
     let created = loop {
@@ -533,7 +536,7 @@ async fn share(app: &AppHandle, id: &str) -> Result<(), String> {
         explain(e)
     };
     set_status(app, id, Status::Starting { message: "Setting up your address…".into() });
-    let tunnel = ensure_tunnel(app, &client, &secret, id, &name, port).await.map_err(fail)?;
+    let tunnel = ensure_tunnel(app, &client, &secret, id, &name, port, crate::bedrock::is_bedrock(&meta)).await.map_err(fail)?;
 
     // A new tunnel takes a moment to get an address; the agent takes a moment to connect
     let started = Instant::now();
@@ -664,13 +667,15 @@ mod tests {
 
     #[test]
     fn tunnel_names_and_ports() {
-        assert_eq!(tunnel_name("Fabric 26.4 Server"), "Merkava Fabric 26.4 Server");
-        assert_eq!(tunnel_name("Été ✨ survival"), "Merkava t  survival");
-        assert!(tunnel_name("a very long server name that keeps going and going").len() <= 32);
+        assert_eq!(tunnel_name("Fabric 26.4 Server", false), "Merkava Fabric 26.4 Server");
+        assert_eq!(tunnel_name("Family", true), "Merkava BE Family");
+        assert_eq!(create_body("a", "Family", 19132, true)["protocol"]["details"], "nethernet");
+        assert_eq!(tunnel_name("Été ✨ survival", false), "Merkava t  survival");
+        assert!(tunnel_name("a very long server name that keeps going and going", true).len() <= 32);
         let t = json!({ "id": "x", "agent_config": local_config(25566) });
         assert_eq!(tunnel_port(&t).as_deref(), Some("25566"));
         assert!(find(&json!([t]), "x").is_some());
-        let body = create_body("a", "Fabric Server", 25565);
+        let body = create_body("a", "Fabric Server", 25565, false);
         assert_eq!(body["protocol"]["details"], "minecraft-java");
         assert_eq!(body["endpoint"]["details"]["region"], "global");
         assert_eq!(body["origin"]["data"]["config"]["fields"][1]["value"], "25565");

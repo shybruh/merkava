@@ -1,4 +1,4 @@
-import type { BackupSettings, Instance, InstanceKind, JavaSettings, ModLoader, ServerSettings } from "@/types";
+import type { BackupSettings, Edition, Instance, InstanceKind, JavaSettings, ModLoader, ServerSettings } from "@/types";
 
 export function defaultJava(kind: InstanceKind): JavaSettings {
   return {
@@ -39,6 +39,8 @@ interface NewInstanceOptions {
   mcVersion: string;
   loader: ModLoader;
   loaderVersion?: string;
+  edition?: Edition;
+  preview?: boolean;
   path: string;
   server?: ServerSettings;
 }

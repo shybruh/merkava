@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { MakeServerDialog } from "@/components/instance/MakeServerDialog";
 import { folderName } from "@/lib/launcher-settings";
 import { formatBytes } from "@/lib/instance-defaults";
+import { isBedrock } from "@/lib/bedrock";
 import { useInstances } from "@/lib/instances";
 import { duplicateInstance, exportInstance, exportInstanceZip, type ExportOptions } from "@/lib/share";
 import type { Instance } from "@/types";
@@ -162,7 +163,9 @@ export function ShareCard({ instance, busy }: { instance: Instance; busy: boolea
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Duplicate {instance.name}</DialogTitle>
-            <DialogDescription>Copies mods, configs and packs into a new {isServer ? "server" : "instance"}.</DialogDescription>
+            <DialogDescription>
+              Copies {isBedrock(instance) ? "settings and packs" : "mods, configs and packs"} into a new {isServer ? "server" : "instance"}.
+            </DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"

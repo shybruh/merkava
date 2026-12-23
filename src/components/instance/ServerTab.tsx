@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { isBedrock } from "@/lib/bedrock";
 import type { Instance, ServerSettings } from "@/types";
 
 const difficulties = [
@@ -27,6 +28,7 @@ interface ServerTabProps {
 
 export function ServerTab({ instance, others, running, onChange }: ServerTabProps) {
   const server = instance.server!;
+  const bedrock = isBedrock(instance);
   const update = (patch: Partial<ServerSettings>) => onChange({ ...instance, server: { ...server, ...patch } });
   const portClash = others.find((i) => i.id !== instance.id && i.server?.port === server.port);
 
@@ -42,11 +44,26 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="space-y-2">
-            <Label>Icon</Label>
-            <IconField instance={instance} />
-          </div>
-          <MotdField instance={instance} value={server.motd} onCommit={(motd) => update({ motd })} />
+          {bedrock ? (
+            <div className="grid gap-2">
+              <Label htmlFor="server-name">Server name</Label>
+              <Input
+                id="server-name"
+                key={server.motd}
+                maxLength={60}
+                defaultValue={server.motd}
+                onBlur={(e) => e.target.value !== server.motd && update({ motd: e.target.value })}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label>Icon</Label>
+                <IconField instance={instance} />
+              </div>
+              <MotdField instance={instance} value={server.motd} onCommit={(motd) => update({ motd })} />
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -99,38 +116,44 @@ export function ServerTab({ instance, others, running, onChange }: ServerTabProp
             id="online-mode"
             label="Online mode"
             description={
-              server.elyBy
-                ? "Only signed-in Ely.by accounts can join. Offline accounts need this off."
-                : "Only Microsoft accounts can join. Offline accounts need this off."
+              bedrock
+                ? "Players must be signed in to a Microsoft account."
+                : server.elyBy
+                  ? "Only signed-in Ely.by accounts can join. Offline accounts need this off."
+                  : "Only Microsoft accounts can join. Offline accounts need this off."
             }
             checked={server.onlineMode}
             onChange={(onlineMode) => update({ onlineMode })}
           />
-          <ToggleRow
-            id="ely-by"
-            label="Ely.by accounts"
-            description="Players sign in with Ely.by instead of Microsoft, skins included. Turn online mode on too."
-            checked={server.elyBy ?? false}
-            onChange={(elyBy) => update({ elyBy })}
-          />
-          <ToggleRow
-            id="pvp"
-            label="PvP"
-            description="Players can damage each other."
-            checked={server.pvp}
-            onChange={(pvp) => update({ pvp })}
-          />
+          {!bedrock && (
+            <>
+              <ToggleRow
+                id="ely-by"
+                label="Ely.by accounts"
+                description="Players sign in with Ely.by instead of Microsoft, skins included. Turn online mode on too."
+                checked={server.elyBy ?? false}
+                onChange={(elyBy) => update({ elyBy })}
+              />
+              <ToggleRow
+                id="pvp"
+                label="PvP"
+                description="Players can damage each other."
+                checked={server.pvp}
+                onChange={(pvp) => update({ pvp })}
+              />
+            </>
+          )}
           <ToggleRow
             id="whitelist"
-            label="Whitelist"
-            description="Only listed players can join. Add them in the console: whitelist add <name>"
+            label={bedrock ? "Allow list" : "Whitelist"}
+            description={`Only listed players can join. Add them in the console: ${bedrock ? "allowlist" : "whitelist"} add <name>`}
             checked={server.whitelist ?? false}
             onChange={(whitelist) => update({ whitelist })}
           />
         </CardContent>
       </Card>
 
-      <ServerProperties instance={instance} running={running} />
+      {!bedrock && <ServerProperties instance={instance} running={running} />}
     </div>
   );
 }

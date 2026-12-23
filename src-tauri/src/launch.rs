@@ -274,8 +274,8 @@ fn pump(app: AppHandle, id: String, stream: impl Read + Send + 'static, tail: Lo
     });
 }
 
-fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], dir: &Path, priority: u32) -> Result<(), String> {
-    let mut cmd = Command::new(java);
+fn spawn(app: &AppHandle, id: &str, kind: Kind, program: &Path, args: &[String], dir: &Path, priority: u32) -> Result<(), String> {
+    let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(dir)
         .stdin(if kind == Kind::Server { Stdio::piped() } else { Stdio::null() })
@@ -289,7 +289,7 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
     }
     #[cfg(not(windows))]
     let _ = priority;
-    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start Java ({}): {e}", java.display()))?;
+    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start {}: {e}", program.display()))?;
 
     let tail: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
     app.state::<LaunchState>().logs.lock().unwrap().insert(id.into(), tail.clone());
@@ -324,6 +324,12 @@ fn spawn(app: &AppHandle, id: &str, kind: Kind, java: &Path, args: &[String], di
         std::thread::sleep(Duration::from_millis(200));
         app.state::<LaunchState>().running.lock().unwrap().remove(&id);
         let code = status.and_then(|s| s.code());
+        // STATUS_DLL_NOT_FOUND: Windows says nothing else when a program is started without a window
+        if code == Some(0xC000_0135_u32 as i32) {
+            let line = "Windows is missing a file this needs, usually from the Microsoft Visual C++ Redistributable (x64).".to_string();
+            let _ = app.emit(LOG_EVENT, LogLine { id: id.clone(), line: line.clone() });
+            tail.lock().unwrap().push_back(line);
+        }
         let stopped = *stopped.lock().unwrap();
         let log = if code == Some(0) || stopped {
             Vec::new()
@@ -352,6 +358,9 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     let dir = instances::instance_path(app, id)?;
     let meta = instances::read_meta(&dir)?;
     let mc_version = text_field(&meta, "mcVersion").ok_or("This instance has no Minecraft version")?.to_string();
+    if crate::bedrock::is_bedrock(&meta) {
+        return launch_bedrock(app, &java_state.client, id, &dir, &meta, &mc_version).await;
+    }
     let loader_name = text_field(&meta, "loader").unwrap_or("vanilla").to_string();
     let loader = match loader_name.as_str() {
         "vanilla" => None,
@@ -384,9 +393,7 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
     }
     // The file can be older than the settings (or missing keys, like servers made before
     // Merkava managed the whitelist), so write the managed keys before every start
-    if let Some(server) = &meta.server {
-        instances::write_server_files(&dir, server)?;
-    }
+    instances::write_settings_files(&dir, &meta)?;
 
     let game: GameSettings = meta.rest.get("game").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
     if let Some(w) = &world {
@@ -601,6 +608,27 @@ async fn launch(app: &AppHandle, java_state: &JavaState, id: &str, account: Opti
         crate::playit::server_started(app, id);
     }
     crate::discord::game_started(app, &meta, instances::has_icon(&dir, meta.kind));
+    Ok(())
+}
+
+/// A Bedrock server: no Java, just Mojang's program running in the instance folder
+async fn launch_bedrock(app: &AppHandle, client: &reqwest::Client, id: &str, dir: &Path, meta: &InstanceMeta, version: &str) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Bedrock servers only work on Windows for now".into());
+    }
+    if meta.kind != Kind::Server {
+        return Err("Merkava can't start Bedrock games yet, only Bedrock servers".into());
+    }
+    if !meta.server.as_ref().is_some_and(|s| s.eula_accepted) {
+        return Err("Accept the Minecraft EULA in the Server tab first".into());
+    }
+    instances::write_settings_files(dir, meta)?;
+    let preview = meta.rest.get("preview").and_then(Value::as_bool).unwrap_or(false);
+    crate::bedrock::install(client, &settings::data_dir(app)?, dir, version, preview, |message, percent| emit_progress(app, id, message, percent)).await?;
+    emit_progress(app, id, "Starting server…", Some(100.0));
+    let game: GameSettings = meta.rest.get("game").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    spawn(app, id, meta.kind, &dir.join(crate::bedrock::EXE), &[], dir, priority_flags(&game.priority))?;
+    crate::playit::server_started(app, id);
     Ok(())
 }
 

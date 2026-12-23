@@ -1,5 +1,5 @@
 // Form pieces shared by "New instance" and "Install modpack".
-import { ExternalLink, FolderOpen, Gamepad2, RotateCcw, Server } from "lucide-react";
+import { Boxes, ExternalLink, FolderOpen, Gamepad2, RotateCcw, Server, Smartphone, type LucideIcon } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { pickFolder, useLauncherSettings, validateFolder } from "@/lib/launcher-settings";
 import { cn } from "@/lib/utils";
-import type { InstanceKind } from "@/types";
+import type { Edition, InstanceKind } from "@/types";
 
 const EULA_URL = "https://aka.ms/MinecraftEULA";
 
@@ -21,26 +21,68 @@ export function KindToggle({
   onChange: (kind: InstanceKind) => void;
   serverDisabled?: boolean;
 }) {
-  const options = [
-    { kind: "client" as const, icon: Gamepad2, title: "Game", text: "Play on this PC" },
-    { kind: "server" as const, icon: Server, title: "Server", text: "Host a dedicated server" },
-  ];
   return (
-    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Instance type">
-      {options.map(({ kind, icon: Icon, title, text }) => (
+    <Toggle
+      label="Instance type"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "client", icon: Gamepad2, title: "Game", text: "Play on this PC" },
+        { value: "server", icon: Server, title: "Server", text: "Host a dedicated server", disabled: serverDisabled },
+      ]}
+    />
+  );
+}
+
+export function EditionToggle({ value, onChange }: { value: Edition; onChange: (edition: Edition) => void }) {
+  return (
+    <Toggle
+      label="Edition"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "java", icon: Boxes, title: "Java", text: "Mods and modpacks" },
+        { value: "bedrock", icon: Smartphone, title: "Bedrock", text: "A server for phones and PC" },
+      ]}
+    />
+  );
+}
+
+interface ToggleOption<T> {
+  value: T;
+  icon: LucideIcon;
+  title: string;
+  text: string;
+  disabled?: boolean;
+}
+
+function Toggle<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ToggleOption<T>[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
+      {options.map(({ value: option, icon: Icon, title, text, disabled }) => (
         <button
-          key={kind}
+          key={option}
           type="button"
           role="radio"
-          aria-checked={value === kind}
-          disabled={kind === "server" && serverDisabled}
-          onClick={() => onChange(kind)}
+          aria-checked={value === option}
+          disabled={disabled}
+          onClick={() => onChange(option)}
           className={cn(
             "flex items-center gap-3 rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
-            value === kind ? "border-emerald-400/70 bg-emerald-400/10" : "bg-muted/30 hover:bg-muted/60",
+            value === option ? "border-emerald-400/70 bg-emerald-400/10" : "bg-muted/30 hover:bg-muted/60",
           )}
         >
-          <Icon className={cn("size-5", value === kind ? "text-emerald-400" : "text-muted-foreground")} />
+          <Icon className={cn("size-5", value === option ? "text-emerald-400" : "text-muted-foreground")} />
           <div>
             <div className="text-sm font-medium">{title}</div>
             <div className="text-xs text-muted-foreground">{text}</div>
@@ -77,10 +119,7 @@ export function LocationField({ path, customParent, onCustomParentChange }: Loca
     <div className="flex min-w-0 flex-col gap-2">
       <Label>Location</Label>
       <div className="flex min-w-0 items-center gap-2">
-        <code
-          className="min-w-0 flex-1 truncate rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
-          title={path}
-        >
+        <code className="min-w-0 flex-1 truncate rounded-lg border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground" title={path}>
           {path}
         </code>
         {customParent && (
@@ -93,9 +132,7 @@ export function LocationField({ path, customParent, onCustomParentChange }: Loca
           Change…
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {customParent ? "Custom location" : "Default folder (set in Settings → Storage)"}
-      </p>
+      <p className="text-xs text-muted-foreground">{customParent ? "Custom location" : "Default folder (set in Settings → Storage)"}</p>
     </div>
   );
 }
