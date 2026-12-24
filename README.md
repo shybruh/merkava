@@ -5,7 +5,7 @@
 # Merkava
 
 **A fast, lightweight Minecraft launcher for Windows.**
-Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Play with friends without port forwarding.
+Vanilla, Fabric, Quilt, Forge and NeoForge, and now Bedrock Edition. Modrinth and CurseForge built in. Play with friends without port forwarding.
 
 [![Build](https://github.com/shybruh/merkava/actions/workflows/build.yml/badge.svg)](https://github.com/shybruh/merkava/actions/workflows/build.yml) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-885BD5) ![Tauri](https://img.shields.io/badge/Tauri-2-9B77D4) ![Installer size](https://img.shields.io/badge/installer-~5%20MB-EB76C5) [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5F478B)](LICENSE)
 
@@ -39,12 +39,20 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Pl
     <td align="center"><sub>Mod pages without leaving the launcher</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/optimise-dialog.png" alt="Optimise picks performance mods" /></td>
     <td width="50%"><img src="docs/screenshots/modpacks.png" alt="Browsing modpacks" /></td>
+    <td width="50%"><img src="docs/screenshots/skins.png" alt="The skin library" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Modpacks as a game or a server</sub></td>
+    <td align="center"><sub>Skins and capes, your Microsoft skin added for you</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/optimise-dialog.png" alt="Optimise picks performance mods" /></td>
+    <td width="50%"><img src="docs/screenshots/bedrock-dialog.png" alt="Creating a Bedrock instance" /></td>
   </tr>
   <tr>
     <td align="center"><sub>Optimise: the well-known performance mods in one click</sub></td>
-    <td align="center"><sub>Modpacks as a game or a server</sub></td>
+    <td align="center"><sub>Java or Bedrock, as a game or a server</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/host-lan-dialog.png" alt="Host for friends with e4mc" /></td>
@@ -55,18 +63,18 @@ Vanilla, Fabric, Quilt, Forge and NeoForge. Modrinth and CurseForge built in. Pl
     <td align="center"><sub>Share a server with a fixed address (playit.gg)</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/skins.png" alt="The skin library" /></td>
     <td width="50%"><img src="docs/screenshots/amethyst.png" alt="The Amethyst theme" /></td>
+    <td width="50%"><img src="docs/screenshots/settings-appearance.png" alt="Choosing a theme in Settings" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Skins and capes, your Microsoft skin added for you</sub></td>
+    <td align="center"><sub>The Amethyst theme</sub></td>
     <td align="center"><sub>Dark, Glass, Amethyst, or a theme you make</sub></td>
   </tr>
 </table>
 
 <p align="center">
   <img src="docs/screenshots/skin-editor.png" alt="The skin editor" width="100%" />
-  <br /><sub>Skin editor: 3D view, flat texture and reference pictures</sub>
+  <br /><sub>Skin editor: paint on the 3D model or the flat texture</sub>
 </p>
 
 ## Download
@@ -274,6 +282,8 @@ src-tauri/src/              Rust backend
   launch.rs                 starting and stopping games and servers, logs, play time, GPU preference
   log4j.rs                  Log4Shell protection for servers
   instances.rs              instance registry, per-instance merkava.json, duplicate, import, move
+  bedrock.rs                Bedrock servers
+  bedrock_game.rs           installing and starting the Bedrock game
   modrinth.rs, curseforge.rs  search, installs with dependencies, modpacks
   manual.rs                 picking up CurseForge files downloaded by hand
   packs.rs, worlds.rs       resource packs, shaders, data packs, worlds and maps
@@ -315,6 +325,7 @@ Data lives in `%APPDATA%\com.merkava.launcher\` by default, or wherever `data_ro
 - [x] Self-update
 - [x] Crash doctor and the pre-launch conflict check
 - [x] Playing with friends: e4mc for worlds, playit.gg for servers
+- [x] Bedrock Edition: the game and servers
 - [ ] Code-signed builds
 
 ## License
