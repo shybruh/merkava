@@ -17,6 +17,9 @@ Template for the next release (copy it above the newest one):
 
 ## [Unreleased]
 
+### Changed
+- **Settings → Appearance:** **Make your own** is now a button next to **Import theme**, so there's no empty row under the themes.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

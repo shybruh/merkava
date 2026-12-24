@@ -84,22 +84,18 @@ export function AppearanceSettings() {
                 preview={<CustomPreview theme={t} />}
               />
             ))}
-            <button
-              type="button"
-              onClick={create}
-              className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground transition-colors outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-5" />
-              {custom ? "Duplicate this theme" : "Make your own"}
-            </button>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {!isTauri() && base === "glass" && (
               <p className="text-xs text-muted-foreground">The browser preview shows a stand-in background.</p>
             )}
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setImporting(true)}>
               <Import className="size-4" />
               Import theme
+            </Button>
+            <Button variant="outline" size="sm" onClick={create}>
+              <Plus className="size-4" />
+              {custom ? "Duplicate this theme" : "Make your own"}
             </Button>
           </div>
         </CardContent>
